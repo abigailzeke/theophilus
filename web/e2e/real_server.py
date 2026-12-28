@@ -196,7 +196,7 @@ from theophilus.conversation import (
     updates_by_messages,
     with_reply,
 )
-from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard import Dashboard, fill, no_modules
 from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
 from theophilus.file_types import EXTENSIONS
@@ -648,7 +648,8 @@ def dashboard_over(memory, *, run, queue, subagents, outputs, folder, tools,
         panel_definitions.shipped(tool_registry.kind_and_name),
         registry=registry.read,
         unseen=tool_sources.unseen, choices=DashboardFile(folder),
-        fill=partial(fill, {
+        # This server has no module's panel.
+        modules=no_modules, fill=partial(fill, {
             panel_definitions.OWN:
                 lambda definition, tool: data.read(definition.id),
             panel_definitions.TOOL:

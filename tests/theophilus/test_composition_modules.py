@@ -2,27 +2,44 @@
 through the composition root: modules.json, a made-up module that is a server
 of the MCP SDK's, and a stand-in for Claude Code that is a program
 (module_claude.py), started as Theophilus starts Claude Code, which calls what
-the run was given. Every ID, title, name and word is drawn at random."""
+the run was given; and the panels that such a module offers, on the dashboard
+as GET /api/dashboard gives it, each change of one told as the notice that an
+open App reads it again at. Every ID, title, name and word is drawn at
+random."""
 
 import json
 import shlex
 import socket
 import sys
 import threading
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from module_claude import READY
-from module_support import PATIENCE, MadeUp, drawn, entry_of, eventually
+from module_support import (
+    PATIENCE,
+    MadeUp,
+    Shown,
+    drawn,
+    entry_of,
+    eventually,
+    store_lost,
+)
+from test_api_server_notices import Listening
 from test_composition import http as plain
 from test_composition import placed, request
 from theophilus import composition
+from theophilus.adapters.outbound import mcp_modules
 from theophilus.added import ADDED
 from theophilus.composition import Theophilus
 from theophilus.guardrails import Waiting
 from theophilus.modules import Look
+from theophilus.offered_file import FILE_NAME as OFFERED
 from theophilus.ports.memory import Parties
+from theophilus.ports.panel_server import MOST_URI
 from theophilus.user_settings import Grant, UserSettings
 
 STAND_IN = Path(__file__).with_name("module_claude.py")
@@ -31,9 +48,12 @@ MISSED = "are missing from this reply"
 
 @pytest.fixture(autouse=True)
 def patient(monkeypatch):
-    """A module that answers is reached on however slow a machine. A test of
-    one that does not gives the time itself."""
+    """A module that answers is reached on however slow a machine, and one
+    that did not is tried again at once. A test of one that does not answer
+    gives the time itself."""
     monkeypatch.setattr(composition, "LOOK_WITHIN", PATIENCE)
+    monkeypatch.setattr(composition, "PANEL_WITHIN", PATIENCE)
+    monkeypatch.setattr(composition, "AGAIN", (0.05,))
 
 
 class House:
@@ -473,4 +493,453 @@ def test_what_looks_for_a_module_ends_as_theophilus_stops(house, lamp):
     assert len(its_own()) == 1
     house.stop()
     assert its_own() == []
+
+
+# The panels that a module offers.
+
+
+DAY = date(2027, 4, 15)
+
+# How long a read of one has, and the pace at which what failed is tried
+# again, as an install has them.
+RULED = (composition.PANEL_WITHIN, composition.AGAIN, mcp_modules.SILENCE,
+         mcp_modules.LISTING)
+
+
+@pytest.fixture
+def today(monkeypatch):
+    """Every start in the test is on one day, by the server's own clock."""
+    class Dated(Theophilus):
+        def __init__(self, config):
+            super().__init__(config, clock=lambda: datetime.combine(
+                DAY, time(9, 30), timezone(timedelta(hours=8))))
+    monkeypatch.setitem(House.start.__globals__, "Theophilus", Dated)
+
+
+@pytest.fixture
+def almanac(tmp_path, today):
+    """A module that offers two panels, with a thing on the day in each."""
+    made = MadeUp(tmp_path, panels=2)
+    for panel in made.panels:
+        panel.holds(DAY, f"High {drawn()}", {
+            "title": drawn(), "time": "2027-04-15T14:05+08:00"})
+    made.start()
+    yield made
+    made.stop()
+
+
+def board(theophilus):
+    """The panels of the dashboard, by their IDs."""
+    status, body = request(theophilus, "GET", "/api/dashboard")
+    assert status == 200, body
+    return {panel["id"]: panel for panel in body["panels"]}
+
+
+def its_own(theophilus, module):
+    """The panels that a module has there, by the words after its ID, once
+    each says how it is."""
+    return {id.removeprefix(f"{module.id}."): panel
+            for id, panel in board(theophilus).items()
+            if id == f"module:{module.id}" or id.startswith(f"{module.id}.")}
+
+
+def how(theophilus, module):
+    """How each panel of a module stands: what it holds, or why it holds
+    nothing, by its name."""
+    return {name: panel["blocks"] or
+            tuple(panel[each] for each in ("failure", "reason", "why")
+                  if each in panel)
+            for name, panel in its_own(theophilus, module).items()}
+
+
+def filled(module):
+    """How a module's panels stand while it answers."""
+    return {panel.id: panel.of(DAY) for panel in module.panels}
+
+
+def missed(module, reason, *why):
+    """How they stand while it cannot."""
+    return {panel.id: ("service_unavailable", reason, *why)
+            for panel in module.panels}
+
+
+class Told:
+    """An open App, by its stream of notices."""
+
+    def __init__(self, theophilus):
+        self._stream = Listening(SimpleNamespace(
+            server=theophilus.api,
+            host=f"127.0.0.1:{theophilus.api.address[1]}"))
+        self._stream.sock.settimeout(PATIENCE)
+        self._stream.head()
+        self._stream.events(1, PATIENCE)
+
+    def until(self, is_so):
+        """Read the dashboard at each notice of its panels, as an App does and
+        at no other time, until what it then finds is so."""
+        while True:
+            [(_, notice)] = self._stream.events(1, PATIENCE)
+            if notice["kind"] == "panels" and is_so():
+                return
+
+    def close(self):
+        self._stream.close()
+
+
+@pytest.fixture
+def told(house):
+    """Makes open Apps, and closes each after the test."""
+    made = []
+
+    def make():
+        made.append(Told(house.theophilus))
+        return made[-1]
+    yield make
+    for each in made:
+        each.close()
+
+
+def test_a_modules_panels_are_on_the_dashboard_filled_for_today(
+        house, almanac):
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    panels = board(theophilus)
+    first, other = almanac.panels
+    found = panels[f"{almanac.id}.{first.id}"]
+    assert {**found, "icon": found["icon"][:26]} == {
+        "id": f"{almanac.id}.{first.id}", "title": first.title,
+        "mark": "tool", "lead": None, "size": "wide", "rows": 3,
+        "tool": f"module:{almanac.id}", "kind": "module", "state": None,
+        "service": almanac.title, "icon": "data:image/svg+xml;base64,",
+        "empty": [line.replace("{agent}", "Lark")
+                  for line in first.says["empty"]],
+        "shown": True, "failure": None, "count": None, "as_of": None,
+        "blocks": first.of(DAY)}
+    # They stand after the server's own, and the module has no other.
+    assert list(panels)[6:8] == [f"{almanac.id}.{first.id}",
+                                 f"{almanac.id}.{other.id}"]
+    assert f"module:{almanac.id}" not in panels
+    assert house.logged("panels_listed") == [
+        ("panels_listed", "info", {"server": almanac.id, "count": 2})]
+
+
+def test_a_change_is_told_to_every_open_app_which_then_reads_it(
+        house, almanac, told):
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    apps = [told(), told()]
+    almanac.panels[0].holds(DAY, "Moved")
+    almanac.tell(almanac.panels[0])
+    for app in apps:
+        app.until(lambda: how(theophilus, almanac) == filled(almanac))
+    assert how(theophilus, almanac)[almanac.panels[0].id][0]["total"] == 1
+
+
+def test_a_module_that_stops_says_why_and_is_back_with_nothing_pressed(
+        house, almanac, told):
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    for back in (1, 2):
+        app = told()
+        almanac.stop()
+        app.until(lambda: how(theophilus, almanac) ==
+                  missed(almanac, "no_answer"))
+        almanac.start()
+        app.until(lambda: how(theophilus, almanac) == filled(almanac))
+        # A break is said once, and not at each try, and what it has is said
+        # each time that it is back.
+        assert eventually(lambda: [
+            each for each in house.logged("panels_lost")
+            if len(house.logged("panels_listed")) == back + 1]) == [
+            ("panels_lost", "warning", {"server": almanac.id,
+                                        "reason": "no_answer"})] * back
+
+
+def test_after_a_restart_with_the_module_down_its_panels_stand_and_say_why(
+        house, almanac, told):
+    house.write(almanac.entry)
+    theophilus = house.start()
+    before = eventually(lambda: how(theophilus, almanac) ==
+                        filled(almanac) and its_own(theophilus, almanac))
+    request(theophilus, "PUT", "/api/dashboard",
+            {"order": [f"{almanac.id}.{almanac.panels[1].id}"]})
+    house.stop()
+    almanac.stop()
+    theophilus = house.start()
+    after = its_own(theophilus, almanac)
+    # Each is what it was, but for what it holds, and in its place.
+    assert {id: {**panel, "failure": None, "blocks": before[id]["blocks"]}
+            for id, panel in after.items()} == {
+        id: {**panel, "reason": "no_answer"} for id, panel in before.items()}
+    assert list(after) == [panel.id for panel in almanac.panels[::-1]]
+    app = told()
+    almanac.start()
+    app.until(lambda: how(theophilus, almanac) == filled(almanac))
+
+
+def test_what_a_module_offers_is_kept_though_nobody_opened_the_dashboard(
+        house, almanac):
+    house.write(almanac.entry)
+    settings = house.start().configuration.settings_dir
+    eventually((settings / OFFERED).exists)
+    house.stop()
+    almanac.stop()
+    assert how(house.start(), almanac) == missed(almanac, "no_answer")
+
+
+def test_one_that_was_never_reached_has_one_panel_until_it_is(
+        house, almanac, told):
+    almanac.stop()
+    house.write(almanac.entry)
+    theophilus = house.start()
+    [panel] = its_own(theophilus, almanac).values()
+    assert (panel["title"], panel["shown"], panel["size"], panel["state"],
+            panel["failure"], panel["reason"], panel["service"]) == (
+        almanac.title, True, "small", None, "service_unavailable",
+        "no_answer", almanac.title)
+    app = told()
+    almanac.start()
+    app.until(lambda: how(theophilus, almanac) == filled(almanac))
+
+
+def test_a_key_that_is_taken_away_and_put_back_is_found_with_nothing_pressed(
+        house, almanac, told):
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    app = told()
+    key = almanac.host_key_file.read_text()
+    almanac.host_key_file.unlink()
+    assert how(theophilus, almanac) == missed(almanac, "key_missing")
+    almanac.host_key_file.touch(0o600)
+    app.until(lambda: how(theophilus, almanac) ==
+              missed(almanac, "key_refused"))
+    almanac.host_key_file.write_text(key)
+    app.until(lambda: how(theophilus, almanac) == filled(almanac))
+    # The agent's key to it is another, and is not what was missed.
+    assert house.logged("panels_lost") == []
+
+
+def test_a_store_that_cannot_be_used_says_why_in_the_modules_own_words(
+        house, almanac, told):
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    first, other = almanac.panels
+    first.fails = store_lost("Its disk is full. Make room.", "disk_full")
+    assert how(theophilus, almanac) == {
+        **filled(almanac), first.id: (
+            "service_unavailable", "store_unavailable",
+            "Its disk is full. Make room.")}
+    app = told()
+    first.fails = ValueError("a fault of the code")
+    app.until(lambda: how(theophilus, almanac)[first.id] == ("failed",))
+    first.fails = None
+    app.until(lambda: how(theophilus, almanac) == filled(almanac))
+
+
+def test_what_is_refused_of_a_panel_is_said_in_the_log_and_the_others_stand(
+        house, almanac):
+    first, other = almanac.panels
+    first.says["count"] = True
+    other.icon = "https://x.example/tides.svg"
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: list(how(theophilus, almanac)) == [other.id])
+    assert "icon" not in its_own(theophilus, almanac)[other.id]
+    board(theophilus)
+    assert eventually(lambda: house.logged("panel_left_out")) == [
+        ("panel_left_out", "warning",
+         {"panel": f"{almanac.id}.{first.id}"})]
+    assert house.logged("panel_icon_refused") == [
+        ("panel_icon_refused", "warning",
+         {"panel": f"{almanac.id}.{other.id}"})]
+
+
+def test_how_many_panels_a_module_has_is_said_of_those_that_stand(
+        house, tmp_path, today):
+    """And of none that is left out, for its address or for whatever else."""
+    made = MadeUp(tmp_path, panels=9)
+    for panel in made.panels[:3]:
+        panel.uri += "x" * MOST_URI
+    made.panels[3].says["count"] = True
+    made.start()
+    try:
+        house.write(made.entry)
+        theophilus = house.start()
+        eventually(lambda: list(its_own(theophilus, made)) == [
+            panel.id for panel in made.panels[4:]])
+        assert eventually(lambda: house.logged("panels_listed")) == [
+            ("panels_listed", "info", {"server": made.id, "count": 5})]
+        assert len(house.logged("panel_left_out")) == 4
+    finally:
+        made.stop()
+
+
+def test_what_was_kept_and_cannot_be_read_or_written_is_said_and_no_more(
+        house, almanac):
+    house.write(almanac.entry)
+    house.start()
+    house.stop()
+    kept = house.theophilus.configuration.settings_dir / OFFERED
+    kept.unlink(missing_ok=True)
+    kept.mkdir()
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    assert house.logged("saved_panels_unread") == [
+        ("saved_panels_unread", "warning", {"reason": "not_a_file"})]
+    assert house.logged("saved_panels_unkept") == [
+        ("saved_panels_unkept", "warning", {"reason": "cannot_write",
+                                            "errno": "EISDIR"})]
+
+
+def test_a_module_that_offers_too_much_is_taken_in_part_and_that_is_said(
+        house, tmp_path, today):
+    made = MadeUp(tmp_path, panels=21)
+    for panel in made.panels:
+        panel.says["blocks"]["schedule"] += ["done"] * 5_000
+    made.start()
+    try:
+        house.write(made.entry)
+        theophilus = house.start()
+        eventually(lambda: len(its_own(theophilus, made)) == 20)
+        assert eventually(lambda: house.logged("panels_cut")) == [
+            ("panels_cut", "warning", {"server": made.id, "count": 20})]
+        assert house.logged("saved_panels_unkept") == [
+            ("saved_panels_unkept", "warning", {"reason": "too_large"})]
+        settings = theophilus.configuration.settings_dir
+        assert not (settings / OFFERED).exists()
+    finally:
+        made.stop()
+
+
+def test_each_panel_that_was_slow_is_told_of_as_it_is_back(
+        house, almanac, told, monkeypatch):
+    """Whichever of them it was, the second of a read as well as the first."""
+    monkeypatch.setattr(composition, "PANEL_WITHIN", 1)
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    for slow in almanac.panels[::-1]:
+        app = told()
+        slow.late = True
+        assert how(theophilus, almanac)[slow.id] == (
+            "service_unavailable", "no_answer")
+        slow.late = False
+        app.until(lambda: how(theophilus, almanac) == filled(almanac))
+
+
+def test_two_that_hang_are_each_logged_with_the_whole_time_of_a_read(
+        house, almanac, monkeypatch):
+    """So that neither looks like one of a service that is stopped."""
+    monkeypatch.setattr(composition, "PANEL_WITHIN", 1)
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    for panel in almanac.panels:
+        panel.late = True
+    assert how(theophilus, almanac) == missed(almanac, "no_answer")
+
+    theirs = {f"{almanac.id}.{panel.id}" for panel in almanac.panels}
+
+    def took():
+        return [each.entry.duration_ms for each in theophilus.log.read(
+            level="debug", limit=200).entries
+            if each.entry.fields.get("cause") == "no_answer" and
+            each.entry.fields["panel"] in theirs]
+    eventually(lambda: len(took()) == 2)
+    assert min(took()) >= 1000
+
+
+def test_a_read_of_the_hosts_key_is_not_said_beside_what_it_is_for(
+        house, almanac):
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    assert eventually(lambda: house.logged("panel_filled"))
+    assert house.logged("secret_store.read_host_key") == []
+
+
+def test_no_word_of_a_panel_is_in_the_log_nor_the_hosts_key(
+        house, almanac, capfd):
+    first, other = almanac.panels
+    word = "Zanzibar"
+    first.title = f"{word} tides"
+    first.icon = f"data:image/svg+xml;base64,{word}"
+    first.says["empty"] = [f"No {word}.", f"Tell {{agent}} of {word}."]
+    first.holds(DAY, word, f"{word}\n")
+    other.says[word] = word
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == {
+        first.id: [{**first.of(DAY)[0], "groups": [{"items": [
+            {"number": 1, "title": word}]}]}]})
+    first.fails = store_lost(f"{word} is lost.")
+    assert how(theophilus, almanac)[first.id][-1] == f"{word} is lost."
+    eventually(lambda: [
+        fields for _, _, fields in house.logged("panel_filled")
+        if fields.get("cause") == "store_unavailable"])
+    assert len(house.logged("panel_left_out", "panel_icon_refused")) == 2
+    assert word not in repr(theophilus.log.read(level="debug",
+                                                limit=200).entries)
+    house.stop()
+    folder = theophilus.configuration.log_directory
+    assert holding(folder, word) == [theophilus.configuration.settings_dir
+                                     .joinpath(OFFERED).relative_to(folder)
+                                     .as_posix()]
+    key = almanac.host_key_file.read_text()
+    assert holding(house.root, key) == []
+    assert key not in "".join(capfd.readouterr())
+
+
+def test_a_module_that_offers_no_panel_has_the_generic_one(
+        house, tmp_path, today):
+    made = MadeUp(tmp_path, panels=1)
+    made.panels = []
+    made.start()
+    try:
+        house.write(made.entry)
+        theophilus = house.start()
+        eventually(lambda: house.logged("panels_listed"))
+        [panel] = eventually(lambda: [
+            each for each in its_own(theophilus, made).values()
+            if "service" not in each])
+        assert (panel["title"], panel["shown"]) == (made.title, False)
+        # And one that offers any has none.
+        made.panels = [Shown()]
+        made.stop()
+        made.start()
+        eventually(lambda: list(its_own(theophilus, made)) == [
+            made.panels[0].id])
+    finally:
+        made.stop()
+
+
+def test_a_read_has_two_seconds_and_a_module_is_tried_again_at_this_pace():
+    assert RULED == (2.0, (1.0, 2.0, 4.0, 8.0, 16.0, 30.0), 45.0, 10.0)
+
+
+def test_what_follows_a_module_begins_with_the_start_and_ends_with_the_stop(
+        house, almanac):
+    def following():
+        return [each for each in threading.enumerate()
+                if each.name.startswith("panels-")]
+    house.write(almanac.entry)
+    house.start()
+    [thread] = following()
+    assert thread.name == f"panels-{almanac.id}"
+    house.stop()
+    assert following() == []
+
+
+def test_with_no_module_there_is_neither_a_file_nor_a_thread(house):
+    theophilus = house.start(THEOPHILUS_MODULES="")
+    assert not any(id.startswith("module:") for id in board(theophilus))
+    assert [each for each in threading.enumerate()
+            if each.name.startswith("panels-")] == []
+    house.stop()
+    assert not (theophilus.configuration.settings_dir / OFFERED).exists()
 

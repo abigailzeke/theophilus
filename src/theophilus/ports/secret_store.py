@@ -1,6 +1,6 @@
 """The Secret store port: the interface that reads the keys, each kept by
-itself: the Memory key, the Conversation key, and the key by which the agent
-is known to each module."""
+itself: the Memory key, the Conversation key, and the two by which each module
+knows its clients, the agent's and Theophilus's own."""
 
 from dataclasses import dataclass, field
 from typing import Protocol, runtime_checkable
@@ -85,4 +85,9 @@ class SecretStore(Protocol):
         It is read each time the module is looked for, so that one that is
         changed or put back is used from then on. Raises
         ClientKeyUnavailable when the key cannot be read."""
+        ...
+
+    def read_host_key(self, id: str) -> ClientKey:
+        """Read Theophilus's own key to the module whose ID is id, by which
+        it has the module's panels, as read_client_key reads the agent's."""
         ...

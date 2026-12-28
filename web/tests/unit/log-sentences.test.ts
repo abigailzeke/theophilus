@@ -152,6 +152,13 @@ const LISTED: Array<[string, string]> = [
   ['dashboard', 'order_ignored'],
   ['dashboard', 'size_ignored'],
   ['dashboard', 'answers_unchecked'],
+  ['dashboard', 'panels_listed'],
+  ['dashboard', 'panels_cut'],
+  ['dashboard', 'panels_lost'],
+  ['dashboard', 'panel_left_out'],
+  ['dashboard', 'panel_icon_refused'],
+  ['dashboard', 'saved_panels_unread'],
+  ['dashboard', 'saved_panels_unkept'],
   ['dashboard', 'dashboard.show'],
   ['dashboard', 'dashboard.read'],
   ['dashboard', 'dashboard.arrange'],
@@ -196,6 +203,11 @@ const LISTED: Array<[string, string]> = [
   ['provider', 'secret_store.read_client_key'],
   ['provider', 'module_server.reached'],
   ['provider', 'module_server.close'],
+  ['dashboard', 'secret_store.read_host_key'],
+  ['dashboard', 'panel_server.panels'],
+  ['dashboard', 'panel_server.read'],
+  ['dashboard', 'panel_server.begin'],
+  ['dashboard', 'panel_server.close'],
   ['memory', 'conversation.fill'],
   ['memory', 'conversation.add_messages'],
   ['memory', 'conversation.holds'],
@@ -390,6 +402,63 @@ describe('a sentence for every entry of the design', () => {
     expect(components.filter((name) => !Object.hasOwn(W.log.components, name))).toEqual([])
   })
 
+  it('says why a panel of a service installed with Theophilus could not be filled, by the word for why it is unavailable', () => {
+    const unfilled = (fields: Record<string, string>) => says('dashboard', 'panel_filled', { panel: 'almanac.tides', ...fields }, 'NotFilled')
+    const because = (cause: string) => unfilled({ reason: 'service_unavailable', cause })
+    expect(['no_answer', 'key_missing', 'key_refused', 'not_understood', 'store_unavailable', 'odd', 'constructor'].map(because)).toEqual([
+      'Could not fill the dashboard panel almanac.tides: its service did not respond.',
+      'Could not fill the dashboard panel almanac.tides: the key to its service is missing.',
+      'Could not fill the dashboard panel almanac.tides: its service refused the key.',
+      'Could not fill the dashboard panel almanac.tides: the response of its service could not be read.',
+      'Could not fill the dashboard panel almanac.tides: its service cannot use its data.',
+      'Could not fill the dashboard panel almanac.tides: odd.',
+      'Could not fill the dashboard panel almanac.tides: constructor.',
+    ])
+    expect(unfilled({ reason: 'failed' })).toBe('Could not fill the dashboard panel almanac.tides: its service reported an error.')
+    expect(unfilled({ reason: 'service_unavailable' })).toBe('Could not fill the dashboard panel almanac.tides: its service is unavailable.')
+    // What is beside any other reason is not said.
+    expect(unfilled({ reason: 'conversation_unavailable', cause: 'key_missing' })).toBe('Could not fill the dashboard panel almanac.tides: the conversation cannot be opened.')
+    expect(says('dashboard', 'panel_filled', { reason: 'service_unavailable', cause: 'no_answer' }, 'NotFilled')).toBe('Could not fill the dashboard panel: its service did not respond.')
+  })
+
+  it('says how the panels of a service installed with Theophilus are followed, by its name, and why they are no longer', () => {
+    const listed = (fields: Record<string, LogValue>) => says('dashboard', 'panels_listed', fields)
+    expect(listed({ server: 'almanac', count: 2 })).toBe('Read which dashboard panels the service almanac has: 2 panels.')
+    expect(listed({ server: 'almanac', count: 1 })).toBe('Read which dashboard panels the service almanac has: 1 panel.')
+    expect(listed({ server: 'almanac', count: 0 })).toBe('Read which dashboard panels the service almanac has: 0 panels.')
+    expect(listed({ server: 'almanac' })).toBe('Read which dashboard panels the service almanac has.')
+    expect(listed({ count: 2 })).toBe('Read which dashboard panels a service installed with Theophilus has: 2 panels.')
+    const cut = (fields: Record<string, LogValue>) => says('dashboard', 'panels_cut', fields)
+    expect(cut({ server: 'almanac', count: 20 })).toBe('The service almanac offers more dashboard panels than are taken: the first 20 are used.')
+    expect(cut({ server: 'almanac' })).toBe('The service almanac offers more dashboard panels than are taken.')
+    expect(cut({ count: 20 })).toBe('A service installed with Theophilus offers more dashboard panels than are taken: the first 20 are used.')
+    const lost = (fields: Record<string, LogValue>) => says('dashboard', 'panels_lost', fields)
+    expect(['no_answer', 'key_missing', 'key_refused', 'not_understood', 'failed', 'odd'].map((reason) => lost({ server: 'almanac', reason }))).toEqual([
+      'The service almanac no longer tells of changes to its dashboard panels: it did not respond.',
+      'The service almanac no longer tells of changes to its dashboard panels: its key is missing.',
+      'The service almanac no longer tells of changes to its dashboard panels: its key was refused.',
+      'The service almanac no longer tells of changes to its dashboard panels: its response could not be read.',
+      'The service almanac no longer tells of changes to its dashboard panels: it reported an error.',
+      'The service almanac no longer tells of changes to its dashboard panels: odd.',
+    ])
+    expect(lost({ server: 'almanac' })).toBe('The service almanac no longer tells of changes to its dashboard panels.')
+    expect(lost({ reason: 'no_answer' })).toBe('A service installed with Theophilus no longer tells of changes to its dashboard panels: it did not respond.')
+  })
+
+  it('says what of such a panel could not be used, by the panel’s ID', () => {
+    const panel = 'almanac.tides'
+    expect(says('dashboard', 'panel_left_out', { panel })).toBe('Left out the dashboard panel almanac.tides: its definition could not be used.')
+    expect(says('dashboard', 'panel_left_out')).toBe('Left out the dashboard panel: its definition could not be used.')
+    expect(says('dashboard', 'panel_icon_refused', { panel })).toBe('The dashboard panel almanac.tides has no icon of its own: the file could not be used.')
+    expect(says('dashboard', 'panel_icon_refused')).toBe('The dashboard panel has no icon of its own: the file could not be used.')
+    // Whatever the reason, which an opened entry shows.
+    for (const reason of ['cannot_read', 'not_a_file', 'too_large', 'not_panels', 'newer_version', 'odd']) expect(says('dashboard', 'saved_panels_unread', { reason })).toBe('The saved panels of the services could not be read.')
+    expect(says('dashboard', 'saved_panels_unread')).toBe('The saved panels of the services could not be read.')
+    expect(says('dashboard', 'saved_panels_unkept', { reason: 'cannot_write', errno: 'ENOSPC' })).toBe('The panels of the services could not be saved.')
+    expect(says('dashboard', 'saved_panels_unkept')).toBe('The panels of the services could not be saved.')
+    expect(says('dashboard', 'saved_panels_unkept', { reason: 'too_large' })).toBe('The panels of the services could not be saved: their file would be too large.')
+  })
+
   it('says what a subagent did as the agent’s own, and that a subagent did it', () => {
     const subagent = 'a017d18d857cef832'
     expect(says('agent', 'tool_called', { tool: 'Bash', call: 'toolu_1', subagent, command: 'git status' })).toBe('A subagent started to run the shell command git status.')
@@ -444,6 +513,19 @@ describe('a sentence for every entry of the design', () => {
       'The agent has no tools of the service lamp for this reply: odd.',
     ])
     expect(says('provider', 'module_server.reached', { count: 5 }, 'ok')).toBe('Reached a service installed with Theophilus: 5 tools.')
+  })
+
+  it('says what was done with the panels of a service installed with Theophilus, and with its two keys, and never which panel', () => {
+    const said = (name: string) => says('dashboard', name, {}, 'ok')
+    expect(['panels', 'read', 'begin', 'close'].map((name) => said(`panel_server.${name}`))).toEqual([
+      'Listed the dashboard panels of a service installed with Theophilus.',
+      'Read a dashboard panel of a service installed with Theophilus.',
+      'Started following the dashboard panels of a service installed with Theophilus.',
+      'Stopped following the dashboard panels of a service installed with Theophilus.',
+    ])
+    expect(says('dashboard', 'panel_server.close', {}, 'OSError')).toBe('Ending the connection to the dashboard panels of a service installed with Theophilus failed: the system reported an error.')
+    expect(says('dashboard', 'panel_server.read', { reason: 'no_answer' }, 'PanelsUnavailable')).toBe('Reading a dashboard panel of a service installed with Theophilus failed: the dashboard panels of an installed service cannot be read.')
+    for (const name of ['read_client_key', 'read_host_key']) expect(said(`secret_store.${name}`)).toBe('Read the key to a service installed with Theophilus.')
   })
 
   it('says why the services installed with Theophilus are not used, or one of them', () => {

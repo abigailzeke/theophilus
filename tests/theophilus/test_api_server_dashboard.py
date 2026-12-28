@@ -24,7 +24,7 @@ from theophilus.adapters.inbound.api_server import (
     PANEL,
     ROUTES,
 )
-from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard import Dashboard, fill, no_modules
 from theophilus.dashboard_file import FILE_NAME, DashboardFile
 from theophilus.notices import NoticeBoard
 from theophilus.panel_blocks import Given, NotFilled
@@ -60,7 +60,7 @@ class Panels(World):
             unseen=unseen,
             choices=recorder.proxy(DashboardFile(folder), "api_server",
                                    "dashboard"),
-            fill=recorder.filling(partial(fill, {
+            modules=no_modules, fill=recorder.filling(partial(fill, {
                 "own": lambda definition, tool: self.own(definition),
                 "tool": lambda definition, tool: Given([])}))))
 
@@ -432,6 +432,18 @@ def test_a_panel_whose_failure_is_expected_is_logged_with_no_trace(world):
     assert (entry.level, entry.outcome, dict(entry.fields)) == (
         "warning", "NotFilled", {"panel": "memory",
                                  "reason": "memory_unavailable"})
+
+
+def test_why_a_panel_could_not_be_filled_is_logged_with_its_cause(world):
+    def own(definition):
+        raise NotFilled("service_unavailable", "store_unavailable", WORD)
+    world.own = own
+    assert world.panels()[1]["why"] == WORD
+    entry = world.logged("panel_filled")[1]
+    assert (entry.level, entry.outcome, dict(entry.fields)) == (
+        "warning", "NotFilled", {
+            "panel": "memory", "reason": "service_unavailable",
+            "cause": "store_unavailable"})
 
 
 def test_a_panels_id_longer_than_a_name_is_cut_in_the_log(world):

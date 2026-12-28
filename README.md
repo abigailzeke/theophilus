@@ -129,7 +129,7 @@ Data is kept in five named volumes. Docker lists each with the project name befo
 | `theophilus-sign-in` | Claude Code's own files: its sign-in and the records of its runs. Theophilus stores no credentials itself. |
 | `theophilus-workspace` | The Workspace, the agent's files. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them. |
 | `hudson-data` | What Hudson keeps, in one file, with its key. Hudson's container alone has it. |
-| `hudson-clients` | The key by which a client calls Hudson. Theophilus's container can read it. |
+| `hudson-clients` | The keys of Hudson's two clients, the agent's and Theophilus's own. Theophilus's container can read both. |
 
 A memory deleted together with its key cannot be recovered, and neither can what Hudson keeps. The memory, the conversation and what Hudson keeps are encrypted, each under its own key. The files in the Workspace are not, and neither is the work queue, which holds what the agent asks the user and what came of it.
 
@@ -168,7 +168,7 @@ docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
 
 ### Limitations
 
-- The server and the agent run as the same account, `theo`. The memory database, the conversation, their keys, the settings and the log are within the agent's reach. Hudson's file and the key it is encrypted under are not, but the agent can read the key by which a client calls Hudson, and with it can read and change what Hudson keeps.
+- The server and the agent run as the same account, `theo`. The memory database, the conversation, their keys, the settings and the log are within the agent's reach. Hudson's file and the key it is encrypted under are not, but the agent can read the keys of Hudson's two clients, its own and Theophilus's, and with its own can read and change what Hudson keeps.
 - The App has no authentication. The port is published on the host's loopback address only, where any local program can reach it.
 - The volumes are not backed up. Removing them deletes the memory, the conversation and what Hudson keeps.
 - Theophilus removes a file that was uploaded and never sent once it is more than 24 hours old, at a start or as a day starts, and at each start what is left of uploads that were cut off. It removes no other file under `uploads/` in the Workspace. The files that were sent stay. A file whose message was refused, or cut off as Theophilus stopped, and never sent again may stay too. They are yours to remove.
@@ -201,7 +201,7 @@ The agent runs as the user's own account and has that account's access to the Ma
 
 ### Data
 
-- `~/Library/Application Support/Theophilus`: `Settings`, with the work queue, `Memory`, `Conversation`, `Key` (the memory's key and the conversation's), `Log`, `Provider` (Claude Code's own files, including its sign-in), `Hudson` (what Hudson keeps, with its key and its client's), `Program`, `Runs` and `modules.json`, which tells Theophilus of Hudson.
+- `~/Library/Application Support/Theophilus`: `Settings`, with the work queue, `Memory`, `Conversation`, `Key` (the memory's key and the conversation's), `Log`, `Provider` (Claude Code's own files, including its sign-in), `Hudson` (what Hudson keeps, with its key and its two clients'), `Program`, `Runs` and `modules.json`, which tells Theophilus of Hudson.
 - `~/Library/Logs/Theophilus`: `theophilus.log`, the server's output, and `hudson.log`, Hudson's.
 - `~/Library/LaunchAgents`: `local.theophilus.plist`, `local.theophilus.awake.plist` and `local.theophilus.hudson.plist`.
 - `~/Theophilus`, or the folder chosen at install: the Workspace. The files the user sends are kept in it under `uploads/`, and those the agent makes where it writes them.

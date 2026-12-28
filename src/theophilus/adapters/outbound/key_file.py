@@ -1,6 +1,6 @@
 """The Secret store port's adapter for the keys' files: the Memory key's,
-the Conversation key's, and the agent's key to each module, which the module
-makes and keeps.
+the Conversation key's, and those of the two clients of each module, the
+agent's and Theophilus's own, which the module makes and keeps.
 
 Each key is kept in a file of its own, on which no account but its owner
 holds any permission. A key is 32 random bytes written as 64 hexadecimal
@@ -75,7 +75,7 @@ class ConversationKeyFileRefused(ConversationKeyUnavailable):
 
 
 class ClientKeyFileRefused(ClientKeyUnavailable):
-    """The file of the agent's key to a module was refused, as KeyFileRefused
+    """The file of a client's key to a module was refused, as KeyFileRefused
     is for the Memory key's, with the port's reason."""
 
 
@@ -87,14 +87,17 @@ class KeyExists(Exception):
 class KeyFileSecretStore:
     """The Secret store port, with the Memory key in the file at path, the
     Conversation key in the file at conversation, and the agent's key to each
-    module in the file that clients gives for the module's ID."""
+    module in the file that clients gives for the module's ID, as hosts gives
+    that of Theophilus's own."""
 
     def __init__(self, path: Path, conversation: Path | None = None,
-                 clients: Mapping[str, Path] | None = None) -> None:
+                 clients: Mapping[str, Path] | None = None,
+                 hosts: Mapping[str, Path] | None = None) -> None:
         self.path = Path(path)
         self.conversation = None if conversation is None else \
             Path(conversation)
         self.clients = dict(clients or {})
+        self.hosts = dict(hosts or {})
 
     def read_memory_key(self) -> MemoryKey:
         return MemoryKey(_key_at(
@@ -112,13 +115,21 @@ class KeyFileSecretStore:
                 message, reason=reason)))
 
     def read_client_key(self, id: str) -> ClientKey:
-        if id not in self.clients:
-            raise ClientKeyFileRefused("no file is named for this client's "
-                                       "key", reason="key_missing")
-        return ClientKey(_key_at(
-            self.clients[id], "client's key",
-            lambda message, reason: ClientKeyFileRefused(
-                message, reason=reason)))
+        return _client_key(self.clients.get(id))
+
+    def read_host_key(self, id: str) -> ClientKey:
+        return _client_key(self.hosts.get(id))
+
+
+def _client_key(path: Path | None) -> ClientKey:
+    """Return the key of a module's client in the file at path, which is None
+    where none is named for it."""
+    if path is None:
+        raise ClientKeyFileRefused("no file is named for this client's key",
+                                   reason="key_missing")
+    return ClientKey(_key_at(
+        path, "client's key",
+        lambda message, reason: ClientKeyFileRefused(message, reason=reason)))
 
 
 def _key_at(path: Path, what: str,

@@ -1,16 +1,19 @@
 """The dashboard's panel definitions (theophilus.panel_definitions): those
 that ship, as data in the package; the form of one, and what it refuses;
 what its mark, its lead, its size, its rows, its count and its tool may be,
-and what it takes of a schedule; and that the form takes a definition the
-provider would fill, of which none ships."""
+and what it takes of a schedule; that the form takes a definition the
+provider would fill, of which none ships; and one made of what a module
+offers, by the same rules, with its icon made anew."""
 
+import base64
 import json
 from functools import partial
 from importlib import resources
 
 import pytest
 
-from theophilus import panel_definitions
+from module_support import Shown, icon_of
+from theophilus import panel_definitions, panel_icon
 from theophilus.plain_text import is_line
 from theophilus.panel_blocks import MOST_ITEMS
 from theophilus.panel_definitions import (
@@ -19,6 +22,7 @@ from theophilus.panel_definitions import (
     MARKS,
     OWN,
     PROVIDER,
+    SERVER,
     SIZES,
     SOURCES,
     TOOL,
@@ -44,6 +48,8 @@ definition_of, definitions_of, shipped = (
     partial(read, read_tool=READ_TOOL) for read in (
         panel_definitions.definition_of, panel_definitions.definitions_of,
         panel_definitions.shipped))
+# Each source whose words are not Theophilus's own, as a refusal names it.
+OTHERS = {PROVIDER: "the provider", SERVER: "a service"}
 
 
 def test_six_panels_ship_shown_and_filled_by_the_server_itself():
@@ -116,10 +122,11 @@ def test_the_marks_the_leads_and_the_sizes_are_these():
     assert SIZES == ("small", "wide", "tall")
 
 
-def test_no_definition_the_provider_fills_ships():
+@pytest.mark.parametrize("source", OTHERS)
+def test_no_definition_that_another_fills_ships(source):
     definitions = shipped()
-    assert PROVIDER not in {each.source for each in (*definitions.panels,
-                                                     definitions.generic)}
+    assert source not in {each.source for each in (*definitions.panels,
+                                                   definitions.generic)}
 
 
 def test_the_definitions_are_a_file_of_the_package_and_hold_no_code():
@@ -381,6 +388,7 @@ def test_a_count_that_is_not_true_or_false_is_refused(count):
     assert str(raised.value) == "events: count is true or false"
 
 
+@pytest.mark.parametrize("source", OTHERS)
 @pytest.mark.parametrize("fields, said", [
     (["picture"], "picture"), (["file"], "file"),
     (["media_type"], "media_type"), (["bytes"], "bytes"),
@@ -389,21 +397,21 @@ def test_a_count_that_is_not_true_or_false_is_refused(count):
       "refused"],
      "bytes, changed, file, media_type, picture, refused")],
     ids=lambda given: "+".join(given) if isinstance(given, list) else "")
-def test_a_panel_the_provider_fills_takes_no_file_and_no_picture(fields,
-                                                                 said):
-    # What fills it can be a stranger's mail.
+def test_a_panel_that_another_fills_takes_no_file_and_no_picture(
+        fields, said, source):
+    # What fills it can be a stranger's mail, or knows no file of outputs/.
     given = {**ROWS, "blocks": {"list": ["title", *fields]}}
     for lead in ("title", "picture") if "picture" in fields else ("title",):
         with pytest.raises(DefinitionRefused) as raised:
-            definition_of({**given, "source": "provider", "shown": False,
+            definition_of({**given, "source": source, "shown": False,
                            "lead": lead})
         assert str(raised.value) == \
-            f"rows: a panel the provider fills takes no {said}"
+            f"rows: a panel {OTHERS[source]} fills takes no {said}"
         # And the server's own may.
         assert definition_of({**given, "lead": lead}).source == OWN
 
 
-@pytest.mark.parametrize("source", [TOOL, PROVIDER])
+@pytest.mark.parametrize("source", [TOOL, PROVIDER, SERVER])
 @pytest.mark.parametrize("fields", [
     ["number", "revision", "asks", "question", "time"],
     ["number", "revision", "asks", "question", "time", "file", "picture"]],
@@ -536,3 +544,171 @@ def test_the_generic_panel_may_hold_a_list_with_a_lead_as_any_other():
         blocks={"list": ["title", "time"]}, lead="time", rows=3)))
     fares = made.of_tool("connection:fares", "fares")
     assert (fares.lead, fares.rows) == ("time", 3)
+
+
+# One that a module offers.
+
+
+def offered(panel, drawn=None, **says):
+    """The definition of a made-up module's panel, with what it says of
+    itself changed, or its icon."""
+    return panel_definitions.offered(
+        {**panel.says, **says}, id=f"almanac.{panel.id}", title=panel.title,
+        icon=drawn or panel.icon, tool="module:almanac", service="The Almanac",
+        read_tool=kind_and_name)
+
+
+def test_a_panel_that_a_module_offers_is_one_of_the_dashboards():
+    panel = Shown()
+    made = offered(panel)
+    assert made == panel_definitions.Definition(
+        f"almanac.{panel.id}", panel.title, "tool", "wide", SERVER, True,
+        {"schedule": {"number", "title", "time", "until", "done"}},
+        lead=None, rows=3, count=False, tool="module:almanac", asks=None,
+        icon=made.icon, empty=tuple(panel.says["empty"]),
+        service="The Almanac")
+    # Its icon is made anew, of its shape alone.
+    address, _, drawn = made.icon.partition(",")
+    assert address == "data:image/svg+xml;base64"
+    assert base64.b64decode(drawn).decode() == (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
+        'fill="none" stroke="#000" stroke-width="1.75" '
+        f'stroke-linecap="round" stroke-linejoin="round">{panel.shape}</svg>')
+
+
+def test_one_that_a_module_offers_may_hold_a_list_with_a_lead():
+    made = offered(Shown(), size="tall", shown=False, lead="time", rows=None,
+                   blocks={"list": ["title", "time"], "text": ["text"]})
+    assert (made.size, made.shown, made.lead, made.rows, made.blocks) == (
+        "tall", False, "time", None, {"list": {"title", "time"},
+                                      "text": {"text"}})
+
+
+@pytest.mark.parametrize("missing", ["rows", "empty"])
+def test_what_a_module_need_not_say_may_be_left_out_or_null(missing):
+    panel = Shown()
+    assert getattr(offered(panel, **{missing: None}), missing) is None
+    del panel.says[missing]
+    assert getattr(offered(panel), missing) is None
+
+
+@pytest.mark.parametrize("missing", ["size", "shown", "blocks", "day"])
+def test_one_without_what_a_module_has_to_say_is_refused(missing):
+    panel = Shown()
+    with pytest.raises(DefinitionRefused) as raised:
+        offered(panel, **{missing: None})
+    assert str(raised.value) == f"almanac.{panel.id}: it has no {missing}"
+
+
+@pytest.mark.parametrize("says", [
+    {"count": True}, {"count": False}, {"mark": "calendar"}, {"id": "queue"},
+    {"title": "Tides"}, {"source": "own"}, {"tool": "own:present_file"},
+    {"asks": {}}, {"icon": "data:,"}, {"service": "Another"},
+    {"colour": "green"}], ids=repr)
+def test_one_that_says_anything_else_of_itself_is_refused(says):
+    panel = Shown()
+    with pytest.raises(DefinitionRefused) as raised:
+        offered(panel, **says)
+    assert str(raised.value) == (
+        f"almanac.{panel.id}: it may not hold {', '.join(says)}, since each "
+        "member is one of blocks, day, empty, lead, rows, shown, size")
+
+
+@pytest.mark.parametrize("says", [
+    {"size": "large"}, {"shown": "yes"}, {"rows": 0}, {"rows": 11},
+    {"lead": "time"}, {"blocks": {}}, {"blocks": {"tide": ["title"]}},
+    {"blocks": {"schedule": ["title"]}}, {"blocks": {"list": ["title"]}},
+    {"blocks": {"list": ["title", "file"]}, "lead": "title"},
+    {"blocks": {"list": ["title", "picture"]}, "lead": "picture"},
+    {"blocks": {"questions": ["number", "revision", "asks", "question",
+                              "time"]}},
+    {"day": 3}, {"day": ""}, {"day": "made:up{?day}\n"},
+    {"day": "x" * 201}, {"empty": "Nothing."}, {"empty": []},
+    {"empty": ["Nothing."]}, {"empty": ["Nothing.", ""]},
+    {"empty": ["Nothing.", "Tell\n{agent}."]}, {"empty": ["Nothing.", 3]},
+    {"empty": ["Nothing.", "Tell.", "More."]},
+    {"empty": ["Nothing.", "x" * 201]}], ids=repr)
+def test_one_of_another_form_is_refused(says):
+    with pytest.raises(DefinitionRefused):
+        offered(Shown(), **says)
+
+
+@pytest.mark.parametrize("title", [None, "", " Tides", "Two\nlines", 3,
+                                   "x" * 201], ids=repr)
+def test_one_whose_title_is_no_line_is_refused(title):
+    panel = Shown()
+    panel.title = title
+    with pytest.raises(DefinitionRefused, match="each one line"):
+        offered(panel)
+
+
+def test_one_whose_id_is_no_line_or_is_a_tools_is_refused():
+    panel = Shown()
+    for id in ("almanac.\n", "almanac." + "x" * 200, "own:almanac"):
+        with pytest.raises(DefinitionRefused):
+            panel_definitions.offered(
+                panel.says, id=id, title=panel.title, icon=None,
+                tool="module:almanac", service="The Almanac",
+                read_tool=kind_and_name)
+
+
+AS_IT_IS = icon_of("<line/>").partition(",")[2]
+
+
+@pytest.mark.parametrize("icon", [
+    3, "", "https://x.example/a.svg", f"data:image/png;base64,{AS_IT_IS}",
+    f"data:image/svg+xml,{AS_IT_IS}", f"DATA:image/svg+xml;base64,{AS_IT_IS}",
+    f"data:image/svg+xml;base64,{AS_IT_IS[:-1]}",
+    f"data:image/svg+xml;base64,{AS_IT_IS}\n", "data:image/svg+xml;base64,",
+    "data:image/svg+xml;base64,\u00e9", icon_of("<script/>"),
+    icon_of("<line/>" + " " * panel_icon.MOST)],
+    ids=lambda icon: str(icon)[:40])
+def test_an_icon_that_is_refused_leaves_its_panel_without_one(icon):
+    panel = Shown()
+    made = offered(panel, icon or " ")
+    assert (made.icon, made.title) == (None, panel.title)
+
+
+def test_an_icon_is_refused_by_its_length_before_it_is_decoded(monkeypatch):
+    room = panel_icon.MOST - len(base64.b64decode(AS_IT_IS))
+
+    def most(more):
+        """The address of an icon of as many bytes as one may have, or of
+        that many more."""
+        return icon_of("<line/>" + " " * (room + more))
+    decoded, decode = [], base64.b64decode
+    monkeypatch.setattr(base64, "b64decode", lambda given, **more: (
+        decoded.append(len(given)), decode(given, **more))[1])
+    assert offered(Shown(), most(0)).icon is not None
+    del decoded[:]
+    # Three bytes more are four characters more.
+    assert offered(Shown(), most(3)).icon is None
+    assert offered(Shown(), most(3_000_000)).icon is None
+    assert decoded == []
+
+
+def test_the_words_of_a_panel_that_holds_nothing_have_the_agents_name():
+    def said(empty, agent):
+        return panel_definitions.said_by(offered(Shown(), empty=empty),
+                                         agent).empty
+    lines = ["Nothing on this day.", "Tell {agent}, and {agent} notes it."]
+    assert said(lines, "Lark") == (
+        "Nothing on this day.", "Tell Lark, and Lark notes it.")
+    assert said(lines, None) == (
+        "Nothing on this day.", "Tell the agent, and the agent notes it.")
+    # Each is a line still, whatever the name, and what is no name stays.
+    long = said(["{Agent}", "Tell {agent}."], "x" * 300)
+    assert long == ("{Agent}", "Tell " + "x" * 194 + "…")
+    assert said(lines, "{agent}")[1] == "Tell {agent}, and {agent} notes it."
+    # One that says nothing of it has none to say.
+    without = offered(Shown(), empty=None)
+    assert panel_definitions.said_by(without, "Lark") == without
+
+
+def test_a_module_that_was_never_reached_has_one_that_holds_nothing():
+    made = panel_definitions.unreached("module:almanac", "The Almanac")
+    assert (made.id, made.tool, made.title, made.service) == (
+        "module:almanac", "module:almanac", "The Almanac", "The Almanac")
+    assert (made.mark, made.size, made.source, made.shown, made.blocks) == (
+        "tool", "small", SERVER, True, {})
+    assert (made.icon, made.empty, made.rows, made.lead) == (None,) * 4

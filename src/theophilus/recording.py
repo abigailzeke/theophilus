@@ -16,8 +16,10 @@ imports it, so the functions that do the work record nothing themselves.
   Recorder  the log, the clock, and what ties an entry to its message: the
             use cases' wrappers, Guardrails' decisions and its watcher, the
             agent's activity in a run, each file the agent presents, each
-            panel of the dashboard filled, and what hears a message's quotes
-            where that failed, or could not be looked through.
+            panel of the dashboard filled, how the panels that the modules
+            offer are followed and what of them could not be used, and what
+            hears a message's quotes where that failed, or could not be
+            looked through.
   masked    the masking of a shell command.
   subject   what of a tool call is kept.
 
@@ -100,6 +102,7 @@ from theophilus.ports.memory import (
 )
 from theophilus.ports.module_server import ModuleServer, ModuleUnavailable
 from theophilus.ports.notices import Notices
+from theophilus.ports.panel_server import PanelServer, PanelsUnavailable
 from theophilus.ports.provider import (
     ASKED_FOR,
     CallFailed,
@@ -553,11 +556,12 @@ PROVIDER = Table(Provider, "provider", (Unavailable,), {
 SECRET_STORE = Table(SecretStore, "secret_store", (), {
     "read_memory_key": Member(),
     "read_conversation_key": Member(),
-    # Read each time a module is looked for. One that cannot be read is a
-    # module that was missed, which has an entry of its own.
-    "read_client_key": Member(
-        "debug", recorded=lambda call: not isinstance(
-            call.error, ClientKeyUnavailable)),
+    # Read each time a module is looked for, the agent's, or a panel of one
+    # is read, Theophilus's own. One that cannot be read is a module that was
+    # missed, or a panel that was not filled, which has an entry of its own.
+    **{name: Member("debug", recorded=lambda call: not isinstance(
+        call.error, ClientKeyUnavailable))
+       for name in ("read_client_key", "read_host_key")},
 })
 
 # A module as a message's run looks for it: one that was reached by how many
@@ -570,6 +574,19 @@ MODULE_SERVER = Table(ModuleServer, "module_server", (ModuleUnavailable,), {
         lambda call: {"count": len(call.result.operations)} if _ok(call)
         else _server_named({"name": getattr(call.error, "module", None)})),
     # The adapter's own, beside the port's.
+    "close": Member("debug"),
+})
+
+# A module's panels, as the dashboard has them. A read is only begun by its
+# call, and what came of it is the panel's own entry, filled or not, with why;
+# and what was last listed is no call to the module. So either is recorded only
+# where it fails for no reason of the port's.
+PANEL_SERVER = Table(PanelServer, "panel_server", (PanelsUnavailable,), {
+    **{name: Member(recorded=lambda call: not _ok(call) and
+                    not isinstance(call.error, PanelsUnavailable))
+       for name in ("panels", "read")},
+    # The adapter's own, beside the port's.
+    "begin": Member("debug"),
     "close": Member("debug"),
 })
 
@@ -812,7 +829,8 @@ USAGE_STORE = Table(UsageStore, "usage_store", (UsageUnavailable,), {
 # Every table, by the part's name.
 TABLES: Mapping[str, Table] = {table.part: table for table in (
     MEMORY, CONVERSATION, PROVIDER, SECRET_STORE, USER_SETTINGS, AGENT_PHOTO,
-    DASHBOARD, WORK_QUEUE, NOTICES, FILES, USAGE_STORE, MODULE_SERVER)}
+    DASHBOARD, WORK_QUEUE, NOTICES, FILES, USAGE_STORE, MODULE_SERVER,
+    PANEL_SERVER)}
 
 # What last_reply reads: the entry a reply's provider call leaves, under the
 # part that made the reply, with the context bar's two numbers in its
@@ -1309,6 +1327,61 @@ class Recorder:
         self.record("theophilus", "modules_unused", "warning",
                     fields={"reason": _word(reason)})
 
+    # The panels that the modules offer.
+
+    def panels_listed(self, id: str, count: int) -> None:
+        """Record that a module's panels were listed, as the stream of their
+        changes was opened, as dashboard · panels_listed, by the module's ID
+        and how many of those that it offers stand."""
+        self.record("dashboard", "panels_listed",
+                    fields={**_server_named({"name": id}), "count": count})
+
+    def panels_cut(self, id: str, most: int) -> None:
+        """Record that a module lists more panels than are taken, as dashboard
+        · panels_cut, a warning, by the module's ID and how many are, which
+        are the first of them. It is said once for each listing."""
+        self.record("dashboard", "panels_cut", "warning",
+                    fields={**_server_named({"name": id}), "count": most})
+
+    def panels_lost(self, id: str, reason: str) -> None:
+        """Record that a stream of the changes of a module's panels, which was
+        open, is no more, as dashboard · panels_lost, a warning, by the
+        module's ID and why. That it cannot be opened again is not recorded:
+        panels_listed says once it is."""
+        self.record("dashboard", "panels_lost", "warning",
+                    fields={**_server_named({"name": id}),
+                            "reason": _word(reason)})
+
+    def panel_left_out(self, panel: str) -> None:
+        """Record that a panel which a module offers is left out, since what
+        the module says of it is no definition, as dashboard · panel_left_out,
+        a warning, by the ID that it would have on the dashboard."""
+        self.record("dashboard", "panel_left_out", "warning",
+                    fields={"panel": _panel(panel)})
+
+    def panel_icon_refused(self, panel: str) -> None:
+        """Record that a panel stands without the icon that its module gave,
+        which is refused, as dashboard · panel_icon_refused, a warning, by the
+        panel's ID."""
+        self.record("dashboard", "panel_icon_refused", "warning",
+                    fields={"panel": _panel(panel)})
+
+    def saved_panels_unread(self, reason: str) -> None:
+        """Record that the file of the panels which the modules last offered
+        could not be read and counts as none, as dashboard ·
+        saved_panels_unread, a warning, with why in a word."""
+        self.record("dashboard", "saved_panels_unread", "warning",
+                    fields={"reason": _word(reason)})
+
+    def saved_panels_unkept(self, reason: str, error: OSError | None) -> None:
+        """Record that that file could not be written, as dashboard ·
+        saved_panels_unkept, a warning, with why in a word, and the system's
+        name for it where the system did not do it."""
+        self.record("dashboard", "saved_panels_unkept", "warning",
+                    fields={"reason": _word(reason),
+                            "errno": None if error is None else
+                            errno.errorcode.get(error.errno)})
+
     # The dashboard.
 
     def order_ignored(self) -> None:
@@ -1330,26 +1403,41 @@ class Recorder:
         dropped, the count of what waits for the user and the time it is of
         among them where either was, at warning when any was. One that could
         not be filled is recorded by the error's class, with the reason of a
-        NotFilled, and where any other happened. Never a word of a panel."""
-        def recorded_filling(definition: Any, tool: Any) -> Any:
+        NotFilled and that one's cause, each a word, and where any other
+        happened. Never a word of a panel, nor the sentence that whoever was
+        read gave for why.
+
+        A panel whose source is asked as it is filled took as long as that. A
+        source of this one read of the dashboard was asked before any panel
+        was filled, so how long a panel of it took is what it says, and none
+        where it says nothing of it."""
+        def recorded_filling(definition: Any, tool: Any,
+                             of_this_read: Mapping[str, Any]) -> Any:
             began = time.monotonic()
             panel = _panel(definition.id)
+
+            def took(came_to: Any) -> int | None:
+                if definition.source not in of_this_read:
+                    return _milliseconds(began)
+                said = getattr(came_to, "took", None)
+                return None if said is None else _of_seconds(said)
             try:
-                filled = fill(definition, tool)
+                filled = fill(definition, tool, of_this_read)
             except BaseException as error:
                 expected = isinstance(error, NotFilled)
                 self.record("dashboard", "panel_filled",
                             "warning" if expected else "error",
-                            duration_ms=_milliseconds(began),
+                            duration_ms=took(error),
                             outcome=_class(error), stamp="context",
                             fields={"panel": panel,
-                                    **({"reason": _word(error.reason)}
+                                    **({"reason": _word(error.reason),
+                                        "cause": _word(error.cause)}
                                        if expected else
                                        {"trace": trace_of(error)})})
                 raise
             self.record("dashboard", "panel_filled",
                         "warning" if filled.dropped else "debug",
-                        duration_ms=_milliseconds(began), outcome="ok",
+                        duration_ms=took(filled), outcome="ok",
                         stamp="context",
                         fields={"panel": panel, "dropped": filled.dropped})
             return filled
@@ -2538,7 +2626,11 @@ def host(url: Any) -> str | None:
 
 
 def _milliseconds(began: float) -> int:
-    return max(0, round((time.monotonic() - began) * 1000))
+    return _of_seconds(time.monotonic() - began)
+
+
+def _of_seconds(seconds: float) -> int:
+    return max(0, round(seconds * 1000))
 
 
 def _class(error: BaseException) -> str:

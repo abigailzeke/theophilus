@@ -9,7 +9,9 @@ where that is not now, as of a reading that was made before. That number is
 the source's own and is never worked out from the blocks, since a source may
 count 34 things and give ten. That time is the reading's own, said by the
 source that knows it, and is never worked out from anything else: a source
-that does not know it says none. The kinds of block:
+that does not know it says none. Beside them, and for the log alone, is how
+long it took, where the source was asked before the panel is filled and so is
+the one to know. The kinds of block:
 
   text       a line of text               text
   list       items                        title, and any of note, detail,
@@ -154,26 +156,33 @@ _WORD = re.compile(r"[a-z]+(?:_[a-z]+)*", re.ASCII)
 
 class NotFilled(Exception):
     """What a panel holds could not be read. reason is a word for why, and
-    cause a word for why that is, or None where whoever was read gave none.
-    The App is given both in place of the blocks; the message holds nothing
-    of what was read."""
+    cause a word for why that is, or None where whoever was read gave none;
+    and why is the sentence that it gave for it, or None where it gave none
+    that is a line. The App is given all three in place of the blocks; the
+    message holds nothing of what was read. took is how long it took to find
+    that out, as Given has it."""
 
-    def __init__(self, reason: str, cause: str | None = None) -> None:
+    def __init__(self, reason: str, cause: str | None = None,
+                 why: object = None, took: float | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
         self.cause = cause
+        self.why = why if is_line(why) else None
+        self.took = took
 
 
 @dataclass(frozen=True)
 class Given:
     """What a source gives for a panel: its blocks, each a JSON object, the
     one a glance shows first; count, how many things in it wait for the
-    user, or None where the source says nothing of it; and as_of, the time
-    it is of, in the form of a block's time and never a date alone, or None
-    for what is of now or of a time that is not known."""
+    user, or None where the source says nothing of it; as_of, the time it is
+    of, in the form of a block's time and never a date alone, or None for
+    what is of now or of a time that is not known; and took, how many seconds
+    it took, or None where the source says nothing of it."""
     blocks: Sequence[Mapping[str, Any]]
     count: int | None = None
     as_of: str | None = None
+    took: float | None = None
 
 
 @dataclass(frozen=True)
@@ -181,12 +190,13 @@ class Fitted:
     """What fits of what a source gave: the blocks, each with its known
     fields alone; how many blocks, groups, things, items, pairs, counts and
     times of the whole were dropped, a block or a group with all it holds as
-    one; how many things wait for the user, or None; and the time it is of,
-    or None."""
+    one; how many things wait for the user, or None; the time it is of, or
+    None; and how long it took, as it was given."""
     blocks: tuple[dict[str, Any], ...]
     dropped: int
     count: int | None = None
     as_of: str | None = None
+    took: float | None = None
 
 
 def is_time(value: object) -> bool:

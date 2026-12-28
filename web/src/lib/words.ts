@@ -105,6 +105,7 @@ const FAILURES: Record<string, string> = {
   ModuleUnavailable: 'the installed service cannot be reached',
   ClientKeyUnavailable: 'the key to an installed service cannot be read',
   ClientKeyFileRefused: 'the key to an installed service cannot be read',
+  PanelsUnavailable: 'the dashboard panels of an installed service cannot be read',
   // Theophilus itself.
   StartRefused: 'another Theophilus is using its memory, or its memory key is missing',
   Stopping: 'Theophilus is stopping',
@@ -459,8 +460,23 @@ const DASHBOARD_REFUSED: Record<string, string> = {
   too_large: 'the dashboard’s file is too large',
   not_choices: 'the dashboard’s file is damaged',
   newer_version: 'the dashboard’s file was saved by a newer version of Theophilus',
+  // A panel of a service installed with Theophilus: one whose service is
+  // unavailable has a cause beside that, which says why.
+  service_unavailable: 'its service is unavailable',
+  failed: 'its service reported an error',
 }
-const dashboardRefused = (f: Facts): Said => [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
+const SERVICE_UNAVAILABLE: Record<string, string> = {
+  no_answer: 'its service did not respond',
+  key_missing: 'the key to its service is missing',
+  key_refused: 'its service refused the key',
+  not_understood: 'the response of its service could not be read',
+  store_unavailable: 'its service cannot use its data',
+}
+const dashboardRefused = (f: Facts): Said => {
+  const cause = f.text('reason') === 'service_unavailable' ? f.text('cause') : null
+  if (cause === null) return [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
+  return [t(': '), Object.hasOwn(SERVICE_UNAVAILABLE, cause) ? t(SERVICE_UNAVAILABLE[cause]) : raw(cause), t('.')]
+}
 
 // Why the services installed with Theophilus are not used, and why the agent
 // goes without one of them for a reply.
@@ -476,6 +492,7 @@ const MODULE_MISSED: Record<string, string> = {
   key_missing: 'its key is missing',
   key_refused: 'its key was refused',
   not_understood: 'its response could not be read',
+  failed: 'it reported an error',
 }
 
 // Entry sentences by component, then by entry name.
@@ -549,6 +566,38 @@ const BY_PART: Record<string, Record<string, Say>> = {
     // A panel could not be looked through for what a message with no reply
     // had answered, as a message ends or is heard, or as the server starts.
     answers_unchecked: (f) => [t('Could not check the dashboard panel'), ...panelOf(f), t(' for answers whose message has no reply'), ...(f.outcome !== null ? [t(': '), failure(f.outcome)] : []), t('.')],
+    // The panels of a service installed with Theophilus: which it has, as a
+    // stream of their changes is opened, that it has more than are taken, and
+    // that such a stream is over.
+    panels_listed: (f) => {
+      const server = f.text('server')
+      const count = f.count('count')
+      return [
+        t('Read which dashboard panels '), ...(server !== null ? [t('the service '), s(server)] : [t('a service installed with Theophilus')]),
+        t(` has${count !== null ? `: ${counted(count, 'panel', 'panels')}` : ''}.`),
+      ]
+    },
+    panels_cut: (f) => {
+      const server = f.text('server')
+      const count = f.count('count')
+      return [
+        ...(server !== null ? [t('The service '), s(server)] : [t('A service installed with Theophilus')]),
+        t(` offers more dashboard panels than are taken${count !== null ? `: the first ${figure(count)} are used` : ''}.`),
+      ]
+    },
+    panels_lost: (f) => {
+      const server = f.text('server')
+      return [
+        ...(server !== null ? [t('The service '), s(server)] : [t('A service installed with Theophilus')]), t(' no longer tells of changes to its dashboard panels'),
+        ...(f.text('reason') !== null ? [t(': '), why(f, MODULE_MISSED)] : []), t('.'),
+      ]
+    },
+    // What such a service says of a panel, or its icon, could not be used.
+    panel_left_out: (f) => [t('Left out the dashboard panel'), ...panelOf(f), t(': its definition could not be used.')],
+    panel_icon_refused: (f) => [t('The dashboard panel'), ...panelOf(f), t(' has no icon of its own: the file could not be used.')],
+    // What each service last had is kept, for a start at which it is down.
+    saved_panels_unread: () => [t('The saved panels of the services could not be read.')],
+    saved_panels_unkept: (f) => [t(`The panels of the services could not be saved${f.text('reason') === 'too_large' ? ': their file would be too large' : ''}.`)],
   },
   tool_server: {
     request: (f) => {
@@ -1125,6 +1174,7 @@ const CALLS: Record<string, Call> = {
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
   'secret_store.read_conversation_key': plainCall('Read the conversation key', 'Reading the conversation key'),
   'secret_store.read_client_key': plainCall('Read the key to a service installed with Theophilus', 'Reading the key to a service installed with Theophilus'),
+  'secret_store.read_host_key': plainCall('Read the key to a service installed with Theophilus', 'Reading the key to a service installed with Theophilus'),
   // A service installed with Theophilus, as a message's run looks for it.
   'module_server.reached': {
     done: (f) => [t('Reached a service installed with Theophilus'), ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'tool', 'tools')}`)] : [])],
@@ -1135,6 +1185,12 @@ const CALLS: Record<string, Call> = {
     },
   },
   'module_server.close': plainCall('Stopped looking for a service installed with Theophilus', 'Ending the search for a service installed with Theophilus'),
+  // Its panels, as the dashboard reads one. One that could not be read is a
+  // panel that was not filled, which is said there, with why.
+  'panel_server.panels': plainCall('Listed the dashboard panels of a service installed with Theophilus', 'Listing the dashboard panels of a service installed with Theophilus'),
+  'panel_server.read': plainCall('Read a dashboard panel of a service installed with Theophilus', 'Reading a dashboard panel of a service installed with Theophilus'),
+  'panel_server.begin': plainCall('Started following the dashboard panels of a service installed with Theophilus', 'Starting to follow the dashboard panels of a service installed with Theophilus'),
+  'panel_server.close': plainCall('Stopped following the dashboard panels of a service installed with Theophilus', 'Ending the connection to the dashboard panels of a service installed with Theophilus'),
   // The conversation's own record. All but the first two are logged only
   // when they fail.
   'conversation.fill': {

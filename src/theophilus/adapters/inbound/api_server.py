@@ -2111,7 +2111,10 @@ class _Handler(BaseHTTPRequestHandler):
                        step, or ended, as GET /api/subagents returns them
           outputs      a file under outputs/ deleted
           panels       a panel of the dashboard shown, hidden or given
-                       another size, or the panels put in another order
+                       another size, or the panels put in another order; or
+                       what a service installed with Theophilus offers, or
+                       what a panel of it holds, may have changed, or whether
+                       it can be read
           queue        an item of the work queue added, changed or settled
                        by the agent, or answered by the user; or waiting
                        again, as the message that answered it had no reply
@@ -3216,8 +3219,11 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
 
     Returns {"panels": [{"id", "title", "mark", "lead", "size", "rows",
     "tool", "kind", "state", "shown", "failure", "count", "as_of",
-    "blocks"}, ...]}, as theophilus.dashboard joins them, with "reason"
-    beside them where it says so:
+    "blocks"}, ...]}, as theophilus.dashboard joins them. "reason" and "why"
+    are beside them where they are said here to be, and so are "service",
+    "icon" and "empty", which only a panel that a service installed with
+    Theophilus offers has; each of the five is absent otherwise, and never
+    null:
 
       id       the panel's own, by which PUT /api/dashboard/<id> takes it; a
                panel that shows a tool and has no definition of its own has
@@ -3225,26 +3231,47 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
       title    what a user reads as its name, one line
       mark     what it is about, one of theophilus.panel_definitions's MARKS,
                for the App's icon of it: "tool" for every tool with no
-               definition of its own
+               definition of its own, and for what a service offers
       lead     what of the first item of its list is drawn large, one of the
                same module's LEADS; null for a panel that never holds one
       size     how large its tile is, by the user's choice or by default:
                "small", "wide" or "tall"
       rows     how many rows of its first block a wide tile shows, before it
-               only counts the rest, a whole number from 1; null for a panel
-               that does not say
+               only counts the rest, a whole number from 1; or, where that
+               block is a schedule, how many the tile asks for, whose room is
+               the App's to fill; null for a panel that does not say
       tool     the ID of the tool it shows, or null
       kind     where that tool comes from, known whether or not anything
-               names it now: "built-in", "own", "connection" or "account";
-               null for a panel that shows no tool
+               names it now: "built-in", "own", "module", for a service
+               installed with Theophilus, "connection" or "account"; null for
+               a panel that shows no tool
       state    that tool's: "connected", "needs sign-in", "failed",
                "pending", "disabled" or "not seen"; null for a panel that
-               shows no tool
+               shows no tool, and for one that a service offers, which says
+               by its failure how that stands
+      service  the title of the service that offers it
+      icon     a picture of its own, for the mark's place: an SVG that is
+               whole in a data: URL, of shapes alone, in lines of one width
+               and no colour that means anything; absent too for one of a
+               service that gave none that can be used
+      empty    what it says while it holds nothing, and what the user can do
+               then: two lines, with the agent's name in them already; absent
+               too for one of a service that says nothing of that
       shown    whether it is shown, by the user's choice or by default
       failure  null, or why it could not be filled: "memory_unavailable",
-               "conversation_unavailable", "queue_unread" or "failed"
-      reason   beside "conversation_unavailable" alone: why, in the word a
-               route that reads the conversation is refused with
+               "conversation_unavailable", "queue_unread",
+               "service_unavailable" or "failed", for a fault of whatever was
+               to fill it
+      reason   why, in a word, beside two of them: beside
+               "conversation_unavailable", the word a route that reads the
+               conversation is refused with; and beside
+               "service_unavailable", "no_answer", for a service that did not
+               answer in time or at all, "key_missing" or "key_refused", for
+               Theophilus's key to it, "not_understood", for an answer that is
+               none, or "store_unavailable", for a service that answers and
+               cannot use what it keeps
+      why      beside "store_unavailable": the service's own sentence for it,
+               one line, where it gave one
       count    how many things in it wait for the user, a whole number from
                1, which may be more than its blocks hold; null for a panel
                that does not count them, that is hidden, that could not be
@@ -3268,6 +3295,15 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
                when that is sent; where it ends with no reply, the question
                waits again, and the "queue" notice says so before the
                message's stream ends
+
+    The services hold this answer up by two seconds at the most, however many
+    there are and however many panels each offers: every panel of theirs that
+    is shown is asked for side by side, with two seconds of its own. One that
+    cannot be read, whichever of them it is, is asked for again by itself,
+    with a "panels" notice at once when it can be, the first time, and at
+    growing intervals for whatever it turns to until that holds. A service
+    has twenty panels at the most; and one of which none is known has one,
+    under the ID of its tool, which says why.
 
     No model is called for it, and nothing of a panel is logged but its ID.
     An open App reads it again on the "panels" notice, and on those of what

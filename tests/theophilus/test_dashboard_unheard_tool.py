@@ -3,26 +3,31 @@ tool and a source all made up here, with an ID and a title drawn at random,
 give a panel that is read off the wire whole, with its mark, its lead, its
 size, its rows, where its tool comes from, how many things in it wait for
 the user, the time it is of, and its blocks, of every kind between two such
-panels, since there are more kinds than one panel has blocks; and a tool
-with no definition has the generic one. And no part of the dashboard names a
-panel that ships, nor does what reads and hears a message's quotes of their
-things, nor what passes those on, the route of a message and the Chat turn;
-and the join passes on a panel's mark, its lead and its rows and reads none
-of them, and gives its definition's size where the user has chosen none and
-reads it for nothing else, so that none is drawn, filled or ordered by a
-case of its own."""
+panels, since there are more kinds than one panel has blocks; a tool with no
+definition has the generic one; and a module nobody has heard of has the
+panels that it offers, beside those that ship, which are as they were. And no
+part of the dashboard names a panel that ships, nor does what reads and hears
+a message's quotes of their things, nor what passes those on, the route of a
+message and the Chat turn; and the join passes on a panel's mark, its lead and
+its rows and reads none of them, and gives its definition's size where the
+user has chosen none and reads it for nothing else, so that none is drawn,
+filled or ordered by a case of its own."""
 
 import ast
 import re
 import secrets
+from datetime import datetime
 from functools import partial
 
 import pytest
 
+from module_support import Shown, StandIn, icon_of
 from test_api_server import World
 from test_boundaries import KNOWN
-from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard import Dashboard, fill, no_modules
 from theophilus.dashboard_file import DashboardFile
+from theophilus.module_panels import ModulePanels
+from theophilus.offered_file import OfferedFile
 from theophilus.panel_blocks import KINDS as BLOCK_KINDS
 from theophilus.panel_blocks import Given
 from theophilus.panel_definitions import (
@@ -36,6 +41,7 @@ from theophilus.tool_registry import (
     CONNECTED,
     CONNECTION,
     KINDS,
+    MODULE,
     NEEDS_SIGN_IN,
     Entry,
     Tool,
@@ -141,8 +147,8 @@ def test_a_tool_nobody_has_heard_of_is_read_off_the_wire_whole(tmp_path,
         kind_and_name)
     world = World([], dashboard=Dashboard(
         definitions, registry=lambda: entries, unseen=lambda id: None,
-        choices=DashboardFile(tmp_path), fill=partial(fill,
-                                                      {"own": source})))
+        choices=DashboardFile(tmp_path), modules=no_modules,
+        fill=partial(fill, {"own": source})))
     try:
         status, _, body = world.request("GET", "/api/dashboard")
     finally:
@@ -160,7 +166,8 @@ def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
     world = World([], dashboard=Dashboard(
         shipped(kind_and_name), registry=lambda: [entry],
         unseen=lambda id: None,
-        choices=DashboardFile(tmp_path), fill=partial(fill, {
+        choices=DashboardFile(tmp_path), modules=no_modules,
+        fill=partial(fill, {
             "own": lambda definition, tool: Given([]),
             "tool": lambda definition, tool: Given([{"kind": "text",
                                                      "text": line}])})))
@@ -187,6 +194,7 @@ def test_one_given_another_size_over_the_wire_is_read_with_it(tmp_path,
     world = World([], dashboard=Dashboard(
         shipped(kind_and_name), registry=lambda: [entry],
         unseen=lambda id: None, choices=DashboardFile(tmp_path),
+        modules=no_modules,
         fill=partial(fill, {"own": lambda definition, tool: Given([]),
                             "tool": lambda definition, tool: Given([])})))
     try:
@@ -199,6 +207,60 @@ def test_one_given_another_size_over_the_wire_is_read_with_it(tmp_path,
     assert status == 200 and body == after
     assert (before[-1]["id"], before[-1]["size"]) == (id, "small")
     assert after["panels"] == [*before[:-1], {**before[-1], "size": size}]
+
+
+@pytest.mark.parametrize("offers", [True, False],
+                         ids=["with a module", "with none"])
+def test_a_panel_of_a_module_nobody_has_heard_of_is_read_off_the_wire_whole(
+        tmp_path, offers):
+    """With a day in rows, beside those that ship, which are as they are with
+    no module; and with none there is no panel of one."""
+    at = datetime.fromisoformat(AT)
+    panel = Shown()
+    almanac = StandIn(panel)
+    blocks = panel.holds(at.date(), *OTHERS[0]["groups"][0]["items"],
+                         {"number": 8, "title": drawn(),
+                          "time": "2026-12-24"})
+    modules = ModulePanels(
+        {almanac.module: almanac} if offers else {},
+        OfferedFile(tmp_path, unread=pytest.fail, unkept=pytest.fail),
+        clock=lambda: at, agent=lambda: "Lark", left_out=pytest.fail,
+        icon_refused=pytest.fail)
+    entry = Entry(f"module:{almanac.module.id}", MODULE,
+                  almanac.module.title, CONNECTED, ())
+    definitions = shipped(kind_and_name)
+    world = World([], dashboard=Dashboard(
+        definitions, registry=lambda: [entry], unseen=lambda id: None,
+        choices=DashboardFile(tmp_path), modules=modules.offered,
+        fill=partial(fill, {"own": lambda definition, tool: Given(
+            [{"kind": "text", "text": definition.id}])})))
+    try:
+        status, _, body = world.request("GET", "/api/dashboard")
+    finally:
+        world.server.stop()
+    *others, last = body["panels"]
+    assert status == 200 and others == [{
+        "id": each.id, "title": each.title, "mark": each.mark,
+        "lead": each.lead, "size": each.size, "rows": each.rows,
+        "tool": None, "kind": None, "state": None, "shown": True,
+        "failure": None, "count": None, "as_of": None,
+        "blocks": [{"kind": "text", "text": each.id}]
+        if "text" in each.blocks else []} for each in definitions.panels]
+    assert last == ({
+        "id": almanac.board_id(panel), "title": panel.title, "mark": "tool",
+        "lead": None, "size": "wide", "rows": 3, "tool": entry.id,
+        "kind": "module", "state": None, "service": almanac.module.title,
+        "icon": icon_of(panel.shape, fill="none", stroke="#000", **{
+            "stroke-width": "1.75", "stroke-linecap": "round",
+            "stroke-linejoin": "round"}),
+        "empty": [line.replace("{agent}", "Lark")
+                  for line in panel.says["empty"]],
+        "shown": True, "failure": None, "count": None, "as_of": None,
+        "blocks": blocks} if offers else {
+        "id": entry.id, "title": entry.title, "mark": "tool", "lead": None,
+        "size": "small", "rows": None, "tool": entry.id, "kind": "module",
+        "state": "connected", "shown": False, "failure": None, "count": None,
+        "as_of": None, "blocks": []})
 
 
 # No panel is named in the code.
@@ -231,6 +293,8 @@ def named(source, table=None):
 
 @pytest.mark.parametrize("module, table", [
     ("dashboard", None), ("panel_blocks", None), ("quotes", None),
+    ("module_panels", None), ("offered_file", None), ("panel_icon", None),
+    ("ports.panel_server", None), ("adapters.outbound.mcp_modules", None),
     ("panel_definitions", "MARKS")])
 def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
                                                                     table):

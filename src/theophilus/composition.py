@@ -6,11 +6,11 @@ port, Claude Code twice behind the Provider port, the key files behind the
 Secret store port, the SQLite log behind the Log port, the Workspace
 behind the Files port, the usage's file behind the Usage store port, the
 notice board behind the Notices port, and the MCP SDK's client behind the
-Module server port, once for each module. It binds each use case to its
-ports and gives it to the API server, the Tool server, the Scheduler or
-the Worker, which call it. The App's folder is APP_FILES when it holds an
-index.html, and None otherwise, so that a checkout that has not built the
-App still starts.
+Module server port and behind the Panel server port, once each for each
+module. It binds each use case to its ports and gives it to the API server,
+the Tool server, the Scheduler or the Worker, which call it. The App's folder
+is APP_FILES when it holds an index.html, and None otherwise, so that a
+checkout that has not built the App still starts.
 
 Logging. Each adapter, User settings and the agent's photo is put at once
 behind a recording proxy for each caller, and no raw adapter is kept
@@ -118,6 +118,13 @@ What the parts share:
   Guardrails decides their operations by, and what the tool registry has of
   one that was missed. Their IDs are kept from the user's own servers, by the
   provider, by Connections and by the registry's sources, from this one list.
+- The modules' panels: those that each module offers to Theophilus itself, by
+  a key of its own beside the agent's, each through an adapter of its own
+  behind a proxy. ModulePanels has them for the dashboard, with a file beside
+  the dashboard's of what each last offered. Each adapter follows its module
+  on a thread of its own, from the end of the start until the stop, and
+  whatever may have changed is announced as "panels". No start and no other
+  module's panel waits for one.
 - A message's files: kept in the Workspace through the Files port, which
   the API server stores and serves them through, and recorded in the
   memory. The Chat turn has each file a message is about to carry kept,
@@ -132,21 +139,22 @@ What the parts share:
   The Tool server's tools the agent calls unasked, UNASKED, are given to
   Guardrails and to the Chat turn's provider from that one constant.
 - The dashboard: the panels' definitions, the tool registry, the server's
-  own data and the user's choices, joined by Dashboard, which the API
-  server reads. The registry's sources are the Tool server's table without
-  the permission tool, which is not the agent's; the modules; the user's
-  connections; the servers seen; and the Chat turn's built-in tools. The Tool
-  server's table comes before the servers seen, so that the agent's tools of
-  it are the table's, whatever a run lists. The own data is read through proxies
-  of the dashboard's own, so the log has what it reads under "dashboard",
+  own data, what the modules offer and the user's choices, joined by
+  Dashboard, which the API server reads. The registry's sources are the Tool
+  server's table without the permission tool, which is not the agent's; the
+  modules; the user's connections; the servers seen; and the Chat turn's
+  built-in tools. The Tool server's table comes before the servers seen, so
+  that the agent's tools of it are the table's, whatever a run lists. The own
+  data is read through proxies of the dashboard's own, so the log has what it
+  reads under "dashboard",
   but for two things: the context's two numbers, which the API server holds,
   with the time of the reply that gave them, reading the open session for
   them as it does for GET /api/messages; and the files under outputs/,
   which one Outputs reads for the dashboard, the Files view and the queue's
   tools alike, under "theophilus".
   What fills a panel is bound to its sources here, each by its word in a
-  definition, and no source is the provider's: no run is started for a
-  panel.
+  definition, but for the modules', which comes with what they offer at each
+  read; and no source is the provider's: no run is started for a panel.
 - The work queue: what the agent asks the user, in a file beside the
   Settings file, behind a proxy for each caller: the Tool server, whose
   tools for it change it while the API server is answering a message, at
@@ -254,7 +262,8 @@ The start, in order:
    recovers the tasks left running; Levelling starts; each item of the work
    queue whose answer a crash cut off waits again; the Scheduler does what
    is due at start, the forgetting of files among it; the Tool server
-   serves; and the API server serves.
+   serves; and the API server serves. What follows each module's panels
+   begins after that, and holds nothing up.
 
 A memory whose database is missing or empty, while the conversation record
 holds a message or cannot be read, is gone, and cannot be used: none is made
@@ -279,9 +288,9 @@ the first words, is ended by the cause SERVER_STOPPED, every run in flight is
 stopped, and each such message's end is waited for, and then the turn; the
 Tool server stops; the Scheduler is stopped, and what is left of a
 start that went on without the memory is given up; Levelling and the Worker
-are stopped, the Worker's call with it; what looks for the modules is ended;
-the memory and the conversation
-record are closed; "theophilus · stopped" is recorded; and the log is closed
+are stopped, the Worker's call with it; what looks for the modules is ended,
+and what follows their panels; the memory and the conversation record are
+closed; "theophilus · stopped" is recorded; and the log is closed
 last, so that a start refused in Theophilus's own making is recorded too.
 
 Standard error keeps what the log cannot:
@@ -352,7 +361,7 @@ from theophilus.adapters.outbound.key_file import (
     create_conversation_key,
     create_memory_key,
 )
-from theophilus.adapters.outbound.mcp_modules import McpModule
+from theophilus.adapters.outbound.mcp_modules import McpModule, McpPanels
 from theophilus.adapters.outbound.mind_palace import MindPalaceMemory
 from theophilus.adapters.outbound.sqlite_conversation import (
     FILE_NAME as CONVERSATION_FILE,
@@ -385,14 +394,16 @@ from theophilus.file_board import FileBoard
 from theophilus.guardrails import Guardrails
 from theophilus.http_guard import LOOPBACK
 from theophilus.module_list import Module, ModulesRefused, modules_in
+from theophilus.module_panels import ModulePanels
 from theophilus.modules import Modules
 from theophilus.notices import NoticeBoard
+from theophilus.offered_file import OfferedFile
 from theophilus.outputs import Outputs
 from theophilus.ports.conversation import ConversationUnavailable
 from theophilus.ports.log import NAME_LENGTH, Log, bounded, trace_of
 from theophilus.ports.memory import MemoryUnavailable, NameTaken, Parties
 from theophilus.ports.notices import MEMORY as MEMORY_CHANGED
-from theophilus.ports.notices import MESSAGE, SERVERS, SESSION
+from theophilus.ports.notices import MESSAGE, PANELS, SERVERS, SESSION
 from theophilus.ports.provider import (
     CONVERSATION,
     MEMORY,
@@ -485,6 +496,16 @@ CONVERSATION_KEY = "conversation.key"
 AGENT_KEY = "agent.key"
 LOOK_WITHIN = 1.0
 NO_RUN_DIR = "no_run_dir"
+
+# The file of Theophilus's own key to a module, among the same; the seconds
+# that a read of one of its panels has, which are the most that a read of the
+# dashboard waits for all of them, since they are asked for side by side, and
+# which any one request of what follows the module has too; and those after
+# which that tries again what failed, once and once more, the last of them from
+# there on.
+HOST_KEY = "host.key"
+PANEL_WITHIN = 2.0
+AGAIN = (1.0, 2.0, 4.0, 8.0, 16.0, 30.0)
 
 # Seconds between two tries at a memory that could not be used at the
 # start.
@@ -748,16 +769,21 @@ class Theophilus:
 
         # The modules, read once, as the install left them before this
         # start; and the keys' files, behind a proxy for what opens the
-        # memory and the record, and one for what looks for the modules.
+        # memory and the record, one for what looks for the modules, and one
+        # for what reads their panels, whose own entries say what came of it.
         installed = self._installed()
         kept = KeyFileSecretStore(
             configuration.memory_key_file, configuration.conversation_key,
             {module.id: Path(module.clients, AGENT_KEY)
+             for module in installed},
+            {module.id: Path(module.clients, HOST_KEY)
              for module in installed})
         keys = recorder.proxy(kept, "memory", "secret_store")
         # A look is on threads of its own, during a message's turn.
         client_keys = recorder.proxy(kept, "provider", "secret_store",
                                      stamp="current")
+        host_keys = recorder.proxy(kept, "dashboard", "secret_store",
+                                   failures_alone=True)
         del kept
         servers = {module: recorder.proxy(McpModule(
             module, partial(client_keys.read_client_key, module.id),
@@ -766,6 +792,29 @@ class Theophilus:
         self.modules = Modules(servers, recorder.operations_left_out)
         self._looked_by = tuple(servers.values())
         reserved = tuple(module.id for module in installed)
+
+        # The panels that each module offers, which the dashboard has. Each is
+        # followed from the end of the start on, on a thread of its own, which
+        # tells every open App of whatever may have changed.
+        dashboard_notices = recorder.proxy(self.notices, "dashboard",
+                                           "notices")
+
+        def panels_changed() -> None:
+            self._module_panels.take_in()
+            dashboard_notices.announce(PANELS)
+
+        def panels_listed(module: Module) -> None:
+            self._module_panels.take_in()
+            recorder.panels_listed(module.id,
+                                   self._module_panels.standing(module))
+
+        self._panels_of = {module: recorder.proxy(McpPanels(
+            module, partial(host_keys.read_host_key, module.id),
+            PANEL_WITHIN, AGAIN, panels_changed,
+            listed=partial(panels_listed, module),
+            cut=partial(recorder.panels_cut, module.id),
+            broke=partial(recorder.panels_lost, module.id)),
+            "dashboard", "panel_server") for module in installed}
 
         # The conversation record, and the memory with that record kept
         # level with it, each behind a proxy for each caller.
@@ -1229,6 +1278,8 @@ class Theophilus:
             self._memory_thread.start()
         self.tools.start()
         self.api.start()
+        for server in self._panels_of.values():
+            server.begin()
         host, port = self.api.address
         recorder.record("theophilus", "started", fields={
             "address": host, "port": port,
@@ -1333,7 +1384,8 @@ class Theophilus:
         that went on without the memory: after the Scheduler, in whose start
         it may wait for the turn, and before Levelling and the Worker, which
         it may be about to start. These stop next, the Worker's call with it,
-        and what looks for the modules, which no run is left to need.
+        and what looks for the modules, which no run is left to need, and
+        what follows their panels.
         The memory and the conversation record are closed, and the memory's
         lock file released. Then theophilus · stopped is recorded, and a log
         Theophilus opened itself is closed."""
@@ -1358,7 +1410,7 @@ class Theophilus:
             self._memory_thread.join(STOP_WAIT)
         self.levelling.stop(STOP_WAIT)
         worker_stopped = self.worker.stop(STOP_WAIT)
-        for server in self._looked_by:
+        for server in (*self._looked_by, *self._panels_of.values()):
             server.close()
         self.memory.close()
         self.record.close()
@@ -1391,11 +1443,13 @@ class Theophilus:
                    definitions: panel_definitions.Definitions,
                    installed: Sequence[Module]) -> Dashboard:
         """Wire the dashboard: the panels' definitions, the registry over
-        its sources, the server's own data, and the user's choices, in a file
-        beside the Settings file, behind a recording proxy.
+        its sources, the server's own data, the panels that the modules offer,
+        with a file of what each last offered, and the user's choices, in a
+        file beside the Settings file, behind a recording proxy.
 
         settings is a User settings, read for whether the account's
-        connectors are on; and installed holds the modules."""
+        connectors are on, and for the agent's name; and installed holds the
+        modules."""
         memory = self._memory_of["dashboard"]
         shown = self._conversation_of["dashboard"]
         recorder = self.recorder
@@ -1451,6 +1505,20 @@ class Theophilus:
             usage=self.usage_shown, subagents=self.subagents.read,
             newest=self.outputs.newest, file_at=self.outputs.at,
             found=self.outputs.found)
+        names = _names_of(settings)
+
+        def agent() -> str | None:
+            named = names()
+            return None if named is None else named.agent
+
+        self._module_panels = ModulePanels(
+            self._panels_of,
+            OfferedFile(self.configuration.settings_dir,
+                        recorder.saved_panels_unread,
+                        recorder.saved_panels_unkept),
+            clock=self._clock, agent=agent,
+            left_out=recorder.panel_left_out,
+            icon_refused=recorder.panel_icon_refused)
         sources = {
             panel_definitions.OWN:
                 lambda definition, tool: data.read(definition.id),
@@ -1465,6 +1533,7 @@ class Theophilus:
                               recorder.order_ignored,
                               recorder.size_ignored), "api_server",
                 "dashboard"),
+            modules=self._module_panels.offered,
             fill=recorder.filling(partial(fill, sources)))
 
     def _next_day_start(self, hour: int) -> datetime:
