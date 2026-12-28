@@ -456,6 +456,44 @@ def _waits_for_nothing(service):
         sys.exit(composition.main(["serve"]))"""]
 
 
+def test_a_join_that_ends_the_service_is_counted_behind_one_that_is_not_valid(
+        service):
+    """Of two of one batch, which both wait: nothing is answered in the run,
+    so that nothing is stored of the first, and the service is killed as it
+    asks about the second. No start begins that a fourth time, and the host is
+    told so."""
+    _waits_for_nothing(service)
+    service.program.does(extracts=True, pairs=True, refuses=["decide_event"])
+    service.start()
+    service.say("One", "Two", "Three", "Four")
+    state = service.ended(service.ask(4))
+    assert (state["state"], state["undecided"]) == ("completed", 4)
+    given = None
+    # Both together, four times by the first start alone, and the first.
+    for number, calls in enumerate((5, 2, 2), 1):
+        service.program.does(extracts=True, bars=["Message 1 told"],
+                             answers=service.program.starts() + calls)
+        if given:
+            service.start()
+        given = given or service.ask(4)
+        until = time.monotonic() + 30
+        while service.program.waits() < number:
+            assert time.monotonic() < until
+            time.sleep(0.005)
+        assert service.status(given)["step"] == "decide_event"
+        service.kill()
+    service.extracts()
+    starts = service.program.starts()
+    service.start()
+    failure = service.ended(given)["failure"]
+    assert failure and (failure["kind"], failure["retryable"]) == (
+        "service_fault", False)
+    assert service.program.starts() == starts
+    # By hand it is asked about once more, and written.
+    assert service.ended(service.ask(4))["undecided"] == 0
+    assert len(_happened(service)) == 2
+
+
 @pytest.mark.parametrize("how", ["killed", "stopped"])
 def test_what_no_prompt_may_hold_is_all_that_waits_however_the_service_ends(
         service, how):

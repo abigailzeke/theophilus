@@ -36,20 +36,20 @@ all of it is asked about anew by the next; but where all of it waits in the
 memory already, nothing is lost by it, and the run completes. In either case it
 asks about no more after the third thing in a row.
 
-Four limits of that are known. Three things in a row that are not valid for
+Three limits of that are known. Three things in a row that are not valid for
 their own words, however they are cut, hold up what stands behind them, as good
 episodes, joins and new moments, for as long as nothing else is answered: one
 fixed question before the third is held back would tell them from a provider
 that takes nothing, and is not asked. The user's instructions stand beside
-every batch, so that where they are not taken nothing is decided. Neither they
-nor the people beside a batch, nor what stands beside a moment, is looked
-through for why that is not taken. And a join that ends the service is counted
-anew by each start where another of its decision, before it, was held back."""
+every batch, so that where they are not taken nothing is decided. And neither
+they nor the people beside a batch, nor what stands beside a moment, is looked
+through for why that is not taken."""
 
 from collections import Counter, deque
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
+from itertools import chain
 from typing import Any
 
 from palace.core import gathered, limits
@@ -286,12 +286,11 @@ class _Deciding:
             self._held.setdefault(about, []).append((step, write))
             self._here_alone |= not waits
             return None
-        for held in self._held.values():
-            for each in held:
-                self._running.store(*each)
+        for held, writes in chain.from_iterable(self._held.values()):
+            self._running.store(self._decided.numbered(held), writes)
         self._held.clear()
         self._here_alone = False
-        return self._running.store(step, write)
+        return self._running.store(self._decided.numbered(step), write)
 
     @property
     def _takes_none(self) -> bool:

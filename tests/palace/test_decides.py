@@ -1378,6 +1378,48 @@ def test_a_join_that_is_asked_about_again_is_counted_as_at_the_first_time(
     assert events(last) == {1: (1, (2, 3))} and killer.count() == 0
 
 
+@pytest.mark.parametrize("before", [[GONE], [NO] * 5],
+                         ids=["for the first time", "again"])
+def test_a_join_is_counted_behind_one_of_its_batch_that_is_held_back(
+        runs, database, monkeypatch, before):
+    """One that is not valid, where nothing else is answered: nothing is
+    stored of that, and each start asks about it once more before the one that
+    ends the service. Each has a number of its own once both are stored."""
+    runs().say(*"abcd")
+    killer = Killer(runs, database, monkeypatch)
+    killer.runs(Model(decides=[decision((None, 1, 2), (None, 3, 4)), *before]
+                      )).start().run()
+
+    def writes(then):
+        """An answer that is not valid wherever the first is asked about."""
+        return lambda asked: INVALID if 1 in asked.joins else then(asked)
+
+    given, counts = None, []
+    for _ in range(3):
+        each = killer.runs(Model(decides_otherwise=writes(
+            lambda asked: Ended()))).start()
+        given = given or each.ask()
+        each.itself._thread.join(30)
+        assert not each.itself._thread.is_alive()
+        assert _told(each)[-2:] == [("decide_event", [1]),
+                                    ("decide_event", [2])]
+        counts.append(killer.count())
+    assert counts == [1, 2, 3]
+    last = killer.start()
+    failure = last.ended(given)["failure"]
+    assert (failure["kind"], failure["retryable"]) == ("service_fault", False)
+    assert last.model.calls == []
+    # By hand, and once the second is answered, by which the first is why.
+    last.model.decides_otherwise = writes(known)
+    assert last.run()["undecided"] == 2 and killer.count() == 0
+    assert events(last) == {1: (1, (3, 4))}
+    stored = [(json.loads(answer)["joins"], call) for answer, call in
+              database._connection.execute(
+                  "SELECT answer, call FROM steps WHERE function = "
+                  "'decide_event' ORDER BY id DESC LIMIT 2")]
+    assert stored == [([2], 2), ([1], 1)]
+
+
 def test_the_count_of_a_batch_comes_to_three_whatever_is_said_meanwhile(runs):
     """It is the first that each run takes up, before what is new, and so is
     counted on. Once it is done, all that was said is read, and only then is

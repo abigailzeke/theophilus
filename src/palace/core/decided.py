@@ -182,8 +182,8 @@ class EventCall:
     numbers, which are their places in it from 1. episode is the first that
     the decision was about, and message the one that it stands at. The decision
     may be one of a run that completed long since, where its joins are asked
-    about again. call is which of the calls it is that begin at that message,
-    from 1."""
+    about again. call is which it would be, once it is stored, of the calls
+    that begin at that message, from 1."""
 
     message: int
     last: int
@@ -200,10 +200,9 @@ class EventCall:
 
     def answered(self, answer: Any) -> NewStep:
         """The step, with the model's answer, or None where every one was
-        refused."""
+        refused. It has its number once it is stored, by numbered."""
         return NewStep(EVENTS, self.message, self.last, None, None, {
-            "episode": self.episode, "joins": self.joins, "answer": answer},
-            self.call)
+            "episode": self.episode, "joins": self.joins, "answer": answer})
 
 
 _Refused = TypeVar("_Refused", RefusedEpisode, RefusedJoin)
@@ -333,10 +332,10 @@ class Decided:
         self.events_beside_none = {*left_out.events}
         self._standing: list[Decision] = []
         # Of each decision, by the first of its episodes, the joins that
-        # decide_event was asked about; and how many calls of that began at
-        # each message.
+        # decide_event was asked about; and how many calls of that are stored
+        # that began at each message.
         self._asked: dict[int, set[int]] = {}
-        self._calls: Counter[int] = Counter()
+        self._calls = Counter(each.step.first for each in events)
         # The batches that are asked about for the first time of which
         # something came, and those of which this run could keep nothing of
         # some piece; and the episodes that were refused to it again.
@@ -480,16 +479,14 @@ class Decided:
     # The joins.
 
     def add_events(self, step: NewStep) -> None:
-        """Take in a step of decide_event that is stored."""
+        """Take in a step of decide_event, stored or held back."""
         self._asked.setdefault(step.answer["episode"], set()).update(
             step.answer["joins"])
-        self._calls[step.first] += 1
 
     def add_events_again(self, step: NewStep) -> None:
         """Take in such a step, by which this run asked about joins again."""
         self._joins_again[step.answer["episode"]][1].difference_update(
             step.answer["joins"])
-        self._calls[step.first] += 1
         self._joins_refused_again += step.answer["answer"] is None
 
     def joins_refused_again(self) -> int:
@@ -520,6 +517,16 @@ class Decided:
         message = decision.at.message
         return EventCall(message, decision.last, decision.episodes[0],
                          self._calls[message] + 1, tuple(joins))
+
+    def numbered(self, step: NewStep) -> NewStep:
+        """A step as it is to be stored now: one of decide_event with its
+        number among the calls that begin at its message. What is held back has
+        none until then, since the next start knows nothing of it, and is to
+        know the call that ended the service by the number that this had."""
+        if step.function != EVENTS:
+            return step
+        self._calls[step.first] += 1
+        return replace(step, call=self._calls[step.first])
 
 
 def _call_of(episodes: Sequence[Episode], first: Episode) -> int | None:

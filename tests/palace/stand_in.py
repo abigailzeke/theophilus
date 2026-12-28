@@ -38,6 +38,8 @@ class StandIn:
              decide_event with every join as one
     joins    whether it answers decide with all that it is given as one
              thing
+    pairs    whether it answers decide with each two of the new episodes as
+             one thing, from the first two on
     waits    the one function of the three that it answers by waiting for
              ever
     hangs    the numbers of messages: extract that is given any of these is
@@ -169,7 +171,7 @@ def _function(prompt):
         "decide" if "<episodes>\n" in prompt else "extract"
 
 
-def _answered(prompt, joins):
+def _answered(prompt, joins, pairs):
     """The events of a run of Claude Code that answers it."""
     function = _function(prompt)
     if function == "decide_event":
@@ -185,8 +187,11 @@ def _answered(prompt, joins):
                    in _lines(prompt, "same_day") if ", event " in line]
         episodes = [number for tag in ("episodes", "earlier_episodes")
                     for number, _ in _lines(prompt, tag)]
-        output = {"joins": [{"event": next(iter(events), None),
-                             "episodes": episodes}] * joins,
+        new = [number for number, _ in _lines(prompt, "episodes")]
+        output = {"joins": [{"event": None, "episodes": [*pair]} for pair in
+                            zip(new[::2], new[1::2])] if pairs else
+                  [{"event": next(iter(events), None),
+                    "episodes": episodes}] * joins,
                   "relationships": [], "moments": [], "pending": []}
     else:
         output = _extracted(prompt)
@@ -248,7 +253,8 @@ def _run(folder, arguments):
     events = plan["events"]
     if plan.get("extracts") and not waits:
         events = NOT_VALID if refuses else \
-            _answered(given, plan.get("joins", False))
+            _answered(given, plan.get("joins", False),
+                      plan.get("pairs", False))
     for event in events:
         print(event if isinstance(event, str) else json.dumps(event),
               flush=True)
