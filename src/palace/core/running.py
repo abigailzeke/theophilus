@@ -86,8 +86,8 @@ class Unanswered(Refused):
 
 class NotTaken(Refused):
     """What was asked was not taken: the model declined it, or, as NotValid
-    says, the provider did not let it through. What it was about would be
-    refused again wherever it is given."""
+    says, the provider did not let it through. What it was about, or something
+    that stood beside that, would be refused again wherever it is given."""
 
 
 class NotValid(NotTaken):
