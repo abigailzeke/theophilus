@@ -685,6 +685,13 @@ describe('a tile of a day', () => {
     expect(rows.every((row) => row.querySelector('[aria-hidden=true][data-slot=block-when]'))).toBe(true)
   })
 
+  it('has each title in the direction that it is written in by itself, so that a long one is cut at its end', async () => {
+    const { root } = await tile(day([{ items: [HIGH, thing(2, 'לקרוא את התחזית', { time: at(15, 9) })] }]), 'wide')
+    // What stands in an element that is isolated by itself, as a bdi, counts for
+    // nothing in the direction of one round it.
+    expect([...root.querySelectorAll('[data-slot=block-what]')].map((title) => [title.getAttribute('dir'), title.childElementCount])).toEqual([['auto', 0], ['auto', 0]])
+  })
+
   it('has on a wall of one column half as many, each of two lines', async () => {
     const { root } = await tile(day(TWELVE), 'wide', { across: 1 })
     expect([root.querySelectorAll('[data-slot=block-scheduled]').length, root.querySelector('[data-slot=block-more]')!.textContent!.trim(), root.querySelector('[data-slot=block-when]')!.classList.contains('col-span-full')]).toEqual([2, '5 more items · 2 done', true])

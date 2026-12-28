@@ -31,6 +31,10 @@ import BlockMore from './BlockMore.vue'
 // Where the place is narrow for its text, when a thing is stands over its title:
 // in short by `stacked`, since a row is then twice as high, and whoever says how
 // many there are has to know; and otherwise by the block's own width.
+//
+// A title begins at its column's start whichever way it is written, and goes on in
+// its own direction, so that one with no room for all of it is cut at its end. It
+// is no bdi in there, since what stands in one says nothing of that direction.
 const props = defineProps<{
   title?: string
   groups: readonly BlockScheduleGroup[]
@@ -83,8 +87,8 @@ watch(() => numbersOf(props.groups), (numbers, before) => {
               {{ item.until }}
             </div>
           </div>
-          <div data-slot="block-what" :class="['min-w-0 text-control', short ? 'truncate' : 'wrap-anywhere', TITLES[item.stands ?? 'none']]">
-            <bdi>{{ item.title }}</bdi>
+          <div data-slot="block-what" dir="auto" :class="['min-w-0 text-left text-control', short ? 'truncate' : 'wrap-anywhere', TITLES[item.stands ?? 'none']]">
+            {{ item.title }}
           </div>
           <div v-if="item.stands" data-slot="block-stands" class="flex h-5 items-center self-start">
             <Badge v-if="item.stands === 'now'" variant="current">
