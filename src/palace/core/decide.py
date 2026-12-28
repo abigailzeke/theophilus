@@ -5,7 +5,9 @@ known of each such thing, which is an event.
 A batch is finished before the next is begun, so that this is given the events
 that the one before it wrote. Its decision is stored first, with the episodes
 of its moments and the requests that wait, and then the events of its joins,
-each call of decide_event in a step of its own."""
+each call of decide_event in a step of its own. What of these ended the
+service is taken up by itself before the messages are read, and all else comes
+after them."""
 
 from collections import deque
 from collections.abc import Collection, Mapping, Sequence

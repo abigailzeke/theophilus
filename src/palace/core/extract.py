@@ -1,6 +1,12 @@
 """extract, the first function of a run: a model reads the messages, a segment
 at a time, and writes down the episodes in them, with the people it meets for
-the first time."""
+the first time.
+
+What is new is read before anything that could not be read when it was asked
+about before, and what came to no answer then is asked about last, and only
+until too many in a row come to none again. So neither a message that no model
+can read nor a provider that hangs keeps a run from what is new, or from its
+end."""
 
 from collections import deque
 from collections.abc import Iterator, Sequence
