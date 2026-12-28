@@ -464,7 +464,9 @@ def test_what_no_prompt_may_hold_is_all_that_waits_however_the_service_ends(
     again, each time once it has made as many calls as it takes to come from a
     segment, or a batch, to the piece of it that is why: all else is read once
     and decided about once, and the host is told what waits, until a model
-    takes that too, for which a request makes a run though nothing is new."""
+    takes that too, for which a request makes a run though nothing is new. The
+    episode is a piece by itself once its batch was cut twice, wherever the
+    service ended."""
     ends = []
 
     def ended_at_times(given):
@@ -473,7 +475,7 @@ def test_what_no_prompt_may_hold_is_all_that_waits_however_the_service_ends(
         return state
 
     _waits_for_nothing(service)
-    service.program.does(extracts=True, bars=["quagga", "Message 5 told"])
+    service.program.does(extracts=True, bars=["quagga", "Message 4 told"])
     service.start()
     service.say("One", "The quagga", "Three", "Four", "Five", "Six")
     state = ended_at_times(service.ask(6))
@@ -502,23 +504,43 @@ def test_what_no_prompt_may_hold_is_all_that_waits_however_the_service_ends(
 @pytest.mark.parametrize("how", ["killed", "stopped"])
 def test_what_only_the_model_before_took_holds_up_nothing_that_is_new(service,
                                                                       how):
-    """A message and an episode that stand beside what is said since. The run
-    is ended in the search for that episode, and begins it anew; and it ends
-    with all read and all decided about, each once, and with nothing due."""
+    """A message and an episode that stand beside what is said since. The
+    service is ended in the search for that episode, which begins anew; and the
+    run ends with all read and all decided about, each once, and with nothing
+    due."""
     _waits_for_nothing(service)
     service.extracts()
     service.start()
     service.say("One", "The quagga", "Three", "Four")
     assert service.ended(service.ask(4))["state"] == "completed"
     service.host.call("change_settings", changes={"model": "sonnet"})
-    service.program.does(extracts=True, bars=["quagga", "Message 3 told"])
+    bars = ["quagga", "Message 3 told"]
     for number in (5, 6):
         assert service.host.call("record_message", **said(
             f"{number}", f"Again {number}")).held["created"]
-    state, ends = service.ended_at_times(service.ask(6), how, calls=9)
+    # The messages four times and by themselves; and the batch with all that
+    # stands beside it, with nothing and with the first half of that.
+    count = service.program.starts()
+    service.program.does(extracts=True, bars=bars, answers=count + 8)
+    given = service.ask(6)
+    until = time.monotonic() + 30
+    while not service.program.waits():
+        assert time.monotonic() < until
+        time.sleep(0.01)
+    state = service.status(given)
+    assert (state["step"], state["done"], service.program.starts()) == (
+        "decide", 1, count + 9)
+    if how == "killed":
+        service.kill()
+    else:
+        assert service.end()[0] == 0
+    service.program.does(extracts=True, bars=bars)
+    service.start()
+    state = service.ended(given)
     assert (state["state"], state["unread"], state["undecided"]) == (
         "completed", 0, 0)
-    assert ends == [1]
+    # With each half of the one it was in, down to that, and without it.
+    assert service.program.starts() == count + 14
     assert service.read() == [f"message:{number}" for number in range(1, 7)]
     assert "nothing left to try again" in service.host.call(
         "request_consolidation", through="message:6", time=AT,

@@ -42,6 +42,8 @@ class StandIn:
              ever
     hangs    the numbers of messages: extract that is given any of these is
              answered so too
+    answers  how many calls it answers, of all that were made of it: each
+             after these is answered so too
     refuses  the functions whose requests it says are not valid
     bars     texts that no prompt may hold, wherever in it one stands: it
              says that such a request is not valid, as a provider does that
@@ -233,8 +235,10 @@ def _run(folder, arguments):
     seen = {"arguments": arguments, "environ": dict(os.environ),
             "folder": os.getcwd(), "inside": os.listdir(), "input": given,
             "process": os.getpid(), "child": child}
+    calls = len(list((folder / "seen").glob("*.json")))
     waits = plan.get("extracts") and (
         plan.get("waits") == _function(given) or
+        calls >= plan.get("answers", calls + 1) or
         _function(given) == "extract" and any(
             number in plan.get("hangs", ())
             for number, _ in _lines(given, "messages")))
