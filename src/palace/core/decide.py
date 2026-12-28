@@ -120,13 +120,14 @@ class _Deciding:
 
     def take_up(self) -> None:
         """Do the step that has ended the service: a batch, with its halves
-        and its events, the events that are left of a decision, or the
-        moments. What is held back of it is asked about again in its turn,
+        and its events, the events that are left of a decision, or that are
+        asked about again, or the moments. What is held back of it is asked about again in its turn,
         once the messages are read."""
         counted = self._running.is_counted
-        for each in self._decided.unwritten():
-            if counted(self._decided.next_call(each, ())):
-                self._write_events(each)
+        for again in (False, True):
+            for each in self._decided.unwritten(again):
+                if counted(self._decided.next_call(each, ())):
+                    self._write_events(each, again)
         if counted(MomentsLeft()):
             self._see_to_moments()
         self._left = deque(self._running.counted_first(self._left))

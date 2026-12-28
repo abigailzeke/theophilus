@@ -1343,6 +1343,40 @@ def test_a_step_that_ends_the_service_is_the_first_that_the_next_run_begins(
     assert killer.count() == 0
 
 
+def test_a_join_that_is_asked_about_again_is_counted_as_at_the_first_time(
+        killer):
+    """Though a batch that waits stands before it, which is not valid, so that
+    nothing is stored of that where nothing else is answered."""
+    first = killer.runs(Model(decides=[
+        *[NO] * 3, decision(), decision((None, 2, 3)), *[NO] * 3])).start()
+    state = first.run()
+    assert (state["state"], state["undecided"]) == ("completed", 3)
+
+    def ends(request=False):
+        each = killer.runs(Model(decides_otherwise=lambda asked: Ended()
+                                 if asked.function == "decide_event" else
+                                 INVALID), release=killer.release).start()
+        given = each.ask() if request else None
+        each.itself._thread.join(30)
+        assert not each.itself._thread.is_alive()
+        assert each.model.decided[-1].function == "decide_event"
+        return given
+
+    given = ends(request=True)
+    for count in (1, 2):
+        assert killer.count() == count
+        ends()
+    last = killer.start()
+    failure = last.ended(given)["failure"]
+    assert (failure["kind"], failure["retryable"]) == ("service_fault", False)
+    assert last.model.calls == [] and killer.count() == 3
+    # Asked for by hand it is the first that is begun, and then stored.
+    last.model.otherwise = each_told
+    assert last.run()["undecided"] == 0
+    assert _told(last) == [("decide_event", [1]), ("decide", [1])]
+    assert events(last) == {1: (1, (2, 3))} and killer.count() == 0
+
+
 def test_the_count_of_a_batch_comes_to_three_whatever_is_said_meanwhile(runs):
     """It is the first that each run takes up, before what is new, and so is
     counted on. Once it is done, all that was said is read, and only then is
