@@ -12,7 +12,7 @@ import pytest
 DOCKER = Path(__file__).resolve().parents[2] / "deploy" / "docker"
 COMPOSE = (DOCKER / "compose.yaml").read_text()
 DOCKERFILE = (DOCKER / "Dockerfile").read_text()
-README = (DOCKER.parents[1] / "README.md").read_text()
+PAGE = (DOCKER.parents[1] / "docs" / "docker.md").read_text()
 
 VOLUMES = {"theophilus-data": "/var/lib/theophilus",
            "theophilus-sign-in": "/home/theo/.claude",
@@ -172,16 +172,16 @@ def test_the_sign_in_is_kept_in_its_volume():
     assert "CLAUDE_CONFIG_DIR=/home/theo/.claude" in DOCKERFILE
 
 
-def test_the_readme_gives_the_commands_in_order():
+def test_the_page_gives_the_commands_in_order():
     order = ["compose.yaml up -d --build",
              "compose.yaml exec theophilus claude auth login",
              "http://127.0.0.1:8642", "compose.yaml down\n",
              "compose.yaml down --volumes"]
-    found = [README.find(command) for command in order]
+    found = [PAGE.find(command) for command in order]
     assert -1 not in found and found == sorted(found), found
 
 
-def test_the_readme_gives_the_project_and_its_volumes_by_the_compose_name():
+def test_the_page_gives_the_project_and_its_volumes_by_the_compose_name():
     [project] = re.findall(r"^name: (\S+)$", COMPOSE, re.M)
-    assert f"the Compose project name `{project}`" in README
-    assert f"`{project}_{next(iter(VOLUMES))}`" in README
+    assert f"the Compose project name `{project}`" in PAGE
+    assert f"`{project}_{next(iter(VOLUMES))}`" in PAGE
