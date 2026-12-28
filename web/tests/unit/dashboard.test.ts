@@ -2,7 +2,8 @@
 // takes and passes over of an untrusted answer; opening it, a failure and
 // trying again; a panel refreshed at its own control and by a notice, what
 // it showed kept, with its time, where it could not be, and every panel's
-// where the dashboard could not be read at all; a panel shown and
+// where the dashboard could not be read at all; such a read made again by
+// itself, how often, after how long and when that is said; a panel shown and
 // hidden, one given another size, and the panels put in an order, each there as
 // it is asked for, told to the server one at a time, and gone again where that
 // did not keep it; such a change held as itself, said until it is asked for again
@@ -17,6 +18,7 @@ import { PANEL_SIZES, createDashboard, drawnBlocks, inTurn, panelsOf, saidOf, ty
 import { glanceOf } from '../../src/lib/glance'
 import { fileFrom, pageOf } from '../../src/lib/outputs'
 import { quotedOf } from '../../src/lib/quoted'
+import { WAITS } from '../../src/lib/waits'
 import { W, sentenceFor } from '../../src/lib/words'
 import { settle } from './fake'
 
@@ -30,8 +32,10 @@ const UNREACHABLE: Result<unknown> = { ok: false, kind: 'unreachable' }
 
 // A dashboard whose reads, and whose choices, sizes and orders, each wait for
 // the answer the test gives them, in the order they were made, by a clock the
-// test sets.
+// test sets, and that moves only as the test has it `pass`.
 function made() {
+  const timers: { at: number; call: () => void }[] = []
+  let time = 0
   const reads: ((answer: Result<unknown>) => void)[] = []
   const choices: { id: string; shown?: boolean; size?: string; answer: (answer: Result<unknown>) => void }[] = []
   const clock = { now: new Date('2026-12-23T12:00:00Z') }
@@ -39,17 +43,43 @@ function made() {
     () => new Promise((resolve) => reads.push(resolve)),
     (id, change) => new Promise((answer) => choices.push({ id, ...change, answer })),
     (order) => new Promise((answer) => choices.push({ id: order.join(' '), answer })),
+    (milliseconds, call) => {
+      const timer = { at: time + milliseconds, call }
+      timers.push(timer)
+      return () => void (timers.includes(timer) && timers.splice(timers.indexOf(timer), 1))
+    },
     () => clock.now,
   )
+  const read = async (answer: Result<unknown>) => {
+    reads.shift()!(answer)
+    await settle()
+  }
+  const pass = async (milliseconds: number) => {
+    const until = time + milliseconds
+    for (;;) {
+      const next = timers.filter(({ at }) => at <= until).toSorted((one, other) => one.at - other.at)[0]
+      if (!next) break
+      timers.splice(timers.indexOf(next), 1)
+      time = next.at
+      next.call()
+      await settle()
+    }
+    time = until
+  }
   return {
     dashboard,
     state: dashboard.state,
     choices,
     clock,
     asked: () => reads.length,
-    async read(answer: Result<unknown>) {
-      reads.shift()!(answer)
-      await settle()
+    read,
+    pass,
+    // The same of a read, and of the one that is made of it by itself a second
+    // later, where it fails and may heal: how it ended is said by then.
+    async known(answer: Result<unknown>) {
+      await read(answer)
+      await pass(WAITS[0])
+      if (reads.length) await read(answer)
     },
     async chose(answer: Result<unknown>) {
       choices.shift()!.answer(answer)
@@ -329,7 +359,7 @@ describe('the dashboard', () => {
   it.each([['no answer', UNREACHABLE, 'unreachable'], ['a refusal', refused('settings_unreadable'), 'settings_unreadable'], ['another body', { ok: true, data: [] } as Result<unknown>, 'failed']])('says why where its first read gets %s, and reads again when asked', async (_, answer, kind) => {
     const one = made()
     one.dashboard.open()
-    await one.read(answer)
+    await one.known(answer)
     expect(one.state).toMatchObject({ phase: 'failed', failure: kind })
     one.dashboard.retry()
     expect(one.state).toMatchObject({ phase: 'reading', failure: null })
@@ -346,13 +376,13 @@ describe('the dashboard', () => {
     // One that a notice asks for, and one that an opened panel does.
     one.dashboard.refresh()
     see()
-    await one.read(answer())
+    await one.known(answer())
     one.dashboard.refresh('memory')
     see()
-    await one.read(answer())
+    await one.known(answer())
     one.dashboard.retry()
     see()
-    await one.read(answer())
+    await one.known(answer())
     see()
     expect(seen).toEqual([[false, 'shown', true, false], [false, 'shown', true, false], [false, 'shown', true, true], [true, 'shown', true, false], [false, 'shown', true, false]])
   })
@@ -390,7 +420,7 @@ describe('the dashboard', () => {
     await one.read(ok(panel('one', { count: null, blocks: [], failure: 'queue_unread' }), panel('two', asked(1))))
     seen.push(one.state.waiting)
     one.dashboard.refresh()
-    await one.read(UNREACHABLE)
+    await one.known(UNREACHABLE)
     seen.push(one.state.waiting)
     // One that is hidden counts no more as that is asked for.
     void one.dashboard.choose('two', false)
@@ -416,7 +446,7 @@ describe('the dashboard', () => {
     expect(one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])).toEqual([[null, false], [null, false]])
     one.clock.now = new Date('2026-12-23T12:10:00Z')
     one.dashboard.refresh()
-    await one.read(answer)
+    await one.known(answer)
     expect(one.state).toMatchObject({ phase: 'shown', failure: null, panels: [{ count: 3, asOf: new Date(TIME), at, state: null }, { count: null, asOf: null, at, state: 'needs sign-in' }] })
     expect(one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])).toEqual([[kind, true], [kind, true]])
     expect(texts(one.state.panels)).toEqual([['What memory holds.'], []])
@@ -428,7 +458,7 @@ describe('the dashboard', () => {
   it('says of every panel that it could not be read again, the hidden ones too, so that it is known where none is shown', async () => {
     const one = await opened(...['away', 'gone'].map((id) => panel(id, { shown: false, blocks: [] })))
     one.dashboard.refresh()
-    await one.read(UNREACHABLE)
+    await one.known(UNREACHABLE)
     expect(one.state.panels.map(({ shown, failure, unanswered }) => [shown, failure, unanswered])).toEqual([[false, 'unreachable', true], [false, 'unreachable', true]])
   })
 
@@ -439,7 +469,7 @@ describe('the dashboard', () => {
     const glances = () => one.state.panels.map((each) => glanceOf(each, one.clock.now)).map(({ failure, asOf, age }) => [failure, asOf, age])
     expect(glances()).toEqual([[null, null, null], [null, null, null]])
     one.dashboard.refresh()
-    await one.read(UNREACHABLE)
+    await one.known(UNREACHABLE)
     expect(glances()).toEqual([['The server is not responding.', at, '20m ago'], ['The server is not responding.', null, null]])
   })
 
@@ -453,6 +483,310 @@ describe('the dashboard', () => {
     expect(one.asked()).toBe(1)
     await one.read(ok(panel('memory')))
     expect(one.asked()).toBe(0)
+  })
+})
+
+// A read that fails, and the tries that are made of it by themselves.
+describe('a read that fails', () => {
+  const [ONE, TWO] = [panel('one', { count: 2 }), panel('two')]
+  type Made = Awaited<ReturnType<typeof opened>>
+  // All that is given of the dashboard, so that nothing of it can move unseen.
+  const given = ({ state }: Pick<Made, 'state'>) => JSON.stringify(state)
+  const says = ({ state }: Pick<Made, 'state'>) => [state.phase, state.failure, ...new Set(state.panels.map(({ failure }) => failure))]
+  const FAILED = refused('failed')
+  // What is read of it by itself within so many milliseconds, each time failing:
+  // when each was, in seconds.
+  const triesOf = async (one: Pick<Made, 'pass' | 'asked' | 'read'>, milliseconds: number, answer = FAILED) => {
+    const at: number[] = []
+    for (let passed = 100; passed <= milliseconds; passed += 100) {
+      await one.pass(100)
+      while (one.asked()) {
+        at.push(passed / 1000)
+        await one.read(answer)
+      }
+    }
+    return at
+  }
+
+  it('is made again a second later with nothing asking for it, and where that one succeeds nothing that is given has moved meanwhile', async () => {
+    const one = await opened(ONE, TWO)
+    const before = given(one)
+    one.dashboard.refresh()
+    const seen = [given(one)]
+    await one.read(FAILED)
+    for (let tenth = 0; tenth < 10; tenth += 1) {
+      seen.push(given(one))
+      expect(one.asked()).toBe(0)
+      await one.pass(100)
+    }
+    expect([one.asked(), new Set([...seen, given(one)])]).toEqual([1, new Set([before])])
+    await one.read(ok(ONE, panel('two', { blocks: [{ kind: 'text', text: 'Newer.' }] })))
+    expect([texts(one.state.panels)[1], says(one), await triesOf(one, 120_000)]).toEqual([['Newer.'], ['shown', null, null], []])
+  })
+
+  it('is said as the second try fails and not before, and no sooner where one that a notice asks for fails within the first wait', async () => {
+    const [one, other] = [await opened(ONE, TWO), await opened(ONE, TWO)]
+    const quiet = ['shown', null, null]
+    one.dashboard.refresh()
+    await one.read(FAILED)
+    await one.pass(WAITS[0] - 1)
+    const seen = [[one.asked(), says(one)]]
+    await one.pass(1)
+    seen.push([one.asked(), says(one)])
+    await one.read(UNREACHABLE)
+    seen.push([one.asked(), says(one)])
+    expect(seen).toEqual([[0, quiet], [1, quiet], [0, ['shown', null, 'unreachable']]])
+
+    other.dashboard.refresh()
+    await other.read(FAILED)
+    await other.pass(500)
+    other.dashboard.refresh()
+    await other.read(FAILED)
+    // The wait after that one is the second, from when it failed.
+    await other.pass(WAITS[1] - 1)
+    const noticed = [[other.asked(), says(other)]]
+    await other.pass(1)
+    noticed.push([other.asked(), says(other)])
+    await other.read(FAILED)
+    noticed.push([other.asked(), says(other)])
+    expect(noticed).toEqual([[0, quiet], [1, quiet], [0, ['shown', null, 'failed']]])
+  })
+
+  it('is said once the first wait is over, whatever it was that asked: a read that was slow to fail, and notices that leave no try its time', async () => {
+    const [slow, often] = [await opened(ONE), await opened(ONE)]
+    slow.dashboard.refresh()
+    await slow.read(FAILED)
+    await slow.pass(500)
+    slow.dashboard.refresh()
+    await slow.pass(5000)
+    const seen = [says(slow)]
+    await slow.read(UNREACHABLE)
+    seen.push(says(slow))
+    for (let time = 0; time < 3; time += 1) {
+      often.dashboard.refresh()
+      await often.read(FAILED)
+      seen.push(says(often))
+      await often.pass(900)
+    }
+    // And one before whose answer another notice comes, each time.
+    const never = await opened(ONE)
+    never.dashboard.refresh()
+    for (let time = 0; time < 3; time += 1) {
+      never.dashboard.refresh()
+      await never.pass(600)
+      await never.read(FAILED)
+      seen.push(says(never))
+    }
+    const [quiet, said] = [['shown', null, null], (kind: string) => ['shown', null, kind]]
+    expect(seen).toEqual([quiet, said('unreachable'), quiet, quiet, said('failed'), quiet, quiet, said('failed')])
+  })
+
+  it('is made again six times, after 1, 2, 4, 8, 16 and 30 seconds, and then no more', async () => {
+    const one = await opened(ONE)
+    one.dashboard.refresh()
+    await one.read(FAILED)
+    expect([await triesOf(one, 61_000), await triesOf(one, 600_000), says(one)]).toEqual([[1, 3, 7, 15, 31, 61], [], ['shown', null, 'failed']])
+  })
+
+  // As the API client gives each, from what a browser gives it.
+  const html = (status: number) => async () => new Response('<h1>Bad gateway</h1>', { status })
+  const json = (status: number, body: unknown) => async () => Response.json(body, { status })
+  const broken = async () => new Response(new ReadableStream({ start: (stream) => (stream.enqueue(new TextEncoder().encode('{"panels": [')), stream.error(new TypeError('network error'))) }))
+  it.each([
+    ['no answer', async () => Promise.reject(new TypeError('Failed to fetch')), 'unreachable', true],
+    ['an answer that breaks off', broken, 'unreadable', true],
+    ['a 500', json(500, { error: 'failed' }), 'failed', true],
+    ['a 502 whose body is no JSON', html(502), 'unreadable', true],
+    ['a 503', json(503, { error: 'memory_unavailable' }), 'memory_unavailable', true],
+    ['a 408', json(408, { error: 'timed_out' }), 'timed_out', true],
+    ['a 429', json(429, { error: 'too_many' }), 'too_many', true],
+    ['a 400', json(400, { error: 'bad_request' }), 'bad_request', false],
+    ['a 404', json(404, { error: 'not_found' }), 'not_found', false],
+    ['a 421', json(421, { error: 'host_refused' }), 'host_refused', false],
+    ['a 200 that is no dashboard', json(200, { files: [] }), 'failed', false],
+  ])('of %s is made again where that can heal by itself, and is said at once and never made again where it cannot', async (_what, answer, kind, heals) => {
+    const failure = await createApi(answer as typeof fetch).dashboard()
+    const one = await opened(ONE)
+    one.dashboard.refresh()
+    await one.read(failure)
+    const atOnce = says(one)
+    const tries = await triesOf(one, 120_000, failure)
+    expect([atOnce, tries, says(one)]).toEqual([['shown', null, heals ? null : kind], heals ? [1, 3, 7, 15, 31, 61] : [], ['shown', null, kind]])
+  })
+
+  it('is made again once for each try, with forty panels and two views; and one that a notice, a view, Retry or a panel’s own control asks for meanwhile takes the place of the try that waits', async () => {
+    const many = Array.from({ length: 40 }, (_, at) => panel(`many-${at}`))
+    const one = await opened(...many)
+    one.dashboard.open()
+    await one.read(FAILED)
+    expect(await triesOf(one, 10_000)).toEqual([1, 3, 7])
+    for (const asks of [() => one.dashboard.refresh(), () => void one.dashboard.open(), () => one.dashboard.retry(), () => one.dashboard.refresh('many-7')]) {
+      one.dashboard.refresh()
+      await one.read(FAILED)
+      asks()
+      const out = one.asked()
+      await one.pass(120_000)
+      expect([out, one.asked()]).toEqual([1, 1])
+      await one.read(ok(...many))
+      expect([await triesOf(one, 120_000), says(one)]).toEqual([[], ['shown', null, null]])
+    }
+  })
+
+  it('begins at one second again, with nothing said, after one that succeeded; and what was said stays so, whatever begins anew, until one does', async () => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.refresh()
+    await one.read(FAILED)
+    await triesOf(one, 20_000)
+    const seen = [says(one)]
+    for (const asks of [() => one.dashboard.retry(), () => one.dashboard.refresh('one'), () => one.dashboard.reached()]) {
+      asks()
+      seen.push(says(one))
+      await one.read(UNREACHABLE)
+      seen.push(says(one))
+      // The kind is the newest once that is said.
+      expect(await triesOf(one, 5000)).toEqual([1, 3])
+    }
+    expect(seen).toEqual(Array(7).fill(['shown', null, 'failed']))
+    one.dashboard.refresh()
+    await one.read(ok(ONE, TWO))
+    const well = says(one)
+    one.dashboard.refresh()
+    await one.read(FAILED)
+    expect([well, says(one), await triesOf(one, 1000)]).toEqual([['shown', null, null], ['shown', null, null], [1]])
+  })
+
+  it('is made at once as the server is reached again, after the last try too and whatever the failure was, and is then a failed read like any other; and where none failed, nothing is read', async () => {
+    const one = await opened(ONE)
+    one.dashboard.reached()
+    expect(one.asked()).toBe(0)
+    for (const answer of [FAILED, refused('not_found', 404)]) {
+      one.dashboard.refresh()
+      await one.read(answer)
+      await triesOf(one, 120_000, answer)
+      one.dashboard.reached()
+      expect(one.asked()).toBe(1)
+      await one.read(FAILED)
+      expect(await triesOf(one, 120_000)).toEqual([1, 3, 7, 15, 31, 61])
+    }
+    one.dashboard.reached()
+    await one.read(ok(ONE))
+    one.dashboard.reached()
+    expect([one.asked(), says(one)]).toEqual([0, ['shown', null, null]])
+  })
+
+  it('that was out as the server is reached again is made again at once where it fails, and no more where it succeeds', async () => {
+    const one = await opened(ONE)
+    one.dashboard.refresh()
+    await one.read(FAILED)
+    for (const [answer, more] of [[FAILED, 1], [ok(ONE), 0]] as const) {
+      if (!one.asked()) one.dashboard.refresh()
+      one.dashboard.reached()
+      expect(one.asked()).toBe(1)
+      await one.read(answer)
+      expect([one.asked(), says(one)]).toEqual([more, ['shown', null, null]])
+    }
+  })
+
+  it('is no panel’s own failure, in an answer that came, which is said at once and not tried again', async () => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.refresh()
+    await one.read(ok(ONE, panel('two', { blocks: [], failure: 'memory_unavailable' })))
+    expect([one.state.panels.map(({ failure, unanswered }) => [failure, unanswered]), await triesOf(one, 120_000)]).toEqual([[[null, false], ['memory_unavailable', false]], []])
+  })
+
+  it('of a dashboard that was never read leaves it its loading shape until the second failure, and it has then failed through every try, and is never loading again but as the user asks', async () => {
+    const one = made()
+    one.dashboard.open()
+    await one.read(FAILED)
+    const seen = [says(one)]
+    await one.pass(WAITS[0])
+    await one.read(UNREACHABLE)
+    for (let tenth = 0; tenth < 600; tenth += 1) {
+      seen.push(says(one))
+      await triesOf(one, 100, UNREACHABLE)
+    }
+    one.dashboard.reached()
+    seen.push(says(one))
+    await one.read(FAILED)
+    seen.push(says(one))
+    expect([seen[0], [...new Set(seen.slice(1).map(String))]]).toEqual([['reading', null], [String(['failed', 'unreachable'])]])
+    one.dashboard.retry()
+    const asked = says(one)
+    await one.read(FAILED)
+    const once = says(one)
+    await one.pass(WAITS[0])
+    await one.read(FAILED)
+    expect([asked, once, says(one)]).toEqual([['reading', null], ['reading', null], ['failed', 'failed']])
+    await one.pass(WAITS[1])
+    await one.read(ok(ONE))
+    expect(says(one)).toEqual(['shown', null, null])
+  })
+
+  it.each([
+    ['the whole', (one: Made) => one.dashboard.retry(), ({ state }: Made) => state.refreshing],
+    ['a panel', (one: Made) => one.dashboard.refresh('one'), ({ state }: Made) => state.panels[0].refreshing],
+  ])('that was asked for of %s is refreshing until it is known how it ended, and by no try after that', async (_what, asks, isHeld) => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.refresh()
+    await one.known(FAILED)
+    asks(one)
+    const seen = [isHeld(one)]
+    await one.read(FAILED)
+    seen.push(isHeld(one))
+    await one.pass(WAITS[0])
+    seen.push(isHeld(one))
+    await one.read(FAILED)
+    seen.push(isHeld(one))
+    await one.pass(WAITS[1])
+    seen.push(isHeld(one))
+    expect([seen, one.asked()]).toEqual([[true, true, true, false, false], 1])
+    // And one that heals within the first wait is held until it has.
+    await one.read(ok(ONE, TWO))
+    asks(one)
+    await one.read(FAILED)
+    await one.pass(WAITS[0])
+    const before = isHeld(one)
+    await one.read(ok(ONE, TWO))
+    expect([before, isHeld(one)]).toEqual([true, false])
+  })
+
+  it('asks for no change again that the server did not keep', async () => {
+    const one = await opened(ONE, TWO)
+    void one.dashboard.choose('one', false)
+    await settle()
+    await one.chose(UNREACHABLE)
+    // Which every panel says at once.
+    const atOnce = says(one)
+    await one.read(UNREACHABLE)
+    await triesOf(one, 120_000, UNREACHABLE)
+    one.dashboard.reached()
+    await one.read(ok(ONE, TWO))
+    expect([atOnce, one.choices.length, one.state.notKept?.id, one.state.panels[0].shown]).toEqual([['shown', null, 'unreachable'], 0, 'one', true])
+  })
+
+  it('is made again by nothing once the dashboard is let go of', async () => {
+    const one = await opened(ONE)
+    one.dashboard.refresh()
+    await one.read(FAILED)
+    one.close()
+    // In the tick before it is let go of, and after it.
+    const seen = [await triesOf(one, 120_000)]
+    await settle()
+    one.dashboard.reached()
+    seen.push(await triesOf(one, 120_000))
+    expect(seen).toEqual([[], []])
+  })
+
+  it('leaves none of its tries to the dashboard that is held next', async () => {
+    const one = await opened(ONE)
+    one.dashboard.refresh()
+    await one.read(FAILED)
+    await one.pass(500)
+    one.close()
+    await settle()
+    one.dashboard.open()
+    await one.read(FAILED)
+    expect([says(one), await triesOf(one, 1500), says(one)]).toEqual([['reading', null], [1], ['failed', 'failed']])
   })
 })
 
@@ -471,7 +805,7 @@ describe('a panel refreshed at its own control', () => {
     const { at } = one.state.panels[1]
     one.clock.now = new Date('2026-12-23T12:10:00Z')
     one.dashboard.refresh('usage')
-    await one.read(UNREACHABLE)
+    await one.known(UNREACHABLE)
     expect(one.state.panels.map(({ failure, refreshing, at }) => ({ failure, refreshing, at }))).toEqual([{ failure: 'unreachable', refreshing: false, at }, { failure: 'unreachable', refreshing: false, at }])
     expect(texts(one.state.panels)[1]).toEqual(['What usage holds.'])
     // The next answer, by a notice, takes the failure away.
@@ -496,7 +830,7 @@ describe('a panel the server could not fill', () => {
     const one = await opened(panel('memory', { blocks: [], failure: 'conversation_unavailable', reason: 'key_missing' }), panel('usage'))
     one.dashboard.refresh('memory')
     expect(one.state.panels[0]).toMatchObject({ refreshing: true, failure: 'conversation_unavailable', reason: 'key_missing' })
-    await one.read(UNREACHABLE)
+    await one.known(UNREACHABLE)
     expect(one.state.panels[0]).toMatchObject({ refreshing: false, failure: 'unreachable', reason: null, unanswered: true })
     one.dashboard.refresh('memory')
     expect(one.state.panels[0].failure).toBe('unreachable')
@@ -595,7 +929,7 @@ describe('a choice', () => {
   it('of a panel whose server was not reached is of one that is being read, until that is known again', async () => {
     const one = await opened(panel('memory'), panel('fares', { shown: false, blocks: [] }))
     one.dashboard.refresh()
-    await one.read(UNREACHABLE)
+    await one.known(UNREACHABLE)
     void one.dashboard.choose('fares', true)
     const asked = one.state.panels.map(({ failure, unanswered }) => [failure, unanswered])
     await settle()
@@ -1032,7 +1366,10 @@ describe('a change that was not kept', () => {
     await one.chose(refused('failed'))
     seen.push(silent())
     // As with a read that failed otherwise, which a refusal says nothing of.
-    for (let time = 0; time < 2; time += 1) await one.read(refused('settings_unreadable'))
+    for (const wait of [0, 0, WAITS[1]]) {
+      await one.pass(wait)
+      await one.read(refused('settings_unreadable'))
+    }
     void one.dashboard.again()
     await settle()
     await one.chose(refused('failed'))
@@ -1191,7 +1528,7 @@ describe('a change that was not kept', () => {
     void one.dashboard.choose('one', false)
     await settle()
     await one.chose(GONE)
-    await one.read(UNREACHABLE)
+    await one.known(UNREACHABLE)
     const said = () => [one.state.notKept, saidOf(one.state.notKept, one.state.panels)]
     const seen = [said()]
     one.dashboard.noted()
@@ -1377,7 +1714,7 @@ describe('a panel that a view was brought back to', () => {
     await one.read(ok(ONE))
     one.dashboard.tellGone('two')
     one.dashboard.refresh()
-    await one.read(UNREACHABLE)
+    await one.known(UNREACHABLE)
     const seen = [said(one)]
     one.dashboard.noted()
     one.close()
@@ -1496,7 +1833,7 @@ describe('one dashboard held by two views', () => {
   it('is read again, as at its first opening, by a second view opened where the first could not load it', async () => {
     const one = made()
     one.dashboard.open()
-    await one.read(UNREACHABLE)
+    await one.known(UNREACHABLE)
     one.dashboard.open()
     expect(one.state).toMatchObject({ phase: 'reading', failure: null })
     await one.read(ok(panel('one')))
@@ -1617,7 +1954,7 @@ describe('a dashboard that is only kept', () => {
         await one.read(ok(TWO))
         one.dashboard.tellGone('one')
         one.dashboard.refresh()
-        await one.read(UNREACHABLE)
+        await one.known(UNREACHABLE)
       }
       seen.push(saidOf(one.state.notKept, one.state.panels)?.title ?? null)
       close()
@@ -1686,7 +2023,7 @@ describe('a dashboard held by no view', () => {
 
   // Only a view that has the dashboard to show says what was not kept of it.
   it.each([
-    ['could not load it', (one: Awaited<ReturnType<typeof opened>>) => one.read(UNREACHABLE)],
+    ['could not load it', (one: Awaited<ReturnType<typeof opened>>) => one.known(UNREACHABLE)],
     ['closed before it was read', () => settle()],
   ])('says of such a change that it was not kept to the view that shows it, though one before that %s, and no more once that one is closed', async (_how, ends) => {
     const one = await opened(panel('one'), panel('two'))
@@ -1751,6 +2088,8 @@ it('is, however slowly the server answers and whatever it refuses, what was conf
     () => later(() => dashboardOf(kept)),
     (id, sets) => change(`${id} ${Object.values(sets)[0]}`, () => (kept = kept.map((each) => (each.id === id ? { ...each, ...sets } : each)))),
     (order) => change(order.join(''), () => (kept = order.map((id) => kept.find((each) => each.id === id)!))),
+    // No read of it fails, so none is tried again.
+    () => () => {},
   )
   dashboard.open()
   waiting.shift()!()

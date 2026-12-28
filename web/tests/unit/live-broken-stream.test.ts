@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from 'vitest'
 import type { NoticeHandlers, NoticesOutcome } from '../../src/lib/api'
-import { GATHER, NOTICE_WAITS } from '../../src/lib/live'
+import { GATHER } from '../../src/lib/live'
+import { WAITS } from '../../src/lib/waits'
 import { fake, settle } from './fake'
 
 const user = (id: string, text = 'Plan Florence.') => ({ id, sender: 'user' as const, text, time: '2026-12-12T21:00:00.000+08:00' })
@@ -83,7 +84,7 @@ describe('the App kept live, when its stream or a read fails', () => {
     one.store.send('Plan Florence.')
     await settle()
     // The stream is opened again after its wait, and catches up.
-    one.advance(NOTICE_WAITS[0])
+    one.advance(WAITS[0])
     await settle()
     one.open()
     one.advance(GATHER)

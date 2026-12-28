@@ -3,7 +3,8 @@
 // each change it is asked for, as the API server does, but answers only as it
 // is told to, one request at a time, so that a drive says how late an answer
 // is, and whether the server kept the change, refused it, was not reached, or
-// kept it and its answer was lost.
+// kept it and its answer was lost. The store's clock stands still but as the
+// drive has it `pass`, so that a read which failed is made again no sooner.
 import type { Result } from '@/lib/api'
 import { createDashboard, type HeldPanel } from '@/lib/dashboard'
 import { NOW } from './panels'
@@ -31,15 +32,27 @@ export function madeUpServer(panels: readonly HeldPanel[]) {
       if (fate === 'kept' || fate === 'unheard') keep()
       resolve(ANSWERS[fate]())
     }))
+  // What the store waits to do, the first asked for first.
+  const due = new Set<() => void>()
   const dashboard = createDashboard(
     () => hear(),
     (id, change) => hear(() => (kept = kept.map((panel) => (panel.id === id ? { ...panel, ...change } : panel)))),
     (order) => hear(() => (kept = order.map((id) => kept.find((panel) => panel.id === id)!))),
+    (_milliseconds, call) => {
+      due.add(call)
+      return () => void due.delete(call)
+    },
     () => NOW,
   )
   const answer = (fate: Fate) => waiting.shift()?.(fate)
+  // Every wait that there is, over at once.
+  const pass = () => {
+    const calls = [...due]
+    due.clear()
+    for (const call of calls) call()
+  }
   dashboard.open()
   answer('kept')
-  return { dashboard, answer, waits: () => waiting.length, kept: () => kept.map(({ id, shown, size }) => ({ id, shown, size })) }
+  return { dashboard, answer, pass, waits: () => waiting.length, kept: () => kept.map(({ id, shown, size }) => ({ id, shown, size })) }
 }
 export type MadeUpServer = ReturnType<typeof madeUpServer>

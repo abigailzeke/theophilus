@@ -14,6 +14,7 @@
 import { createApp, nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Result } from '../../src/lib/api'
+import { WAITS } from '../../src/lib/waits'
 import { desktop, media } from './media'
 import { modalDialogs } from './modal-dialogs'
 import { named } from './named'
@@ -53,6 +54,7 @@ beforeEach(() => {
   if (!('inert' in HTMLElement.prototype)) Object.defineProperty(HTMLElement.prototype, 'inert', { get(this: Element) { return this.hasAttribute('inert') }, set(this: Element, is: boolean) { this.toggleAttribute('inert', is) } })
 })
 afterEach(() => {
+  vi.useRealTimers()
   unmount()
   unmount = () => {}
   held.fake!.store.state.phase = 'opening'
@@ -232,12 +234,15 @@ describe('a file opened from an opened panel, in the App', () => {
     ['has gone', () => []],
     ['was hidden', () => [notes({ shown: false, blocks: [] })]],
   ])('has the way back open no panel where its own %s meanwhile, and the page says so by its title, not while the server is not reached, and until the user goes on', async (_how, gone) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true, advanceTimeDelta: 1 })
     const { part, press, openPanel, pressRow, again, found } = await app(panel('one'), notes())
     await openPanel('two')
     await pressRow('plan.md')
     await again(panel('one'), ...gone())
+    // Twice, a second apart, so that it is said; and once more on the way back.
     await again(UNREACHABLE)
-    held.fake!.world.dashboardReads.push(UNREACHABLE)
+    held.fake!.world.dashboardReads.push(UNREACHABLE, UNREACHABLE)
+    await vi.advanceTimersByTimeAsync(WAITS[0])
     await press(CIRCLE)
     const seen: unknown[][] = [[...found(), part('[data-testid=dashboard-notice]')?.textContent?.includes('The server is not responding.')]]
     await again(panel('one'), ...gone())
