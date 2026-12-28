@@ -452,7 +452,7 @@ async function daysHeld(kit, high) {
 
   const rows = []
   for (const [each, [shown, rest]] of Object.entries(DAY_ROWS)) rows.push(...(await page.$eval(at(`${each}-wide`), dayRows, { shown, rest })).map((problem) => `${each}: ${problem}`))
-  check('wide, it has a line for each thing, as high as the next, from the start of its head to its end: when it is in one column, what it is, and "Now" or a tick at its end, six of them, or five from the first that is not past over a row that counts the rest, those done apart', rows.length === 0, rows.join(' | '))
+  check('wide, it has a line for each thing, as high as the next, from the start of its head to its end: when it is in one column, what it is, and "Now" or a tick at its end, six of them, or five over a row that counts the rest, those done apart: those that are not past, and the last before them where they are too few', rows.length === 0, rows.join(' | '))
   const narrow = await page.$eval(at('day-narrow'), dayRows, { shown: ['08:00 High tide Now', '14 Apr Dry the sails Now'], rest: '8 more items · 2 done', isStacked: true })
   check('and on a wall of one column half as many, when each is over what it is', narrow.length === 0, narrow.join(' | '))
 
