@@ -32,8 +32,9 @@ const UNREACHABLE: Result<unknown> = { ok: false, kind: 'unreachable' }
 
 // A dashboard whose reads, and whose choices, sizes and orders, each wait for
 // the answer the test gives them, in the order they were made, by a clock the
-// test sets, and that moves only as the test has it `pass`.
-function made() {
+// test sets, and that moves only as the test has it `pass`. What each of them
+// does is done by `rest`, which a test that makes thousands of them has shorter.
+function made(rest = settle) {
   const timers: { at: number; call: () => void }[] = []
   let time = 0
   const reads: ((answer: Result<unknown>) => void)[] = []
@@ -52,7 +53,7 @@ function made() {
   )
   const read = async (answer: Result<unknown>) => {
     reads.shift()!(answer)
-    await settle()
+    await rest()
   }
   const pass = async (milliseconds: number) => {
     const until = time + milliseconds
@@ -62,7 +63,7 @@ function made() {
       timers.splice(timers.indexOf(next), 1)
       time = next.at
       next.call()
-      await settle()
+      await rest()
     }
     time = until
   }
@@ -83,7 +84,7 @@ function made() {
     },
     async chose(answer: Result<unknown>) {
       choices.shift()!.answer(answer)
-      await settle()
+      await rest()
     },
   }
 }
@@ -495,18 +496,31 @@ describe('a read that fails', () => {
   const says = ({ state }: Pick<Made, 'state'>) => [state.phase, state.failure, ...new Set(state.panels.map(({ failure }) => failure))]
   const FAILED = refused('failed')
   // What is read of it by itself within so many milliseconds, each time failing:
-  // when each was, in seconds.
-  const triesOf = async (one: Pick<Made, 'pass' | 'asked' | 'read'>, milliseconds: number, answer = FAILED) => {
+  // when each was, in seconds. Meanwhile a notice comes at each of the
+  // milliseconds given, whose own read fails too.
+  const triesOf = async (one: Pick<Made, 'dashboard' | 'pass' | 'asked' | 'read'>, milliseconds: number, answer = FAILED, notices: readonly number[] = []) => {
     const at: number[] = []
-    for (let passed = 100; passed <= milliseconds; passed += 100) {
-      await one.pass(100)
+    let now = 0
+    const goTo = async (time: number) => {
+      await one.pass(time - now)
+      now = time
       while (one.asked()) {
-        at.push(passed / 1000)
+        at.push(now / 1000)
         await one.read(answer)
       }
     }
+    for (let time = 100; time <= milliseconds; time += 100) {
+      for (const notice of notices.filter((each) => each >= time - 100 && each < time)) {
+        await goTo(notice)
+        one.dashboard.refresh()
+        await one.read(answer)
+      }
+      await goTo(time)
+    }
     return at
   }
+  // So many notices, spread over the first second.
+  const within = (count: number) => Array.from({ length: count }, (_, at) => Math.round((950 * (at + 1)) / (count + 1)))
 
   it('is made again a second later with nothing asking for it, and where that one succeeds nothing that is given has moved meanwhile', async () => {
     const one = await opened(ONE, TWO)
@@ -542,8 +556,7 @@ describe('a read that fails', () => {
     await other.pass(500)
     other.dashboard.refresh()
     await other.read(FAILED)
-    // The wait after that one is the second, from when it failed.
-    await other.pass(WAITS[1] - 1)
+    await other.pass(499)
     const noticed = [[other.asked(), says(other)]]
     await other.pass(1)
     noticed.push([other.asked(), says(other)])
@@ -552,40 +565,97 @@ describe('a read that fails', () => {
     expect(noticed).toEqual([[0, quiet], [1, quiet], [0, ['shown', null, 'failed']]])
   })
 
-  it('is said once the first wait is over, whatever it was that asked: a read that was slow to fail, and notices that leave no try its time', async () => {
-    const [slow, often] = [await opened(ONE), await opened(ONE)]
-    slow.dashboard.refresh()
-    await slow.read(FAILED)
-    await slow.pass(500)
-    slow.dashboard.refresh()
-    await slow.pass(5000)
-    const seen = [says(slow)]
-    await slow.read(UNREACHABLE)
-    seen.push(says(slow))
-    for (let time = 0; time < 3; time += 1) {
-      often.dashboard.refresh()
-      await often.read(FAILED)
-      seen.push(says(often))
-      await often.pass(900)
+  it.each([0, 1, 2, 5, 6, 20])('is made again at 1, 3, 7, 15, 31 and 61 seconds, and said at the first of them, with %i notices within the first second, whose reads fail too', async (count) => {
+    const [early, soon, one] = [await opened(ONE), await opened(ONE), await opened(ONE)]
+    for (const each of [early, soon, one]) {
+      each.dashboard.refresh()
+      await each.read(FAILED)
     }
-    // And one before whose answer another notice comes, each time.
-    const never = await opened(ONE)
-    never.dashboard.refresh()
-    for (let time = 0; time < 3; time += 1) {
-      never.dashboard.refresh()
-      await never.pass(600)
-      await never.read(FAILED)
-      seen.push(says(never))
-    }
-    const [quiet, said] = [['shown', null, null], (kind: string) => ['shown', null, kind]]
-    expect(seen).toEqual([quiet, said('unreachable'), quiet, quiet, said('failed'), quiet, quiet, said('failed')])
+    const quiet = [await triesOf(early, 900, FAILED, within(count)), says(early)]
+    const said = [await triesOf(soon, 1000, FAILED, within(count)), says(soon)]
+    expect([quiet, said, await triesOf(one, 61_000, FAILED, within(count))]).toEqual([[[], ['shown', null, null]], [[1], ['shown', null, 'failed']], [1, 3, 7, 15, 31, 61]])
   })
 
-  it('is made again six times, after 1, 2, 4, 8, 16 and 30 seconds, and then no more', async () => {
+  it('is made again at those times though notices come through all of them', async () => {
     const one = await opened(ONE)
     one.dashboard.refresh()
     await one.read(FAILED)
+    expect(await triesOf(one, 61_000, FAILED, Array.from({ length: 87 }, (_, at) => 350 + 700 * at))).toEqual([1, 3, 7, 15, 31, 61])
+  })
+
+  it('has a try whose time comes while a notice’s read is out made as soon as that one has failed, and not where it succeeds', async () => {
+    for (const [answer, more] of [[FAILED, 1], [ok(ONE), 0]] as const) {
+      const one = await opened(ONE)
+      one.dashboard.refresh()
+      await one.read(FAILED)
+      await one.pass(950)
+      one.dashboard.refresh()
+      await one.pass(250)
+      const out = one.asked()
+      await one.read(answer)
+      expect([out, one.asked()]).toEqual([1, more])
+      // The next wait begins as that try fails.
+      if (more) await one.read(FAILED)
+      expect(await triesOf(one, 6000)).toEqual(more ? [2, 6] : [])
+    }
+  })
+
+  it.each([
+    ['a first load', async () => {
+      const one = made()
+      one.dashboard.open()
+      return one
+    }, ['reading', null], ['failed', 'failed']],
+    ['panels that are shown', async () => {
+      const one = await opened(ONE, TWO)
+      one.dashboard.refresh()
+      return one
+    }, ['shown', null, null], ['shown', null, 'failed']],
+  ])('that is six seconds in failing, and that is so each time, is said a second and a half after the first had failed, of %s, and so is one after which none answers', async (_what, begins, quiet, said) => {
+    const one = await begins()
+    await one.pass(6000)
+    await one.read(FAILED)
+    await one.pass(1499)
+    const seen = [[says(one), one.asked()]]
+    await one.pass(1)
+    seen.push([says(one), one.asked()])
+    // And said still for as long as that second one is out, and once it fails.
+    await one.pass(4500)
+    seen.push([says(one), one.asked()])
+    await one.read(FAILED)
+    seen.push([says(one), one.asked()])
+    expect(seen).toEqual([[quiet, 1], [said, 1], [said, 1], [said, 0]])
+  })
+
+  it('is made again six times where no view of it is open, and then no more', async () => {
+    const one = made()
+    one.dashboard.hold()
+    await one.read(ok(ONE))
+    one.dashboard.refresh()
+    await one.read(FAILED)
     expect([await triesOf(one, 61_000), await triesOf(one, 600_000), says(one)]).toEqual([[1, 3, 7, 15, 31, 61], [], ['shown', null, 'failed']])
+  })
+
+  it('is made again every minute after those six for as long as a view of it is open, whatever notices come, until one succeeds', async () => {
+    const one = await opened(ONE)
+    one.dashboard.refresh()
+    await one.read(FAILED)
+    expect([await triesOf(one, 300_000, FAILED, [70_050, 130_050, 200_050, 299_950]), says(one)]).toEqual([[1, 3, 7, 15, 31, 61, 121, 181, 241], ['shown', null, 'failed']])
+    // The server is well from then on.
+    let healed = 0
+    while (!one.asked()) {
+      await one.pass(1000)
+      healed += 1
+    }
+    await one.read(ok(ONE))
+    expect([healed, says(one), await triesOf(one, 600_000)]).toEqual([1, ['shown', null, null], []])
+    // And none as the view has closed, though the App holds the dashboard still.
+    one.dashboard.hold()
+    await one.read(FAILED)
+    await triesOf(one, 90_000)
+    one.close()
+    await settle()
+    expect(await triesOf(one, 600_000)).toEqual([])
   })
 
   // As the API client gives each, from what a browser gives it.
@@ -614,7 +684,7 @@ describe('a read that fails', () => {
     expect([atOnce, tries, says(one)]).toEqual([['shown', null, heals ? null : kind], heals ? [1, 3, 7, 15, 31, 61] : [], ['shown', null, kind]])
   })
 
-  it('is made again once for each try, with forty panels and two views; and one that a notice, a view, Retry or a panel’s own control asks for meanwhile takes the place of the try that waits', async () => {
+  it('is made again once for each try, with forty panels and two views; and one that a notice, a view, Retry or a panel’s own control asks for meanwhile, and that succeeds, leaves no try waiting', async () => {
     const many = Array.from({ length: 40 }, (_, at) => panel(`many-${at}`))
     const one = await opened(...many)
     one.dashboard.open()
@@ -749,6 +819,112 @@ describe('a read that fails', () => {
     await one.read(ok(ONE, TWO))
     expect([before, isHeld(one)]).toEqual([true, false])
   })
+
+  it.each([
+    ['the whole', (one: Made) => one.dashboard.retry(), ({ state }: Made) => state.refreshing],
+    ['a panel', (one: Made) => one.dashboard.refresh('one'), ({ state }: Made) => state.panels[0].refreshing],
+  ])('that was asked for of %s is held no longer than its own second read, however many notices come and however slow that is', async (_what, asks, isHeld) => {
+    for (const count of [0, 1, 6, 20]) {
+      const [one, slow] = [await opened(ONE, TWO), await opened(ONE, TWO)]
+      for (const each of [one, slow]) {
+        asks(each)
+        await each.read(FAILED)
+      }
+      await triesOf(one, 900, FAILED, within(count))
+      const seen = [isHeld(one)]
+      expect(await triesOf(one, 100)).toEqual([0.1])
+      seen.push(isHeld(one))
+      await triesOf(slow, 900, FAILED, within(count))
+      await slow.pass(599)
+      seen.push(isHeld(slow))
+      await slow.pass(1)
+      expect([[...seen, isHeld(slow)], slow.asked()]).toEqual([[true, false, true, false], 1])
+    }
+  })
+
+  it('that the user asks for right after one was said is refreshing until its own end, whatever was waited for before', async () => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.refresh()
+    await one.known(FAILED)
+    await one.pass(300)
+    one.dashboard.retry()
+    await one.pass(1000)
+    expect([one.state.refreshing, one.asked()]).toEqual([true, 1])
+  })
+
+  it('is not said where the server has given the whole dashboard since, as its answer to a change, however slow the first try is', async () => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.retry()
+    await one.read(FAILED)
+    void one.dashboard.choose('two', false)
+    await settle()
+    await one.chose(ok(ONE, panel('two', { shown: false, blocks: [] })))
+    await one.pass(5000)
+    const slow = [one.asked(), says(one), one.state.refreshing]
+    await one.read(FAILED)
+    expect([slow, says(one)]).toEqual([[1, ['shown', null, null], false], ['shown', null, 'failed']])
+  })
+
+  it('that was out as a change was answered says nothing, since the server has given the whole since, and is made again at once', async () => {
+    const one = await opened(ONE, TWO)
+    one.dashboard.refresh()
+    await one.known(FAILED)
+    await one.pass(WAITS[1])
+    void one.dashboard.resize('two', 'wide')
+    await settle()
+    await one.chose(ok(ONE, panel('two', { size: 'wide' })))
+    await one.read(FAILED)
+    const older = [one.asked(), says(one)]
+    await one.read(FAILED)
+    expect([older, says(one)]).toEqual([[1, ['shown', null, null]], ['shown', null, 'failed']])
+  })
+
+  // Many schedules of notices, one at a time and in bursts, over a server that is
+  // quick or slow to answer, and that is well or fails for a while at a time.
+  it('is said within a second and a half of the first that failed, unless one has succeeded by then, however notices come, and is made one at a time; and is said for as long as the server fails, and healed within a minute of its being well', async () => {
+    let seed = 11
+    const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below
+    const atOnce = async () => {
+      for (let turn = 0; turn < 10; turn += 1) await Promise.resolve()
+    }
+    let [longest, unsaid, untrue] = [0, 0, 0]
+    for (let schedule = 0; schedule < 200; schedule += 1) {
+      const one = made(atOnce)
+      one.dashboard.open()
+      await one.read(ok(ONE))
+      const isSaid = () => one.state.panels[0].failure !== null
+      const slowest = [40, 400, 3000][next(3)]!
+      let [isWell, turns, burst, due, failedAt] = [true, 0, 0, -1, -1]
+      for (let time = 0; time < 30_000; time += 50) {
+        if (time >= turns) [isWell, turns] = [!isWell, time + 500 + next(12_000)]
+        if (!burst && !next(40)) burst = 1 + next(12)
+        if (burst && next(2)) {
+          burst -= 1
+          one.dashboard.refresh()
+        }
+        await one.pass(50)
+        if (due < 0 && one.asked()) due = time + next(slowest)
+        if (due >= 0 && time >= due) {
+          due = -1
+          failedAt = isWell ? -1 : failedAt < 0 ? time : failedAt
+          await one.read(isWell ? ok(ONE) : FAILED)
+        }
+        longest = Math.max(longest, one.asked())
+        if (failedAt < 0) untrue += Number(isSaid())
+        else if (time - failedAt > 1500) unsaid += Number(!isSaid())
+      }
+      // It fails until the end, and is then well with nothing that says so.
+      one.dashboard.refresh()
+      for (const answer of [FAILED, ok(ONE)]) {
+        for (let time = 0; time < 62_000; time += 500) {
+          await one.pass(500)
+          while (one.asked()) await one.read(answer)
+        }
+        if (isSaid() !== (answer === FAILED)) answer === FAILED ? (unsaid += 1) : (untrue += 1)
+      }
+    }
+    expect({ longest, unsaid, untrue }).toEqual({ longest: 1, unsaid: 0, untrue: 0 })
+  }, 30_000)
 
   it('asks for no change again that the server did not keep', async () => {
     const one = await opened(ONE, TWO)

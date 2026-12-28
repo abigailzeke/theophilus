@@ -117,16 +117,17 @@
 // dashboard it was asked of.
 //
 // A read that fails and that can heal by itself is made again by itself, six
-// times at the most, after waits that grow (lib/waits.ts). Any other read that
-// is made meanwhile takes the place of the one that waits, and how many have
-// failed goes on from one to the next. They begin anew once one succeeds, as
-// the user asks, by retry() or a panel's own control, as the dashboard is held
-// once more, and as the server is reached again. What a failed read says is said
-// once one more has failed after the first wait, so that nothing moves for one
-// that heals within it, and what was asked for is still `refreshing`. It then
-// stays said until a read succeeds, whatever begins anew. A failure that would
-// come again however often it is asked is said at once, and is not tried again.
-// Nor is a change, nor a panel that an answer says could not be filled.
+// times after waits that grow (lib/waits.ts), and then every minute for as long
+// as a view has the dashboard open. A read that a notice asks for meanwhile takes
+// no try's place, and is none of the six where it fails too. They begin anew once
+// one succeeds, as the user asks, by retry() or a panel's own control, as the
+// dashboard is held once more, and as the server is reached again. What a failed
+// read says is said once the first try has failed too, or has been out for a
+// moment with no answer, so that nothing moves for what heals by that try, and
+// what was asked for is still `refreshing`. It then stays said until a read
+// succeeds, whatever begins anew. A failure that would come again however often it
+// is asked is said at once, and is not tried again. Nor is a change, nor a panel
+// that an answer says could not be filled.
 
 import { computed, reactive, shallowRef } from 'vue'
 import type { Result } from './api'
@@ -598,23 +599,24 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
   // held, which it is still for a tick after the last of them has let go; the
   // number of the one held, which begins again as it is first held and as it is
   // let go of; whether it is being read, and whether it is to be read once more
-  // after that; whether the last read of it failed, and the tries of one that
-  // does, since they last began anew; how many changes the server has answered;
-  // the one it is asked for now; and the last of them all, once it is answered.
+  // after that; why the last read of it failed, or null where the server has given
+  // it since, and the tries of one that does, since they last began anew; how many
+  // changes the server has answered; the one it is asked for now; and the last of
+  // them all, once it is answered.
   let holders = 0
   let views = 0
   let isHeld = false
   let dashboard = 0
   let isReading = false
   let isDue = false
-  let hasFailed = false
+  let missed: string | null = null
   let tries = newTries()
   let answered = 0
   let sent: Change | null = null
   let sending: Promise<void> = Promise.resolve()
 
   function newTries() {
-    return createTries(later, () => refresh())
+    return createTries(later, () => void (holders && !isReading && readNow()), () => views > 0, tellMissed)
   }
   function beginAnew() {
     tries.end()
@@ -626,13 +628,14 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
     isHeld = isKept
     isReading = false
     isDue = false
-    hasFailed = false
+    missed = null
     beginAnew()
     confirmed.value = []
     Object.assign(held, nothingRead())
   }
 
   function take(panels: Panel[]) {
+    missed = null
     const at = now()
     for (const { id, title } of panels) titles.set(id, title)
     const had = new Map(confirmed.value.map((panel) => [panel.id, panel]))
@@ -654,6 +657,17 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
     if (held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: kind })
     confirmed.value = confirmed.value.map((panel) => ({ ...panel, ...missedBy(kind) }))
   }
+  // Lets go of what asked for the read, whose end is known.
+  function release() {
+    held.refreshing = false
+    confirmed.value = confirmed.value.map((panel) => ({ ...panel, refreshing: false }))
+  }
+  // Once a failure is to be said: says it, unless the server has given the whole
+  // since, as its answer to a change.
+  function tellMissed() {
+    if (missed !== null) say(missed)
+    release()
+  }
 
   async function readNow() {
     const mine = dashboard
@@ -665,7 +679,7 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
     const answer = answerOf(await read())
     if (mine !== dashboard) return
     isReading = false
-    hasFailed = 'kind' in answer
+    missed = 'kind' in answer ? answer.kind : null
     const isOlder = before !== answered
     if (isOlder) isDue = true
     if ('panels' in answer) {
@@ -675,14 +689,13 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
       // It was out as the tries began anew, and is none of them: it is made
       // again at once.
       isDue = true
-    } else if (answer.heals && !tries.failed()) {
-      // Within the first wait nothing is said of it, and what asked for it is
-      // held.
-      if (!isDue) return
-    } else if (!isOlder) say(answer.kind)
-    if (isDue) return void readNow()
-    held.refreshing = false
-    confirmed.value = confirmed.value.map((panel) => ({ ...panel, refreshing: false }))
+    } else {
+      const isKnown = !answer.heals || tries.failed()
+      if (isKnown && !isOlder) tellMissed()
+    }
+    // A try whose time came while it was out is made now that it has failed.
+    if (isDue || tries.isDue()) return void readNow()
+    if ('panels' in answer) release()
   }
 
   function refresh(id?: string) {
@@ -697,7 +710,7 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
 
   function reached() {
     beginAnew()
-    if (hasFailed && !isReading) refresh()
+    if (missed !== null && !isReading) refresh()
   }
 
   function retry() {

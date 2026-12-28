@@ -166,6 +166,33 @@ describe('the App’s one dashboard', () => {
     expect([hidden, world.dashboardRead - first, state.waiting]).toEqual([0, 1, 5])
   })
 
+  it('is read again every minute while it is on the screen and cannot be, never while the page is hidden, and once as it is shown again', async () => {
+    const one = await begun()
+    const { world, store, state } = one
+    await one.visit(async () => {
+      const first = await failing(one, ...Array(20).fill(UNREACHABLE))
+      const seen: number[] = []
+      const pass = async (milliseconds: number) => {
+        await vi.advanceTimersByTimeAsync(milliseconds)
+        await flush()
+        seen.push(world.dashboardRead - first)
+      }
+      await pass(61_000)
+      await pass(120_000)
+      await hide(true)
+      await pass(600_000)
+      Object.assign(world, { dashboard: { panels: [panel(5)] }, dashboardReads: [] })
+      await hide(false)
+      await pass(0)
+      // What was put off until then is not done a second time.
+      store.state.noticesOpened += 1
+      await hide(true)
+      await hide(false)
+      await pass(600_000)
+      expect([seen, state.waiting]).toEqual([[6, 8, 8, 9, 9], 5])
+    })
+  })
+
   it('says that it could not be read once the page is shown again, though no stream opens', async () => {
     const one = await begun()
     const failures = () => one.state.panels.map(({ failure }) => failure)
