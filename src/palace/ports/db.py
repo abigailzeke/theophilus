@@ -846,9 +846,11 @@ class Unit(Protocol):
     def mentioned(self, before: int) -> list[Mentioned]:
         """Every name that is mentioned by the episodes whose first message
         stands before the one of this number in the log, each once, with what
-        these say that it is. An episode that waits since it was not taken is
-        none of these. They are the same whenever they are asked for, once all
-        that stands before that message was read, and none of it waits so."""
+        said_to_be has for it by then. An episode that waits since it was not
+        taken is none of these, though what it says that a thing is stands as
+        any other's does. They are the same whenever they are asked for, once
+        all that stands before that message was read, and none of it waits
+        so."""
         ...
 
     def said_to_be(self, name: str, through: int) -> SaidToBe | None:

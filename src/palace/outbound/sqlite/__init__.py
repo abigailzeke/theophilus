@@ -186,12 +186,6 @@ _NAMED_IN_IT = f"""SELECT 1 FROM event_episodes
                     WHERE {_OF_ITS_OWN}"""
 
 
-def _taken(episode: str) -> str:
-    """That an episode does not wait since it was not taken."""
-    return f"""NOT EXISTS (SELECT 1 FROM refused_episodes AS refused
-                WHERE refused.episode = {episode} AND refused.not_taken)"""
-
-
 def _said_to_be(name: str, columns: str = "what",
                 within: str = "TRUE") -> str:
     """What the last episode to say it says that the thing of a name is, as
@@ -840,8 +834,7 @@ class SqliteUnit(Unit):
         # that no mention is looked at beside. The two are asked of one index,
         # since where the last of a name stands the next one begins, and what
         # is read of the file for the one is there for the other.
-        said = _said_to_be("names.alike", within=f"""said.message < :before
-                    AND {_taken('said.episode')}""")
+        said = _said_to_be("names.alike", within="said.message < :before")
         return [Mentioned(name, Place(message, episode), text, what)
                 for name, message, episode, text, what in self._execute(
                     f"""WITH RECURSIVE names (alike) AS (
@@ -859,7 +852,10 @@ class SqliteUnit(Unit):
                             INDEXED BY episode_mentions_in_the_log
                         WHERE every.alike = names.alike
                             AND every.message < :before
-                            AND {_taken('every.episode')}
+                            AND NOT EXISTS (SELECT 1
+                                FROM refused_episodes AS refused
+                                WHERE refused.episode = every.episode
+                                    AND refused.not_taken)
                         ORDER BY every.message DESC, every.episode DESC
                         LIMIT 1)
                 CROSS JOIN episodes ON episodes.id = latest.episode""",

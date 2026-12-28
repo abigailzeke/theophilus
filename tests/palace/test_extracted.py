@@ -22,7 +22,16 @@ from palace.ports.provider import (
     RefusedByModel,
     RequestInvalid,
 )
-from runs import NOTHING, Model, answered, each_told, new, told_in, unless
+from runs import (
+    NOTHING,
+    Model,
+    answered,
+    each_told,
+    new,
+    nothing_joined,
+    told_in,
+    unless,
+)
 from support import person
 from test_given import _message
 
@@ -913,6 +922,31 @@ def test_the_last_word_on_a_thing_stands_wherever_an_answer_lists_it(runs):
                   for text, what in (("Of [1].", "a caravan"),
                                      ("Of [3, 2].", "a boat"),
                                      ("Of [3].", "a caravan"))]
+
+
+def test_what_a_thing_is_stands_though_the_episode_that_said_it_waits(runs):
+    """Since it was not taken, by which its text is given to nobody. No
+    episode after it says it again, though each was told it, and every
+    segment is given it."""
+    def reads(asked):
+        return answered(*(told_in(
+            number, f"The {'quagga' if number == 1 else 'boat'} came, "
+                    f"{number}.", mentions=["the Petrel"],
+            things=[{"name": "the Petrel", "what": "a ferry"}])
+            for number in asked.numbers))
+
+    run = runs(Model(otherwise=reads, decides_otherwise=unless(
+        "quagga", RefusedByModel("No."), nothing_joined))).start()
+    for number in range(1, 5):
+        run.say("a")
+        assert run.run()["undecided"] == 1
+    assert [each.part("mentions") for each in run.model.asked] == [[], [], *(
+        [f"the Petrel (a ferry): The boat came, {number}."]
+        for number in (2, 3))]
+    assert run.database._connection.execute(
+        "SELECT episode FROM episode_mentions WHERE what IS NOT NULL"
+        ).fetchall() == [(1,)]
+    assert {each.what["the Petrel"] for each in run.episodes()} == {"a ferry"}
 
 
 def test_what_a_run_is_told_of_a_thing_again_and_again_is_kept_once(runs):
