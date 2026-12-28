@@ -1035,8 +1035,8 @@ def test_the_names_mentioned_are_those_of_a_look_at_every_mention(memory,
     record(memory, *map(str, range(1, 31)))
     for number in range(150):
         names = [chance.choice(("{}", "THE {}", "the  {}")).format(name)
-                 for name in chance.sample(["Boat", "caf\xe9", "\u6771", "Oslo",
-                                            "a", "b"], 3)]
+                 for name in chance.sample(["Boat", "caf\xe9", "\u6771",
+                                            "Oslo", "a", "b"], 3)]
         told(database, f"Episode {number}.",
              messages=(chance.randint(2, 30),), mentions=names,
              things={name: f"Of {number}." for name in names
