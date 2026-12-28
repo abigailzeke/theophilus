@@ -65,6 +65,8 @@ from palace.ports.db import (
     Person,
     Place,
     Profile,
+    RefusedEpisode,
+    Refusal,
     Relationship,
     Run,
     RunFailure,
@@ -103,15 +105,30 @@ _OF_A_RUN = {
         "id", "task", "state", "requested_by", "requested_at",
         "requested_offset", "through", "after", "started_at",
         "started_offset", "ended_at", "ended_offset", "provider", "model",
-        "last_model", "usage", "total", "answered", "unanswered",
-        "not_taken", "leaves_late", "waited", "function", "at_message",
+        "last_model", "usage", "total", "unanswered", "not_valid",
+        "leaves_late", "waited", "function", "at_message",
         "at_part", "at_call", "count", "counted_by", "failure",
         "failure_message",
         "day_start_hour", "day_start_set_by")},
     "until_at": "failure_until", "until_offset": "failure_until_offset",
     "begins_after": _BEGINS_AFTER,
+    "answered": "(SELECT json_group_array(function) FROM functions_answered "
+                "WHERE run = runs.id)",
     "done": "(SELECT count(*) FROM steps WHERE run = runs.id)"}
 _RUN = f"SELECT {', '.join(_OF_A_RUN.values())} FROM runs"
+
+# What is set aside, with the last step that was about it.
+_ASIDE = """SELECT message, part, cut_by, tries, provider, model, late,
+                not_taken, (SELECT max(id) FROM steps
+                    WHERE first_message = message
+                        AND part IS set_aside.part AND answer = 'null')
+            FROM set_aside"""
+
+# That a version of a moment, given, is the moment as it is now: the two are
+# one where the words, the note and the message are.
+_AS_IT_IS_NOW = """moment = moments.id AND given.what = moments.what
+                        AND given.note = moments.note
+                        AND given.last_message = moments.last_message"""
 
 # What a record's own clock showed, in the form _local gives.
 _LOCAL = "strftime('%Y-%m-%dT%H:%M:%f', time, utc_offset || ' minutes')"
@@ -167,6 +184,12 @@ _NAMED = """SELECT 1 FROM episode_entities
 _NAMED_IN_IT = f"""SELECT 1 FROM event_episodes
                     JOIN episode_entities USING (episode)
                     WHERE {_OF_ITS_OWN}"""
+
+
+def _taken(episode: str) -> str:
+    """That an episode does not wait since it was not taken."""
+    return f"""NOT EXISTS (SELECT 1 FROM refused_episodes AS refused
+                WHERE refused.episode = {episode} AND refused.not_taken)"""
 
 
 def _said_to_be(name: str, columns: str = "what",
@@ -428,14 +451,27 @@ class SqliteUnit(Unit):
                         AND version = moments.version)
                 AND NOT EXISTS (SELECT 1 FROM moments_given
                     JOIN moment_versions AS given USING (moment, version)
-                    WHERE moment = moments.id AND given.what = moments.what
-                        AND given.note = moments.note
-                        AND given.last_message = moments.last_message)
+                    WHERE {_AS_IT_IS_NOW})
             ORDER BY last_message, id""", through)
 
     def give_moment(self, number: int, version: int) -> None:
         self._execute("INSERT INTO moments_given (moment, version) "
                       "VALUES (?, ?)", (number, version))
+        self._execute("DELETE FROM refused_moments WHERE moment = ?",
+                      (number,))
+
+    def refuse_moment(self, run: int, number: int, version: int) -> None:
+        self._refuse("refused_moments", run,
+                     {"moment": number, "version": version})
+
+    def refused_moments(self) -> dict[int, Refusal]:
+        # Of versions that are one the last that was refused comes last.
+        return {number: Refusal(*refusal) for number, *refusal in
+                self._execute(f"""SELECT id, run, tries, provider, model
+            FROM refused_moments
+                JOIN moment_versions AS given USING (moment, version)
+                JOIN moments ON {_AS_IT_IS_NOW}
+            ORDER BY id, given.version""")}
 
     def link_moment(self, number: int, version: int,
                     episodes: Collection[int]) -> None:
@@ -586,27 +622,30 @@ class SqliteUnit(Unit):
         self._execute("UPDATE runs SET count = 0, counted_by = ? "
                       "WHERE id = ?", (release, run))
 
-    def tell_answer(self, run: int, model: str | None,
+    def tell_answer(self, run: int, function: str, model: str | None,
                     usage: Usage | None) -> None:
+        self._execute("INSERT OR IGNORE INTO functions_answered "
+                      "(run, function) VALUES (?, ?)", (run, function))
         self._execute(
-            "UPDATE runs SET unanswered = 0, not_taken = 0, answered = 1, "
+            "UPDATE runs SET unanswered = 0, not_valid = 0, "
             "last_model = coalesce(?, last_model), "
             "usage = coalesce(?, usage) WHERE id = ?",
             (model, None if usage is None else _json({
                 **asdict(usage), "resets_at": usage.resets_at.isoformat()}),
              run))
 
-    def tell_unanswered(self, run: int, not_taken: bool) -> None:
-        self._execute("UPDATE runs SET unanswered = unanswered + 1, "
-                      "not_taken = not_taken + ? WHERE id = ?",
-                      (not_taken, run))
+    def tell_unanswered(self, run: int, not_valid: bool) -> int:
+        return self._execute(
+            "UPDATE runs SET unanswered = unanswered + 1, "
+            "not_valid = not_valid + ? WHERE id = ? RETURNING unanswered",
+            (not_valid, run)).fetchall()[0][0]
 
     def tell_waited(self, run: int) -> None:
         self._execute("UPDATE runs SET waited = 1 WHERE id = ?", (run,))
 
     def leave_late(self, run: int) -> None:
         self._execute("UPDATE runs SET leaves_late = 1, unanswered = 0, "
-                      "not_taken = 0 WHERE id = ?", (run,))
+                      "not_valid = 0 WHERE id = ?", (run,))
 
     def add_step(self, run: int, step: NewStep) -> None:
         self._execute(
@@ -639,9 +678,10 @@ class SqliteUnit(Unit):
         self.take_back(aside.message, aside.part)
         self._execute(
             "INSERT INTO set_aside (message, part, cut_by, run, tries, "
-            "provider, model, late) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "provider, model, late, not_taken) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (aside.message, aside.part, aside.cut_by, run, aside.tries,
-             aside.provider, aside.model, aside.late))
+             aside.provider, aside.model, aside.late, aside.not_taken))
 
     def refused(self, run: int) -> int:
         return self._execute(
@@ -651,28 +691,24 @@ class SqliteUnit(Unit):
     def tried_again(self, aside: Aside) -> None:
         self._execute(
             "UPDATE set_aside SET tries = ?, provider = ?, model = ?, "
-            "late = ? WHERE message = ? AND part IS ?",
+            "late = ?, not_taken = ? WHERE message = ? AND part IS ?",
             (aside.tries, aside.provider, aside.model, aside.late,
-             aside.message, aside.part))
+             aside.not_taken, aside.message, aside.part))
 
     def take_back(self, message: int, part: int | None) -> None:
         self._execute("DELETE FROM set_aside WHERE message = ? AND part IS ?",
                       (message, part))
 
+    def aside_of(self, message: int) -> list[Aside]:
+        return self._aside("message = ?", message)
+
     def left_aside(self) -> list[Aside]:
         # The last completed run took in all up to there, whichever run set it
         # aside, but for what stands before the after of the first.
-        return [Aside(*row, bool(late), tried)
-                for *row, late, tried in self._execute(
-                    """SELECT message, part, cut_by, tries, provider, model,
-                late, (SELECT max(id) FROM steps
-                    WHERE first_message = message
-                        AND part IS set_aside.part AND answer = 'null')
-            FROM set_aside
-            WHERE run <= (SELECT max(id) FROM runs WHERE state = 'completed')
+        return self._aside(
+            """run <= (SELECT max(id) FROM runs WHERE state = 'completed')
                 AND message > (SELECT ifnull(after, 0) FROM runs
-                    WHERE state = 'completed' ORDER BY id LIMIT 1)
-            ORDER BY message, part""")]
+                    WHERE state = 'completed' ORDER BY id LIMIT 1)""")
 
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
                 count: int) -> None:
@@ -776,10 +812,17 @@ class SqliteUnit(Unit):
             newest=newest, after=after, kind=kind, lasting=lasting,
             joined=joined, first=_day(first), last=_day(last), most=most)
 
-    def episodes_before(self, message: int, *, most: int) -> list[Episode]:
+    def episodes_before(self, message: int, *, most: int,
+                        without: Collection[int] = ()) -> list[Episode]:
         return self._episodes(
             f"SELECT id FROM episodes WHERE first_message <= :message "
+            f"AND id NOT IN {_among(without)} "
             f"ORDER BY {_LAST_FIRST} LIMIT :most", message=message, most=most)
+
+    def episodes_at(self, message: int) -> list[Episode]:
+        return self._episodes("SELECT id FROM episodes "
+                              "WHERE first_message = :message ORDER BY id",
+                              message=message)
 
     def search_episodes(self, words: Sequence[str], *, newest: int,
                         skip: int, most: int, first: date | None = None,
@@ -794,7 +837,8 @@ class SqliteUnit(Unit):
         # that no mention is looked at beside. The two are asked of one index,
         # since where the last of a name stands the next one begins, and what
         # is read of the file for the one is there for the other.
-        said = _said_to_be("names.alike", within="said.message < :before")
+        said = _said_to_be("names.alike", within=f"""said.message < :before
+                    AND {_taken('said.episode')}""")
         return [Mentioned(name, Place(message, episode), text, what)
                 for name, message, episode, text, what in self._execute(
                     f"""WITH RECURSIVE names (alike) AS (
@@ -812,6 +856,7 @@ class SqliteUnit(Unit):
                             INDEXED BY episode_mentions_in_the_log
                         WHERE every.alike = names.alike
                             AND every.message < :before
+                            AND {_taken('every.episode')}
                         ORDER BY every.message DESC, every.episode DESC
                         LIMIT 1)
                 CROSS JOIN episodes ON episodes.id = latest.episode""",
@@ -918,7 +963,8 @@ class SqliteUnit(Unit):
 
     def leave_pending(self, episode: int) -> None:
         self._execute("INSERT INTO pending_requests (episode, waits) "
-                      "VALUES (?, 1)", (episode,))
+                      "VALUES (?, 1) ON CONFLICT (episode) DO NOTHING",
+                      (episode,))
 
     def requests(self, *, newest: int, most: int, after: int | None = None
                  ) -> list[Episode]:
@@ -958,6 +1004,31 @@ class SqliteUnit(Unit):
             f"NULL OR ({_IN_THE_LOG}) > (:message, :episode)) "
             f"ORDER BY {_IN_THE_LOG} LIMIT :most", run=run, message=message,
             episode=episode, most=most)
+
+    def unfinished_episodes(self) -> list[int]:
+        return [number for number, in self._execute(
+            "SELECT id FROM episodes WHERE run > (SELECT coalesce(max(id), 0) "
+            "FROM runs WHERE state = 'completed')")]
+
+    def refuse_episodes(self, run: int, batch: int, episodes: Collection[int],
+                        not_taken: bool) -> None:
+        for episode in episodes:
+            self._refuse("refused_episodes", run, {"episode": episode},
+                         batch=batch, not_taken=not_taken)
+
+    def refused_episodes(self) -> list[RefusedEpisode]:
+        return [RefusedEpisode(Place(message, episode), batch,
+                               bool(not_taken), Refusal(*refusal))
+                for message, episode, batch, not_taken, *refusal
+                in self._execute(
+                    f"SELECT first_message, episode, batch, not_taken, "
+                    f"refused.run, tries, provider, model "
+                    f"FROM refused_episodes AS refused CROSS JOIN episodes "
+                    f"ON episodes.id = episode ORDER BY {_IN_THE_LOG}")]
+
+    def decided_about(self, episodes: Collection[int]) -> None:
+        self._execute(f"DELETE FROM refused_episodes "
+                      f"WHERE episode IN {_among(episodes)}")
 
     def episodes_of_days(self, days: Collection[date],
                          before: Place) -> list[Episode]:
@@ -1045,6 +1116,26 @@ class SqliteUnit(Unit):
                 (f"{table}_text", f"{table}_characters"),
                 search.expressions(words), strict=True)]
 
+    def _refuse(self, table: str, run: int, key: Mapping[str, int],
+                **more: int) -> None:
+        """Write that what has this key in a table was refused by what a run
+        calls now, once more where it was before, with what more there is to
+        say of it."""
+        held = {**key, **more}
+        changed = ", ".join(f"{each} = excluded.{each}" for each in (
+            *more, "run", "provider", "model"))
+        self._execute(
+            f"INSERT INTO {table} ({', '.join(held)}, run, tries, provider, "
+            f"model) SELECT {', '.join('?' * len(held))}, id, 1, provider, "
+            f"model FROM runs WHERE id = ? ON CONFLICT ({', '.join(key)}) "
+            f"DO UPDATE SET tries = tries + 1, {changed}",
+            (*held.values(), run))
+
+    def _aside(self, where: str, *values: int) -> list[Aside]:
+        return [Aside(*row, bool(late), bool(not_taken), tried)
+                for *row, late, not_taken, tried in self._execute(
+                    f"{_ASIDE} WHERE {where} ORDER BY message, part", values)]
+
     def _moments(self, statement: str, *values: int) -> list[Moment]:
         return [Moment(what, note, _time(time, offset), last, number, version,
                        tuple(episode for episode, in self._execute(
@@ -1098,8 +1189,8 @@ def _run(row: Sequence[Any]) -> Run:
         day_start=DayStart(held["day_start_hour"], held["day_start_set_by"]),
         number=held["id"], state=held["state"],
         begins_after=held["begins_after"], done=held["done"],
-        total=held["total"], answered=bool(held["answered"]),
-        unanswered=held["unanswered"], not_taken=held["not_taken"],
+        total=held["total"], answered=frozenset(json.loads(held["answered"])),
+        unanswered=held["unanswered"], not_valid=held["not_valid"],
         leaves_late=bool(held["leaves_late"]), waited=bool(held["waited"]),
         last_model=held["last_model"], usage=usage and Usage(**{
             **usage, "resets_at": datetime.fromisoformat(

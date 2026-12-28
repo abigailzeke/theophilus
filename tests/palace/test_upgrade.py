@@ -745,22 +745,51 @@ VERSION_5 = (
 VERSION_6 = (
     """ALTER TABLE runs ADD COLUMN leaves_late INTEGER NOT NULL DEFAULT 0
         CHECK (leaves_late IN (0, 1))""",
-    """ALTER TABLE runs ADD COLUMN not_taken INTEGER NOT NULL DEFAULT 0
-        CHECK (not_taken BETWEEN 0 AND unanswered)""",
+    """ALTER TABLE runs ADD COLUMN not_valid INTEGER NOT NULL DEFAULT 0
+        CHECK (not_valid BETWEEN 0 AND unanswered)""",
     """ALTER TABLE runs ADD COLUMN waited INTEGER NOT NULL DEFAULT 0
         CHECK (waited IN (0, 1))""",
+    """CREATE TABLE functions_answered (
+        run INTEGER NOT NULL REFERENCES runs (id),
+        function TEXT NOT NULL CHECK (function <> ''),
+        PRIMARY KEY (run, function)
+    ) STRICT, WITHOUT ROWID""",
+    """INSERT INTO functions_answered (run, function)
+    SELECT DISTINCT runs.id, steps.function
+    FROM runs JOIN steps ON steps.run = runs.id WHERE answered""",
     """DROP TRIGGER runs_not_changed_once_ended""",
+    """ALTER TABLE runs DROP COLUMN answered""",
     """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
         id, task, state, requested_by, requested_at, requested_offset,
         through, after, started_at, started_offset, ended_at, ended_offset,
-        provider, model, last_model, usage, total, unanswered, answered,
-        leaves_late, not_taken, waited, function, at_message, at_part, at_call,
-        failure, failure_message, failure_until, failure_until_offset,
-        day_start_hour, day_start_set_by
+        provider, model, last_model, usage, total, unanswered, leaves_late,
+        not_valid, waited, function, at_message, at_part, at_call, failure,
+        failure_message, failure_until, failure_until_offset, day_start_hour,
+        day_start_set_by
     ON runs WHEN OLD.state <> 'working'
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
     """CREATE INDEX steps_of_what_is_set_aside ON steps (first_message, part)
     WHERE answer = 'null'""",
+    """ALTER TABLE set_aside ADD COLUMN not_taken INTEGER NOT NULL DEFAULT 0
+        CHECK (not_taken IN (0, 1))""",
+    """UPDATE set_aside SET not_taken = tries > 0""",
+    """CREATE TABLE refused_episodes (
+        episode INTEGER PRIMARY KEY REFERENCES episodes (id),
+        batch INTEGER NOT NULL REFERENCES episodes (id),
+        run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> ''),
+        not_taken INTEGER NOT NULL CHECK (not_taken IN (0, 1))
+    ) STRICT""",
+    """INSERT INTO refused_episodes (episode, batch, run, tries, provider,
+        model, not_taken)
+    SELECT episode, answer ->> '$.batch[0]', runs.id, 1, provider, model, 1
+    FROM (SELECT asked.value AS episode, max(steps.id) AS step
+            FROM steps, json_each(answer, '$.episodes') AS asked
+            WHERE json_type(answer, '$.batch') = 'array' GROUP BY asked.value)
+        JOIN steps ON steps.id = step JOIN runs ON runs.id = steps.run
+    WHERE json_type(answer, '$.answer') = 'null'""",
     """CREATE TABLE moments_given (
         moment INTEGER NOT NULL,
         version INTEGER NOT NULL,
@@ -776,7 +805,26 @@ VERSION_6 = (
     BEGIN SELECT RAISE(ABORT, 'a moment given is never changed'); END""",
     """INSERT INTO moments_given (moment, version)
     SELECT DISTINCT given.value ->> 0, given.value ->> 1
-    FROM steps, json_each(answer, '$.moments') AS given""",
+    FROM steps, json_each(answer, '$.moments') AS given
+    WHERE json_type(answer, '$.answer') <> 'null'""",
+    """CREATE TABLE refused_moments (
+        moment INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> ''),
+        PRIMARY KEY (moment, version),
+        FOREIGN KEY (moment, version)
+            REFERENCES moment_versions (moment, version)
+    ) STRICT, WITHOUT ROWID""",
+    """INSERT OR REPLACE INTO refused_moments (moment, version, run, tries,
+        provider, model)
+    SELECT DISTINCT given.value ->> 0, given.value ->> 1, runs.id, 1,
+        provider, model
+    FROM steps JOIN runs ON runs.id = steps.run,
+        json_each(answer, '$.moments') AS given
+    WHERE json_type(answer, '$.answer') = 'null'""",
     """ALTER TABLE episode_mentions ADD COLUMN message INTEGER
         REFERENCES messages (id)""",
     """DROP TRIGGER episode_mentions_not_changed""",

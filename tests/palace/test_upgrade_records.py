@@ -19,8 +19,16 @@ from palace.core.segments import set_aside
 from palace.outbound import sqlite
 from palace.outbound.sqlite import driver, schema
 from palace.ports.db import At
-from palace.ports.provider import ModelUnavailable, RefusedByModel
-from runs import Model, Runs, answered, decision, nothing_joined, told_in
+from palace.ports.provider import RefusedByModel
+from runs import (
+    Model,
+    Runs,
+    answered,
+    decision,
+    nothing_joined,
+    told_in,
+    unless,
+)
 from support import MEMORY_KEY, said
 from test_parties import _relationships, parties
 from test_upgrade import COPY, _opened, _version, make_older
@@ -172,6 +180,19 @@ def _rows(connection):
                 "ESCAPE '\\'").fetchall()}
 
 
+def _as_it_is_after(table, row):
+    """A row of a table of version 5 as the upgrade leaves it: that a call was
+    answered is no more said by the run, and a name stands at the first
+    message of its episode, which is here the one of its number. What else a
+    row has more says nothing."""
+    if table == "runs":
+        return *row[:18], *row[19:], 0, 0, 0
+    if table == "set_aside":
+        return *row, int(row[4] > 0)
+    return (*row, row[0]) if table in ("episode_entities",
+                                       "episode_mentions") else row
+
+
 def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
     """With all that it had made, and all that was there beside it: no row is
     lost, and none has another value. The run then goes on from there to its
@@ -190,18 +211,18 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
                                 "entities", "relationships", "day_start")))
     database = _opened(tmp_path)
     after = _rows(database._connection)
-    # What is new is empty, and what a row has more says nothing.
-    assert {table for table in after.keys() - before.keys()
-            if after[table]} == set()
-    assert after.keys() - before.keys() == {
-        "event_versions", "event_episodes", "moment_episodes",
-        "pending_requests", "moments_given"}
+    # What is new is empty, but that the run was answered.
+    assert {table: after[table] for table in after.keys() - before.keys()
+            } == {**dict.fromkeys((
+                "event_versions", "event_episodes", "moment_episodes",
+                "pending_requests", "moments_given", "refused_episodes",
+                "refused_moments"), []),
+                "functions_answered": [(2, "extract")]}
     for table, rows in before.items():
-        more = {"runs": (None, 0, 0, 0), "steps": (None,),
-                "episode_mentions": (None,)}.get(table, ())
-        # A name stands at the first message of its episode, the first.
-        more += (1,) * (table in ("episode_mentions", "episode_entities"))
-        assert after[table] == [(*row, *more) for row in rows], table
+        # What versions 4 and 5 gave a row says nothing.
+        more = (None,) * (table in ("runs", "steps", "episode_mentions"))
+        assert after[table] == [_as_it_is_after(table, (*row, *more))
+                                for row in rows], table
     assert database._connection.execute("PRAGMA foreign_key_check"
                                         ).fetchall() == []
     with database.reading(60, lambda: False) as unit:
@@ -289,16 +310,14 @@ def test_a_memory_of_a_release_before_is_gone_on_with(tmp_path, cut_off,
     database = _opened(tmp_path)
     assert _version(tmp_path / COPY) == version
     connection = database._connection
-    more = {"runs": (0, 0, 0)}
-    assert _rows(connection) == {"moments_given": [], **{
-        table: [(*row, *more.get(table, ())) for row in rows]
-        for table, rows in before.items()},
-        # A name stands at the first message of its episode, which is here
-        # the one of its number.
-        "episode_entities": [(*row, row[0])
-                             for row in before["episode_entities"]],
-        "episode_mentions": [(*row[:5], None, row[0])
-                             for row in before["episode_mentions"]]}
+    assert _rows(connection) == {
+        "moments_given": [], "refused_episodes": [], "refused_moments": [],
+        "functions_answered": [
+            *[(2, "decide")] * ("extract" not in calls), (2, "extract")], **{
+            table: [_as_it_is_after(table, (
+                *row, *(None,) * (table == "episode_mentions" and
+                                  version == 4))) for row in rows]
+            for table, rows in before.items()}}
 
     def whole():
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -332,10 +351,12 @@ def test_a_memory_of_a_release_before_is_gone_on_with(tmp_path, cut_off,
     database.close()
 
 
-# A memory of version 5 whose last run failed with a batch that was refused,
-# and which settled the moments of its steps in these alone: the first as the
-# completed run was given it; the second as it then was, and since restored to
-# what it was before any run; and the third by the failed run.
+# A memory of version 5 whose completed run was refused the second of its two
+# batches, and whose last run failed with another that was refused; and which
+# settled the moments of its steps in these alone: the first as the completed
+# run was given it; the second as it then was, and since restored to what it
+# was before any run; the third by the failed run; and the fourth by that too,
+# to which it was refused.
 def _told_by(run, *episodes):
     return [statement for number in episodes for statement in (
         *(each.format(number) for each in _NAMES[:2]),
@@ -369,20 +390,24 @@ REFUSED_5 = (
     *(_EXTRACTED.format(id, 1 + (id > 2), id) for id in range(1, 7)),
     _kept(1, 1, "NULL", "After b", 2), _kept(2, 1, "NULL", "After a", 1),
     _kept(2, 2, 1, "After b too", 2), _kept(2, 3, 1, "After a", 1),
-    _kept(3, 1, "NULL", "After d", 4),
-    _decided(7, 1, 1, 2, [1, 2], [[1, 1], [2, 2]], True),
-    _decided(8, 2, 3, 4, [3, 4], [], None),
-    _decided(9, 2, "NULL", "NULL", None, [[3, 1]], True))
+    _kept(3, 1, "NULL", "After d", 4), _kept(4, 1, "NULL", "After c", 3),
+    _decided(7, 1, 1, 1, [1], [[1, 1], [2, 2]], True),
+    _decided(8, 1, 2, 2, [2], [], None),
+    _decided(9, 2, 3, 4, [3, 4], [], None),
+    _decided(10, 2, "NULL", "NULL", None, [[3, 1]], True),
+    _decided(11, 2, "NULL", "NULL", None, [[4, 1]], None))
 
 
 @pytest.mark.parametrize("since", [
-    (), (_failed(3), _decided(10, 3, 3, 4, [3, 4], [], None))],
+    (), (_failed(3), _decided(12, 3, 3, 4, [3, 4], [], None))],
     ids=["refused once", "refused twice"])
 def test_what_was_refused_and_what_was_settled_before_is_so_after(
         tmp_path, monkeypatch, since):
-    """The batch is asked about once more, since its steps do not say what
-    refused it, and then no more; and of the moments that alone which no run
-    was given."""
+    """What was refused waits, by whichever run it was, and is asked about once
+    more, since its steps do not say how often and what for it was; and then
+    with another model alone. It is given beside nothing until then. Of the
+    moments that is asked about which no run was given, and by itself the one
+    that was refused."""
     monkeypatch.setattr(limits, "BATCH", 2)
     make_older(tmp_path, 5, *((USER, "Ines", text) for text in "abcdefg"))
     connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
@@ -395,24 +420,37 @@ def test_what_was_refused_and_what_was_settled_before_is_so_after(
     database = _opened(tmp_path)
     assert database._connection.execute(
         "SELECT * FROM moments_given").fetchall() == [(1, 1), (2, 2), (3, 1)]
+    by = 3 if since else 2
+    assert database._connection.execute(
+        "SELECT * FROM refused_episodes").fetchall() == [
+        (2, 2, 1, 1, "claude_code", None, 1),
+        *((number, 3, by, 1, "claude_code", None, 1) for number in (3, 4))]
+    assert database._connection.execute(
+        "SELECT * FROM refused_moments").fetchall() == [
+        (4, 1, 2, 1, "claude_code", None)]
+    run = Runs(database, tmp_path / "settings.json", Model(
+        decides_otherwise=unless("told of 3", RefusedByModel("No."),
+                                 nothing_joined))).start()
 
-    def decides(asked):
-        return RefusedByModel("No.") if {3, 4} & {*asked.episodes} else \
-            ModelUnavailable("Gone.")
+    def asked(*said, model=None):
+        """The episodes of each call and its moments, once the run asked for
+        after these has completed."""
+        before = len(run.model.decided)
+        run.say(*said)
+        if model:
+            run.choices.change_settings({"model": model})
+        assert run.run()["state"] == "completed"
+        return [(each.episodes, [line.split(": ")[1] for line in
+                                 each.part("moments") if line])
+                for each in run.model.decided[before:]]
 
-    run = Runs(database, tmp_path / "settings.json",
-               Model(decides_otherwise=decides)).start()
-    run.run()
-    run.run()
-    run.model.decides_otherwise = nothing_joined
-    assert run.run()["state"] == "completed"
+    assert asked() == [
+        ([5, 6], []), ([7], []), ([2], []), *[([3, 4], [])] * 3,
+        *[([3], [])] * 3, ([4], []), ([1], ["After a (n)"]),
+        ([1, 2], ["After c (n)"])]
+    assert asked("h") == [([8], [])]
+    assert asked(model="large") == [([3], [])] * 3
     run.stop()
-    assert run.model.asked[0].numbers == [7] and len(run.model.asked) == 1
-    assert [each.episodes for each in run.model.decided] == [
-        *[[3, 4]] * 3, *[[3]] * 3, *[[4]] * 3, [5, 6], [5, 6], [5, 6], [7],
-        [1]]
-    assert [each.part("moments")[0].split(": ")[1] for each in
-            run.model.decided if each.part("moments")] == ["After a (n)"]
     database.close()
 
 
@@ -427,9 +465,13 @@ def test_what_was_refused_and_what_was_settled_before_is_so_after(
                          "CREATE VIEW episode_texts AS\n    SELECT id, text, ("
                          "\n        SELECT coalesce(group_concat(\n")),
     *product((1, 4, 5), ("ALTER TABLE runs ADD COLUMN leaves_late ",
+                         "ALTER TABLE runs DROP COLUMN answered",
+                         "UPDATE set_aside SET not_taken ",
+                         "INSERT INTO refused_episodes ",
                          "INSERT INTO moments_given ",
                          "UPDATE episode_mentions SET message ",
                          "CREATE TRIGGER episodes_where_their_mentions_are",
+                         "DROP INDEX episode_entities_by_entity",
                          "DROP INDEX episode_mentions_said_to_be"))])
 def test_a_process_killed_in_the_upgrade_leaves_the_older_memory(
         tmp_path, version, where):

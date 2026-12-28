@@ -14,75 +14,113 @@ from typing import Any
 from palace.core import limits, segments
 from palace.core.batches import Batch
 from palace.core.candidates import SEARCHED, Found, Sought, chosen, sought
-from palace.core.decided import EVENTS, FUNCTION, Decided
+from palace.core.decided import EVENTS, FUNCTION, Decided, due
 from palace.core.deciding import Day, ToDecide, beside, the_day
 from palace.core.episodes import place_of
 from palace.core.joins import Join, LeftOut, Stated, earlier_given
 from palace.core.lines import fitting, moment_line, names_of_the_parties
-from palace.core.running import Running
+from palace.core.running import Running, due_again
 from palace.core.standing import joins_that_stand
-from palace.ports.db import Episode, Unit
+from palace.ports.db import Episode, Moment, Unit
 
 
 def decided(running: Running) -> Decided:
-    """The episodes of the run, and what is decided of them so far."""
+    """The episodes of the run, and what is decided of them so far; and those
+    that wait since they were refused."""
     run, episodes, after = running.run, [], None
     while found := running.read(lambda unit: unit.episodes_of_run(
             run.number, most=limits.RUN_EPISODES, after=after)):
         episodes += found
         after = place_of(found[-1])
-    return Decided(run, episodes, *running.read(lambda unit: (
+    *held, refused = running.read(lambda unit: (
         unit.covered(run.number, segments.FUNCTION),
         unit.stored(run.number, FUNCTION),
-        unit.stored(run.number, EVENTS))))
+        unit.stored(run.number, EVENTS), unit.refused_episodes()))
+    beside = [each for message in dict.fromkeys(
+        each.place.message for each in due(refused, run.provider, run.model))
+        for each in running.read(lambda unit: unit.episodes_at(message))]
+    return Decided(run, episodes, *held, refused, beside)
 
 
 def to_decide(running: Running, so_far: Decided, batch: Batch) -> ToDecide:
-    """What a call of decide is given of a batch."""
+    """What a call of decide is given of a batch. What was not taken is given
+    beside none: an episode, or a moment that was refused by itself, which is
+    asked about so again."""
     read = running.read
     people = read(lambda unit: unit.people())
     named = {number for each in batch for number in each.entities}
     related = read(lambda unit: unit.relationships(named))
-    moments, instructions = read(lambda unit: (
-        unit.open_moments(so_far.read_to), unit.instructions()))
+    moments, refused, instructions = read(lambda unit: (
+        unit.open_moments(so_far.read_to), unit.refused_moments(),
+        unit.instructions()))
     numbers = {each.number for each in batch}
     around = beside(
         batch, people, related,
-        [each for each in moments if so_far.goes_with(each) in numbers],
+        [each for each in moments if each.number not in refused and
+         so_far.goes_with(each) in numbers],
         instructions.text if instructions else "")
     before = read(lambda unit: unit.episodes_of_days(
         {each.day for each in batch}, place_of(batch[0])))
     day = the_day(around, [each for each in before
-                           if not so_far.is_left(each.number)])
+                           if not so_far.is_left(each.number) and
+                           each.number not in so_far.not_taken])
     loose, events = day.no_candidates(read(lambda unit: {
         number: unit.event(number).episodes for number in day.events}))
     to_come = so_far.to_come()
+    left_out = loose | to_come.numbers | so_far.not_taken
     found = [read(lambda unit: _found(
-        unit, each, to_come.places, events, loose | to_come.late))
+        unit, each, to_come.places, events, left_out))
         for each in (sought(episode, people) for episode in batch)]
     return ToDecide(around, day, chosen(found, day.room))
 
 
-def about_moments(running: Running, so_far: Decided) -> list[ToDecide]:
-    """What the calls are given that ask about moments alone: those that no
-    batch which is still to come goes with, as many in each call as have room,
-    beside the episodes that stand nearest before them, whichever run made
-    these. One before which there is none is not asked about."""
-    moments = [each for each in running.read(
-        lambda unit: unit.open_moments(so_far.read_to))
-        if not so_far.is_left(so_far.goes_with(each))]
-    nearest = {each.number: running.read(lambda unit: unit.episodes_before(
-        each.last_message, most=limits.BATCH)) for each in moments}
-    moments = [each for each in moments if nearest[each.number]]
-    people = running.read(lambda unit: unit.people()) if moments else []
+def due_moments(unit: Unit, read_to: int, not_taken: Collection[int],
+                provider: str, model: str | None, run: int | None = None
+                ) -> tuple[list[Moment], list[Moment]]:
+    """The moments that a run which calls this provider and this model asks
+    about, of those that were kept by the message read_to: those that nobody
+    has asked about by themselves, and those that were refused so and are
+    asked about again. run is the run's number, once it is there. One before
+    which no episode stands, but for those that were not taken, is not asked
+    about."""
+    refused = unit.refused_moments()
+    moments = [each for each in unit.open_moments(read_to)
+               if unit.episodes_before(each.last_message, most=1,
+                                       without=not_taken)]
+    return ([each for each in moments if each.number not in refused],
+            [each for each in moments
+             if (last := refused.get(each.number)) and last.run != run and
+             due_again(last, provider, model)])
+
+
+def about_moments(running: Running, so_far: Decided
+                  ) -> list[tuple[ToDecide, int]]:
+    """What the calls are given that ask about moments alone, each with how
+    often its answer is asked for: those that no batch which is still to come
+    goes with, as many in each call as have room, beside the episodes that
+    stand nearest before them, whichever run made these, but for those that
+    were not taken. One that was refused before is asked about again once, in
+    a call of its own, so that none of them is why another is refused."""
+    run = running.run
+    new, again = ([each for each in moments
+                   if not so_far.is_left(so_far.goes_with(each))]
+                  for moments in running.read(lambda unit: due_moments(
+                      unit, so_far.read_to, so_far.not_taken, run.provider,
+                      run.model, run.number)))
+    together = []
+    while new:
+        count = fitting(map(moment_line, new), limits.MOMENTS_GIVEN)
+        together.append((new[:count], limits.ATTEMPTS))
+        new = new[count:]
+    together += [([each], 1) for each in again]
+    people = running.read(lambda unit: unit.people()) if together else []
     asked = []
-    while moments:
-        count = fitting(map(moment_line, moments), limits.MOMENTS_GIVEN)
-        around = beside(_in_turn([nearest[each.number]
-                                  for each in moments[:count]]),
-                        people, (), moments[:count], "")
-        asked.append(ToDecide(around, Day((), False, 0), ()))
-        moments = moments[count:]
+    for moments, attempts in together:
+        nearest = [running.read(lambda unit: unit.episodes_before(
+            each.last_message, most=limits.BATCH, without=so_far.not_taken))
+            for each in moments]
+        around = beside(_in_turn(nearest), people, (), moments, "")
+        asked.append((ToDecide(around, Day((), False, 0), ()), attempts))
     return asked
 
 

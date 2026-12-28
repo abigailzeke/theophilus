@@ -36,6 +36,7 @@ from runs import (
     nothing_joined,
     number_of,
     told_in,
+    unless,
 )
 from support import MADE, added
 from test_consolidation import Ended, Killer, killed_in
@@ -241,7 +242,7 @@ def test_the_decision_and_all_it_was_asked_about_are_in_its_step(runs):
     assert steps(run) == [{
         "batch": [1, 2], "episodes": [1, 2], "answer": answer,
         "kept": decision((None, 1, 2), relationships=[pair]),
-        "refused_by": None}]
+        "again": False}]
     [held] = steps(run, "decide_event")
     assert held == {"episode": 1, "joins": [1],
                     "answer": known(run.model.decided[1])}
@@ -589,22 +590,26 @@ def test_a_moment_of_a_run_with_no_episode_has_those_of_the_run_before(runs):
 
 def test_the_moments_of_refused_batches_are_asked_about_together_at_the_end(
         runs, monkeypatch):
-    """Beside the nearest of each, and not all that stand before the first."""
+    """Beside the nearest of each, and not all that stand before the first;
+    but beside none that was declined, which would be again."""
     monkeypatch.setattr(limits, "BATCH", 2)
-
-    def decides(asked):
-        return telling_moments(asked) if {*asked.episodes} & {3, 4} or \
-            asked.episodes == [2, 6] else NO
-
-    run = runs(Model(decides_otherwise=decides))
+    run = runs(Model(decides_otherwise=unless(
+        "message 3.", NO, unless("message 6.", NO, telling_moments))))
     for number in range(1, 7):
         run.say(str(number))
-        if number in (2, 6):
+        if number in (3, 6):
             run.memory.keep_moment(what=f"After {number}", note="n")
     assert run.start().run()["state"] == "completed"
-    assert given_moments(run)[-1] == ([2, 6], [1, 2])
-    assert moments(run) == {f"moment:{n}": (1, ["episode:2", "episode:6"])
+    assert run.loose() == [3, 6]
+    assert given_moments(run)[-1] == ([2, 5], [1, 2])
+    assert moments(run) == {f"moment:{n}": (1, ["episode:2", "episode:5"])
                             for n in (1, 2)}
+    # What was answered, and not as it was asked for, stands beside a moment.
+    run.say("7", "8")
+    run.memory.keep_moment(what="After 8", note="n")
+    run.model.decides.extend([decision((None, 98, 99))] * 9)
+    assert run.run()["state"] == "completed"
+    assert given_moments(run)[-1] == ([7, 8], [3])
 
 
 def test_a_moment_does_not_go_with_a_message_that_is_read_late(runs,
@@ -1029,70 +1034,79 @@ def test_a_run_whose_episodes_are_all_decided_about_asks_nothing(
 def test_what_a_failed_run_was_refused_is_decided_about_again(runs,
                                                               monkeypatch):
     """With what stands after it in the log, which is decided about already,
-    among its candidates; and no request is left to wait twice."""
+    among its candidates, and beside none of that until then; and no request
+    is left to wait twice."""
     monkeypatch.setattr(limits, "BATCH", 1)
     run = runs(Model(otherwise=lambda asked: asking(*asked.numbers),
-                     decides=[NO] * 3 + [decision(), GONE])).start()
+                     decides=[decision((None, 98, 99))] * 3 + [
+                         decision(), GONE])).start()
     run.say("One", "Two", "Three", time=MONDAY)
     assert run.run()["step"] == "decide"
     assert [id for id, _ in waiting(run)] == ["episode:2", "episode:1"]
-    run.model.decides.append(lambda asked: decision((None, 1, 2)))
+    run.model.decides.extend([decision(),
+                              lambda asked: decision((None, 1, 2))])
     run.run()
-    first, _, last = run.model.decided[-3:]
-    assert (first.episodes, _candidates(first)) == ([1], ([], [2]))
-    assert last.episodes == [3]
+    last, first, _ = run.model.decided[-3:]
+    assert (last.episodes, _candidates(last)) == ([3], ([], []))
+    assert [number_of(line) for line in last.part("same_day")] == [2]
+    assert (first.episodes, _candidates(first)) == ([1], ([], [2, 3]))
     assert events(run) == {1: (1, (1, 2))}
     assert [id for id, _ in waiting(run)] == ["episode:3", "episode:2"]
 
 
 @pytest.fixture
 def stuck(runs, monkeypatch):
-    """A run of four messages, each of which asks, in two batches: the first
-    is refused whatever is asked, and each run fails at the second. Beside it,
-    what one run more asks about, once it was given what to do before."""
+    """A run of four messages, each of which asks, in two batches, of which
+    the first is refused whatever is asked. Beside it, what one run more asks
+    about that is asked again: after a message, which is a batch by itself,
+    and once it was given what to do before."""
     monkeypatch.setattr(limits, "BATCH", 2)
-
-    def decides(asked):
-        return NO if {1, 2} & {*asked.episodes} else GONE
-
-    run = runs(Model(otherwise=_asks_all, decides_otherwise=decides)).start()
+    run = runs(Model(otherwise=_asks_all, decides_otherwise=_declines)
+               ).start()
     run.say(*"abcd")
 
     def asked(model=None):
         if model:
             run.choices.change_settings({"model": model})
         count = len(run.model.decided)
-        assert run.run()["step"] == "decide"
-        return [each.episodes for each in run.model.decided[count:]]
+        run.say("e")
+        assert run.run()["state"] == "completed"
+        first, *rest = [each.episodes for each in run.model.decided[count:]
+                        if each.function == "decide"]
+        assert len(first) == 1 and first[0] > 4
+        return rest
 
+    assert run.run()["state"] == "completed"
     return run, asked
 
 
 AGAIN = [*[[1, 2]] * 3, *[[1]] * 3, *[[2]] * 3]
 
 
+def _declines(asked):
+    """Whatever holds the first or the second of these."""
+    return unless("dates 1.", NO, unless("dates 2.", NO, nothing_joined))(
+        asked)
+
+
 def test_a_batch_that_was_refused_is_asked_about_once_more_by_the_next_run(
         stuck):
     """And then only once the model is another than the last that refused it,
-    each time once. A run that completes leaves it for good."""
+    each time once, though each of these runs completed; after all that nobody
+    has asked about yet."""
     run, asked = stuck
-    assert asked() == asked() == [*AGAIN, [3, 4]]
-    assert asked() == asked() == [[3, 4]]
-    assert asked("large") == [*AGAIN, [3, 4]] and asked() == [[3, 4]]
-    assert asked("small-2") == [*AGAIN, [3, 4]] and asked() == [[3, 4]]
-    # To the one before that too, which is another than the last.
-    assert asked("large") == [*AGAIN, [3, 4]]
+    assert [each.episodes for each in run.model.decided] == [*AGAIN, [3, 4]]
+    assert (asked(), asked()) == (AGAIN, [])
+    assert (asked("large"), asked()) == (AGAIN, [])
+    assert (asked("small-2"), asked()) == (AGAIN, [])
+    # By the one before that too, which is another than the last.
+    assert asked("large") == AGAIN
     run.model.decides_otherwise = nothing_joined
-    count = len(run.model.decided)
-    assert run.run()["state"] == "completed"
-    run.choices.change_settings({"model": "small-2"})
-    run.say("e")
-    run.run()
-    assert [each.episodes for each in run.model.decided[count:]] == [
-        [3, 4], [5]]
-    # The requests of what stays loose have waited since it was refused.
+    assert asked() == []
+    assert (asked("small-2"), asked("large")) == ([[1, 2]], [])
+    # Its requests have waited since it was refused.
     assert [id for id, _ in waiting(run)] == [
-        f"episode:{number}" for number in (5, 4, 3, 2, 1)]
+        f"episode:{number}" for number in range(14, 0, -1)]
 
 
 def test_which_model_refused_a_batch_is_that_of_the_call_and_not_of_the_run(
@@ -1101,60 +1115,70 @@ def test_which_model_refused_a_batch_is_that_of_the_call_and_not_of_the_run(
     the one before had refused, and what it was refused itself by the first of
     its two is asked about again by the run after it."""
     def restarted(run, model):
-        run.model.decides_otherwise = lambda asked: NO if {1, 2} & {
-            *asked.episodes} else run.model.waits(asked)
-        count, given = len(run.model.decided), run.ask()
-        while not run.model.decided[count:] or \
-                run.model.decided[-1].episodes != [3, 4]:
+        """What a run asks again that is stopped as it asks about a message,
+        and goes on with another model."""
+        run.model.decides_otherwise = run.model.waits
+        count = len(run.model.decided)
+        run.say("e")
+        given = run.ask()
+        while not run.model.decided[count:]:
             run.model.deciding()
         run.stop()
         run.choices.change_settings({"model": model})
-        last = runs(Model(decides_otherwise=lambda asked: NO if {1, 2} & {
-            *asked.episodes} else GONE)).start()
-        assert last.ended(given)["state"] == "failed"
-        return last, [[each.episodes for each in held.model.decided[since:]]
-                      for held, since in ((run, count), (last, 0))]
+        last = runs(Model(decides_otherwise=_declines)).start()
+        assert last.ended(given)["state"] == "completed"
+        return last, [each.episodes for each in last.model.decided[1:]]
 
-    def once_more(run):
-        count = len(run.model.decided)
-        run.run()
-        return [each.episodes for each in run.model.decided[count:]]
+    def refused_by():
+        return run.database._connection.execute(
+            "SELECT DISTINCT tries, provider, model FROM refused_episodes"
+        ).fetchall()
 
     run, asked = stuck
-    assert asked() == asked() == [*AGAIN, [3, 4]]
-    run, both = restarted(run, "large")
-    assert both == [[[3, 4]], [*AGAIN, [3, 4]]]
-    assert once_more(run) == [[3, 4]]
-    run.choices.change_settings({"model": "small-2"})
-    run, both = restarted(run, "large")
-    assert both == [[*AGAIN, [3, 4]], [[3, 4]]]
-    # Its row says large, and what refused the batch was small-2.
-    assert once_more(run) == [*AGAIN, [3, 4]]
-    assert once_more(run) == [[3, 4]]
-    assert [each["refused_by"] for each in steps(run)][::2] == [
-        ["claude_code", model] for model in (
-            None, None, "large", "small-2", "large")]
+    assert (asked(), asked()) == (AGAIN, [])
+    assert refused_by() == [(2, "claude_code", None)]
+    run, again = restarted(run, "large")
+    # The row of the run said that it called none by name.
+    assert again == AGAIN and refused_by() == [(3, "claude_code", "large")]
+    run.say("e")
+    count = len(run.model.decided)
+    run.run()
+    assert len(run.model.decided) == count + 1
 
 
 def test_what_goes_with_a_batch_that_is_not_asked_about_again_is_not_lost(
-        runs, stuck):
-    """Its moment is asked about after the last batch, and it is a candidate
-    beside the rest as any loose episode is."""
+        stuck):
+    """Its moment is asked about after the last batch. It is no candidate
+    beside the rest while it waits since it was declined, and is one as any
+    loose episode is once it waits for another reason."""
     run, asked = stuck
     asked(), asked()
-    run.model.decides_otherwise = telling_moments
     with run.database.writing() as unit:
-        unit.add_moment(1, 1, NewMoment("After b", "n", MADE, 2),
+        unit.add_moment(1, 1, NewMoment("After d", "n", MADE, 4),
                         Making(MADE, "keep_moment", None))
-    run.model.decides.append(lambda asked: decision((None, 1, 3)))
-    assert run.run()["state"] == "completed"
-    assert given_moments(run)[-2:] == [([3, 4], []), ([1, 2], [1])]
-    assert events(run) == {1: (1, (1, 3))}
-    assert moments(run) == {"moment:1": (1, ["episode:1", "episode:2"])}
+    run.model.decides_otherwise = telling_moments
+    assert asked() == [[3, 4]]
+    assert _candidates(run.model.decided[-2]) == ([], [])
+    assert run.model.decided[-2].part("same_day")[0].startswith("[3] ")
+    assert moments(run) == {"moment:1": (1, ["episode:3", "episode:4"])}
+    # Refused for what was answered, which said no episode there is.
+    run.model.decides_otherwise = lambda asked: decision((None, 98, 99)) \
+        if {1, 2} & {*asked.episodes} else decision()
+    assert asked("large") == AGAIN
+    run.model.decides_otherwise = nothing_joined
+    run.model.decides.append(lambda asked: decision((None, 1, 9)))
+    assert asked() == []
+    assert events(run) == {1: (1, (1, 9))}
+    # It is asked about again all the same, and is in that event still.
+    run.model.decides.extend([decision(), decision((None, 1, 2))])
+    assert asked("small-2") == [[1, 2]]
+    assert events(run) == {1: (2, (1, 2, 9))}
 
 
 def test_a_batch_that_is_asked_about_again_has_nothing_new_in_it(runs):
-    """Though only a half of it came to be refused before the run failed."""
+    """Though only a half of it came to be refused before the run failed: the
+    other is of that batch still, and is asked about for the first time. It is
+    counted no second time."""
     run = runs(Model(decides=[NO, NO, NO, NO, NO, NO, GONE])).start()
     run.say(*"ab")
     assert run.run()["step"] == "decide"
@@ -1162,26 +1186,34 @@ def test_a_batch_that_is_asked_about_again_has_nothing_new_in_it(runs):
     count = len(run.model.decided)
     assert run.run()["state"] == "completed"
     assert [each.episodes for each in run.model.decided[count:]] == [
-        [1, 2], [3, 4]]
+        [2], [3, 4], [1]]
+    assert [each["batch"] for each in steps(run)] == [
+        [1, 2], [1, 2], [3, 4], [1]]
 
 
 def test_what_is_asked_about_again_counts_towards_no_failure(runs,
                                                               monkeypatch):
     """Neither among what is refused nor among all that there is, so that each
     run comes to batches that nobody has asked about, and four of those are
-    one too many in each."""
+    one too many in each. Once there are none of these the run completes, and
+    has asked again about four and no more, which are one too many too: the
+    next goes on with the rest."""
     monkeypatch.setattr(limits, "BATCH", 1)
     run = runs(Model(decides_otherwise=NO)).start()
-    for said, about, first, last in ((8, "4 of 8", 1, 4), (2, "4 of 6", 1, 8),
-                                     (0, None, 5, 10)):
+    for said, about, asked in (
+            (8, "4 of 8", range(1, 5)), (2, "4 of 6", range(5, 9)),
+            (0, None, [9, 10, 1, 2, 3, 4]), (0, None, range(5, 9)),
+            (1, None, [11, 9, 10])):
         run.say(*["a"] * said)
         count = len(run.model.decided)
-        failure = run.run()["failure"]
+        state = run.run()
+        failure = state["failure"]
         assert (failure and failure["message"].split("about ")[1].split(
             " groups")[0]) == about
         assert [each.episodes[0] for each in run.model.decided[count:]] == [
-            number for number in range(first, last + 1) for _ in range(3)]
-    assert events(run) == {}
+            number for number in asked for _ in range(3)]
+        assert about or state["done"] == state["total"]
+    assert events(run) == {} and state["undecided"] == 11
 
 
 def test_what_stands_before_something_decided_has_a_batch_of_its_own(
@@ -1194,11 +1226,9 @@ def test_what_stands_before_something_decided_has_a_batch_of_its_own(
     def reads(asked):
         return BAD if 3 in asked.numbers else each_told(asked)
 
-    def decides(asked):
-        return NO if 1 in asked.episodes else GONE if 6 in asked.episodes \
-            else decision()
-
-    run = runs(Model(otherwise=reads, decides_otherwise=decides)).start()
+    run = runs(Model(otherwise=reads, decides_otherwise=unless(
+        "message 1.", NO, unless("message 7.", GONE, nothing_joined)))
+        ).start()
     run.say(*map(str, range(1, 8)))
     assert run.run()["step"] == "decide"
     assert [each.episodes for each in run.model.decided] == [
@@ -1211,8 +1241,8 @@ def test_what_stands_before_something_decided_has_a_batch_of_its_own(
     run.run()
     # Episode 8 is of message 3, and stands before the third.
     assert _told(run)[count:] == [
-        ("extract", [8]), ("extract", [3]), ("decide", [1]), ("decide", [8]),
-        ("decide", [4, 5, 6]), ("decide", [7])]
+        ("extract", [8]), ("extract", [3]), ("decide", [8]),
+        ("decide", [4, 5, 6]), ("decide", [7]), ("decide", [1])]
 
 
 @pytest.mark.parametrize("joins, held", [
@@ -1378,16 +1408,19 @@ def test_an_event_that_may_be_written_again_waits_for_the_counted_batch(
 
 def test_a_batch_has_the_count_of_a_half_that_it_holds(runs, killer,
                                                        monkeypatch):
-    """The run after the failed one asks about the whole again, since nothing
-    stands of it, and that has the half in it which ended the service."""
+    """A batch that waits is asked about again whole, once the model is
+    another, and that has the half in it which ended the service."""
     monkeypatch.setattr(limits, "BATCH", 30)
-    runs().say("Four")
-    # Four attempts at the whole, its first half and the two quarters.
+    first = runs(Model(decides_otherwise=NO)).start()
+    first.say("Four")
+    assert first.run()["state"] == "completed"
+    # Three attempts at the whole, at its first half and at the two quarters.
     given = _ends_deciding(killer, *[NO] * 12, request=True)
     _ends_deciding(killer), _ends_deciding(killer)
-    assert killer.start().ended(given)["failure"]["retryable"] is False
-    last = killer.runs(Model(decides_otherwise=Ended()),
-                       release=killer.release).start()
+    last = killer.start()
+    assert last.ended(given)["failure"]["retryable"] is False
+    last.choices.change_settings({"model": "large"})
+    last.model.decides_otherwise = Ended()
     last.ask()
     last.itself._thread.join(30)
     assert [each.episodes for each in last.model.decided] == [[1, 2, 3, 4]]
@@ -1443,26 +1476,27 @@ def test_a_message_that_gives_more_than_a_batch_is_decided_about_in_several(
     last.ended(given)
     last.run()
     assert [each.episodes for each in last.model.decided] == [
-        [3, 4], [3, 4], [1, 2], [5], [6, 7]]
+        [3, 4], [3, 4], [5], [6, 7], [1, 2]]
     assert database._connection.execute(
         "SELECT first_message, last_message, call FROM steps "
         "WHERE function = 'decide' ORDER BY id").fetchall() == [
-        (1, 1, 1), (1, 1, 2), (1, 1, 1), (1, 1, 3), (2, 2, None)]
+        (1, 1, 1), (1, 1, 2), (1, 1, 3), (2, 2, None), (1, 1, 1)]
 
 
 # What is refused.
+
+def _all_one(asked):
+    """All that is asked about together is one thing, and nothing waits."""
+    return known(asked) if asked.function == "decide_event" else decision(
+        (None, *asked.episodes), pending=[])
+
 
 def test_a_batch_that_is_refused_is_cut_in_two_twice_at_the_most(runs):
     """Each with three attempts, the first half to its end before the second.
     What is refused still stays loose, and its request waits, whatever there
     are of instructions; and what is taken of the rest is kept."""
-    def decides(asked):
-        if asked.function == "decide_event":
-            return known(asked)
-        return NO if 3 in asked.episodes else decision(
-            (None, *asked.episodes), pending=[])
-
-    run = runs(Model(otherwise=_asks_all, decides_otherwise=decides)).start()
+    run = runs(Model(otherwise=_asks_all, decides_otherwise=unless(
+        "dates 3.", NO, _all_one))).start()
     run.memory.edit_instructions(0, added("Do it all."))
     run.say(*map(str, range(1, 9)))
     state = run.run()
@@ -1501,9 +1535,9 @@ def test_a_run_fails_as_soon_as_more_than_one_batch_in_twenty_is_refused(
     """And more than three. The sentence names the model."""
     monkeypatch.setattr(limits, "BATCH", 1)
 
-    def decides(asked):
-        return NO if asked.episodes[0] <= 4 else decision()
-
+    decides = nothing_joined
+    for number in range(1, 5):
+        decides = unless(f"message {number}.", NO, decides)
     run = runs(Model(decides_otherwise=decides), PALACE_MODEL="small-1"
                ).start()
     run.say(*["a"] * batches)
@@ -1516,12 +1550,12 @@ def test_a_run_fails_as_soon_as_more_than_one_batch_in_twenty_is_refused(
     assert "The model small-1 could not tell" in failure["message"]
     assert "about 4 of 79 groups" in failure["message"]
     assert len(run.model.decided) == 12
-    # The run that takes it up asks about those again, and completes though it
-    # is refused all of them once more.
+    # The run that takes it up asks about those again, after the rest, and
+    # completes though it is refused all of them once more.
     count = len(run.model.decided)
     assert run.run()["state"] == "completed"
     assert [each.episodes[0] for each in run.model.decided[count:]] == [
-        *(number for number in range(1, 5) for _ in range(3)), *range(5, 80)]
+        *range(5, 80), *(number for number in range(1, 5) for _ in range(3))]
 
 
 def test_the_bound_is_on_all_the_batches_that_the_run_finishes(runs,
@@ -1705,13 +1739,8 @@ def test_a_batch_whose_request_is_not_valid_is_cut_and_stays_loose(runs):
     """As one that is refused to the end is, though nothing is asked for again
     as it was: but for the first such request of the run, after the waits. The
     batch after it is decided about."""
-    def decides(asked):
-        if asked.function == "decide_event":
-            return known(asked)
-        return INVALID if 3 in asked.episodes else decision(
-            (None, *asked.episodes), pending=[])
-
-    run = runs(Model(otherwise=_asks_all, decides_otherwise=decides)).start()
+    run = runs(Model(otherwise=_asks_all, decides_otherwise=unless(
+        "dates 3.", INVALID, _all_one))).start()
     run.memory.edit_instructions(0, added("Do it all."))
     run.say(*map(str, range(1, 33)))
     state = run.run()
@@ -1931,33 +1960,38 @@ def test_many_joins_that_are_not_taken_end_the_run_once_it_has_read(runs):
 def test_a_batch_that_is_not_taken_beside_one_that_is_stays_loose_as_any(
         runs, monkeypatch):
     """That the batch is why is known once any call of the deciding is
-    answered, though it be the last. What is loose of it is a candidate to the
-    batches after it, and its calls are known to be needed all the while."""
+    answered, though it be the last. What waits of it is given beside none
+    that comes after it, which would not be taken either, and its calls are
+    known to be needed all the while."""
     monkeypatch.setattr(limits, "BATCH", 2)
     totals = []
 
     def decides(asked):
         state = run.status(run.ask())
         totals.append((state["done"], state["total"]))
-        return INVALID if asked.function == "decide" and {1, 2, 3, 4} & {
-            *asked.episodes} else by_topic(asked)
+        return unless("quagga", INVALID, by_topic)(asked)
 
     run = runs(Model(otherwise=telling, decides_otherwise=decides)).start()
-    run.say("The boat", "The pier", "The shed", "The lamp", "A boat",
-            "A shed")
+    run.say("A quagga boat", "A quagga pier", "A quagga shed",
+            "A quagga lamp", "A boat", "A shed")
     state = run.run()
     assert (state["state"], state["done"], state["total"]) == (
-        "completed", 7, 7)
-    assert events(run) == {1: (1, (1, 5)), 2: (1, (3, 6))}
+        "completed", 6, 6)
+    assert events(run) == {} and state["undecided"] == 4
     assert [(each["episodes"], each["answer"] is None)
             for each in steps(run)] == [
         ([1], True), ([2], True), ([3], True), ([4], True), ([5, 6], False)]
     assert totals == [*[(1, 4)] * 4, (1, 5), (1, 5), (1, 5), (1, 6), (1, 6),
-                      (1, 6), (6, 7)]
+                      (1, 6)]
+    # Once there is an answer about it, it stands beside the others again.
+    run.model.decides_otherwise = by_topic
     run.say("The rope")
     count = len(run.model.calls)
     run.run()
-    assert _told(run)[count:] == [("extract", [7]), ("decide", [7])]
+    assert _told(run)[count:] == [
+        ("extract", [7]), ("decide", [7]), ("decide", [1, 2]),
+        ("decide_event", [1]), ("decide", [3, 4]), ("decide_event", [1])]
+    assert events(run) == {1: (1, (1, 5)), 2: (1, (3, 6))}
 
 
 def test_a_batch_that_had_an_answer_once_is_why_it_is_not_taken_after(runs):
@@ -1977,19 +2011,15 @@ def test_a_join_whose_request_is_not_valid_is_asked_about_alone_and_left(
         if asked.function == "decide":
             return decision((None, 1, 2), (None, 3, 4), (None, 5, 6)) \
                 if 6 in asked.episodes else decision((None, *asked.episodes))
-        return INVALID if {3, 7} & {*asked.joins[max(asked.joins)]} else \
-            known(asked)
+        return unless("message 3.", INVALID, unless(
+            "message 7.", INVALID, known))(asked)
 
     run = runs(Model(decides_otherwise=decides)).start()
     run.say(*map(str, range(1, 7)))
-    run.model.decides_otherwise = lambda asked: INVALID \
-        if asked.function == "decide_event" and 2 in asked.joins \
-        else decides(asked)
     assert run.run()["state"] == "completed"
     assert [numbers for name, numbers in _told(run)
             if name == "decide_event"] == [[1, 2, 3]] * 4 + [[1], [2], [3]]
     assert events(run) == {1: (1, (1, 2)), 2: (1, (5, 6))}
-    run.model.decides_otherwise = decides
     run.say(*"ab")
     count = len(run.model.calls)
     assert run.run()["state"] == "completed"

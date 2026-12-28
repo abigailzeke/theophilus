@@ -6,16 +6,19 @@ segment.
 Whatever comes, no message and no part of one is stored twice, and a run that
 completes leaves none of its own that was neither read nor set aside. No
 episode is in two events, no version of an event says again what the one
-before it did, and what is in an event is one thing. A run that completes
-leaves no episode, of its own or of a failed run that it finishes, that was
-decided about by neither, none is decided about twice, none is of two batches,
-and every request waits once. What two failed runs were refused may be left as
-it is, and is loose. What a thing is, is what the last message in the
-log that said it says, in whatever order the messages were read; and what is
-asked of the names that were mentioned before a message, and of the people, is
-answered as by the statements that numbered every one there is. Once every
-call is answered, the next run completes, and nothing is left that there was
-no answer about.
+before it did, and what is in an event is one thing. No episode is decided
+about twice, none is of two batches, and every request waits once. A run that
+completes leaves none that nobody was asked about: what is loose for want of
+an answer waits, and a host is told how many do. What a thing is, is what the
+last message in the log that said it says, in whatever order the messages were
+read; and what is asked of the names that were mentioned before a message, and
+of the people, is answered as by the statements that numbered every one there
+is. Once every call is answered, the next run completes, and nothing is left
+that there was no answer about.
+
+Some messages and some episodes no provider takes, wherever in a prompt they
+stand. What stands beside them is read and decided about all the same, and
+they are all that is left in the end.
 
 Each chain is made of its number alone, so that one that fails is the same
 chain when it is made again."""
@@ -28,6 +31,7 @@ import threading
 import pytest
 
 from palace.core import limits
+from palace.core.decided import undecided
 from palace.core.episodes import place_of
 from palace.core.failures import Failure
 from palace.ports.provider import (
@@ -56,6 +60,10 @@ from test_consolidation import Ended
 
 BAD = answered(told_in(999_999))
 
+# A word of a message that no prompt of extract may hold, and one of an
+# episode that none of decide may.
+UNREADABLE, UNDECIDABLE = "okapi", "quagga"
+
 
 def _part(line):
     return int(line.split(", part ")[1].split()[0]) if ", part " in line \
@@ -69,19 +77,22 @@ def _said(number, part):
         ("a ferry", "a tug", None))
 
 
-def _told(number, part, **who):
+def _told(number, part, beyond=None, **who):
     name, what = _said(number, part)
+    beyond = f" {UNDECIDABLE}" if beyond and number % beyond == 0 else ""
     return told_in(
-        number, f"Of {number}, {part}, thing{number % 5}", mentions=[name],
+        number, f"Of {number}, {part},{beyond} thing{number % 5}",
+        mentions=[name],
         things=[] if what is None else [{"name": name, "what": what}],
         **{"kind": "asked", "lasting": True} if number % 7 == 0 else {},
         **who)
 
 
-def _each_part(asked):
+def _each_part(asked, beyond=None):
     """An episode for each message or part, whose text says which it is, and
-    then which of five things it tells of. Every seventh message asks, and
-    every third names one of two people."""
+    then which of five things it tells of. Every seventh message asks, every
+    third names one of two people, and what every so many tell of is beyond
+    any model."""
     known = {line.split("] ")[1].split(":")[0]: number_of(line)
              for line in asked.part("entities") if line}
     people = {}
@@ -96,7 +107,7 @@ def _each_part(asked):
         return {"new_entities": [name]}
 
     return answered(*(
-        _told(number, _part(line), **names(number)) for number, line in
+        _told(number, _part(line), beyond, **names(number)) for number, line in
         zip(asked.numbers, (line for line in asked.part("messages")
                             if line.startswith("[")), strict=True)),
         people=people.values())
@@ -108,9 +119,15 @@ class Chain:
         # In some chains nearly every run fails, so that the first of them to
         # complete has many before it to finish.
         self.goes_well = self.chance.choice((0.4, 0.5, 0.85))
-        # In some there are episodes that no model can decide about.
-        self.beyond = random.Random(f"beyond {seed}").choice(
-            (None, None, 2, 5))
+        # In some there are episodes that no model can decide about, and
+        # messages that none can read; and of either whether they are declined
+        # or are not valid.
+        beyond = random.Random(f"beyond {seed}")
+        self.beyond = beyond.choice((None, None, 2, 5, 9))
+        self.unread = beyond.choice((0, 0, 0.05, 0.3))
+        self.refusal = beyond.choice((RefusedByModel("No."),
+                                      RequestInvalid("Not valid.")))
+        self.said = random.Random(f"said {seed}")
         self.runs = runs
         self.run = None
         self.start()
@@ -123,10 +140,9 @@ class Chain:
 
     def answer(self, asked):
         reads = asked.function == "extract"
-        if self.beyond and asked.function == "decide" and any(
-                number % self.beyond == 0 for number in asked.episodes):
-            return RefusedByModel("No.")
-        good = (_each_part if reads else by_topic)(asked)
+        if (UNREADABLE if reads else UNDECIDABLE) in asked.prompt:
+            return self.refusal
+        good = _each_part(asked, self.beyond) if reads else by_topic(asked)
         what = self.chance.random()
         if what < 0.1:
             # A stop, before the answer has come or just as it does; or an end
@@ -164,7 +180,8 @@ class Chain:
         """Say something more, and have a run come to its end."""
         for _ in range(self.chance.randint(*(8, 14) if self.first() else
                                            (0, 4))):
-            self.run.say("w" * self.chance.choice((1, 1, 1, 9, 9, 200)))
+            self.run.say("w" * self.chance.choice((1, 1, 1, 9, 9, 200)) + (
+                f" {UNREADABLE}" if self.said.random() < self.unread else ""))
         if self.chance.random() < 0.3:
             self.run.choices.change_settings({
                 "model": f"m{self.chance.randint(1, 3)}"})
@@ -232,44 +249,83 @@ class Chain:
             current += every[len(every)]
             assert len({thing for _, thing in every[len(every)]}) == 1
         assert len(current) == len(set(current))
-        # What is decided about: by the last run that has, whatever came of
-        # it, and by a run before it where there was an answer.
-        stands, batches, asks, refused = {}, {}, set(), {}
-        steps = read("SELECT steps.run, state, answer FROM steps JOIN runs "
-                     "ON runs.id = steps.run WHERE steps.function = 'decide' "
-                     "ORDER BY steps.id").fetchall()
-        for by, state, answer in steps:
+        # What is decided about is so by the one answer that there was about
+        # it, whichever run had it; and in no run was it refused twice.
+        stands, batches, asks, refused = set(), {}, set(), set()
+        for by, answer in read("SELECT run, answer FROM steps WHERE function "
+                               "= 'decide' ORDER BY id").fetchall():
             held = json.loads(answer)
             asks.update(held["kept"]["pending"])
-            if state == "completed" or by == run.number or held["answer"]:
-                for episode in held["episodes"]:
-                    assert episode not in stands
-                    stands[episode] = by
-                    assert episode in held["batch"]
-                for episode in held["batch"] or ():
-                    assert batches.setdefault(
-                        episode, held["batch"]) == held["batch"]
-            else:
-                for episode in held["episodes"]:
-                    refused.setdefault(episode, set()).add(by)
+            assert {*held["episodes"]} <= {*(held["batch"] or ())}
+            for episode in held["episodes"]:
+                assert episode not in stands and (by, episode) not in refused
+                if held["answer"]:
+                    stands.add(episode)
+                else:
+                    refused.add((by, episode))
+            for episode in held["batch"] or () if not held["again"] else ():
+                assert batches.setdefault(
+                    episode, held["batch"]) == held["batch"]
         assert {episode for episode, in read(
             "SELECT episode FROM pending_requests")} == asks
+        made = {episode for episode, in read("SELECT id FROM episodes")}
+        waits = {episode for episode, in read(
+            "SELECT episode FROM refused_episodes")}
+        assert waits == {episode for _, episode in refused} - stands
+        with self.run.database.reading(60, lambda: False) as unit:
+            assert undecided(unit) == len(made - stands)
         if run.state == "completed":
-            made = {episode for episode, in read("SELECT id FROM episodes")}
-            assert all(len(refused[episode]) > 1
-                       for episode in made - set(stands))
-            assert not set(stands) - made
+            assert made == stands | waits
             assert asks == {episode for episode, in read(
                 "SELECT id FROM episodes WHERE kind = 'asked'")}
+
+    def answers_all_but_the_words(self, asked):
+        reads = asked.function == "extract"
+        return self.refusal if (UNREADABLE if reads else UNDECIDABLE) in \
+            asked.prompt else _each_part(asked, self.beyond) if reads else \
+            by_topic(asked)
+
+    def ends_but_for_the_words(self):
+        """What is left once two models after each other have answered all
+        that they were asked about but these words, since each cuts what it
+        was refused twice."""
+        self.run.stop()
+        self.run = self.runs(Model(
+            otherwise=self.answers_all_but_the_words,
+            decides_otherwise=self.answers_all_but_the_words), segment=20
+            ).start()
+        for model in ("well", "well-2"):
+            self.run.choices.change_settings({"model": model})
+            self.run.say("w")
+            for _ in range(30):
+                try:
+                    given = self.run.ask()
+                except Failure:
+                    break
+                self.run.ended(given)
+            self.held(given)
+        begins = self.run.database._connection.execute(
+            "SELECT coalesce(after, 0) FROM runs WHERE state = 'completed' "
+            "ORDER BY id LIMIT 1").fetchone()[0]
+        assert self.run.status(given)["unread"] == \
+            self.run.database._connection.execute(
+                "SELECT count(*) FROM messages WHERE id > ? AND instr(text, "
+                "?)", (begins, UNREADABLE)).fetchone()[0] > 0
+        assert self.run.loose() == [
+            each.number for each in self.run.episodes()
+            if UNDECIDABLE in each.text] != []
 
     def ends_well(self):
         self.run.stop()
         self.run = self.runs(Model(otherwise=_each_part,
                                    decides_otherwise=by_topic), segment=20
                              ).start()
+        self.run.choices.change_settings({"model": "last"})
         self.run.say("w")
         given = self.run.ask()
-        assert self.run.ended(given)["state"] == "completed"
+        state = self.run.ended(given)
+        assert (state["state"], state["unread"], state["undecided"]) == (
+            "completed", 0, 0)
         self.held(given)
         assert self.named == 3
         # But for what stands before an after that a later request named, and
@@ -297,4 +353,18 @@ def test_nothing_is_stored_twice_and_nothing_is_passed_over(
     chain = Chain(runs, seed)
     for _ in range(6):
         chain.step()
+    chain.ends_well()
+
+
+@pytest.mark.parametrize("seed", range(60, 66))
+def test_what_no_provider_takes_is_all_that_is_left_in_the_end(
+        runs, monkeypatch, seed):
+    monkeypatch.setattr(limits, "BATCH", 6)
+    monkeypatch.setattr(threading, "excepthook", lambda ended: None)
+    chain = Chain(runs, seed)
+    chain.beyond, chain.unread = 5, 0
+    for text in (f"w {UNREADABLE}", "w", "w " * 60 + UNREADABLE + " w" * 60):
+        chain.step()
+        chain.run.say(text)
+    chain.ends_but_for_the_words()
     chain.ends_well()

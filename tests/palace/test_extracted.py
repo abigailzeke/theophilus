@@ -22,7 +22,7 @@ from palace.ports.provider import (
     RefusedByModel,
     RequestInvalid,
 )
-from runs import NOTHING, Model, answered, each_told, new, told_in
+from runs import NOTHING, Model, answered, each_told, new, told_in, unless
 from support import person
 from test_given import _message
 
@@ -392,7 +392,7 @@ def test_a_segment_whose_answer_was_cut_off_is_halved_as_a_late_one_is(runs):
     assert run.waits.asked == []
     assert (state["state"], state["set_aside"]) == ("completed", 1)
     assert run.run()["state"] == "completed"
-    with pytest.raises(Failure, match="no message left"):
+    with pytest.raises(Failure, match="nothing left to"):
         run.ask()
     run.model.otherwise = CUT_OFF
     run.say(*"abcd")
@@ -408,11 +408,8 @@ def test_a_request_that_is_not_valid_keeps_nothing_behind_it_from_being_read(
     half asked about once, and the first request alone after the waits. The
     message was tried, since others were answered: it is tried once more, and
     then with another model alone."""
-    def reads(asked):
-        return INVALID if 3 in asked.numbers else each_told(asked)
-
-    run = runs(Model(otherwise=reads)).start()
-    run.say(*"abcde", "c" * 7520)
+    run = runs(Model(otherwise=unless("quagga", INVALID, each_told))).start()
+    run.say("a", "b", "quagga", "d", "e", "c" * 7520)
     state = run.run()
     assert [each.numbers for each in run.model.asked] == [
         [1, 2, 3, 4, 5]] * 4 + [[1, 2], [3, 4, 5], [3], [4, 5], [6]]
@@ -425,7 +422,7 @@ def test_a_request_that_is_not_valid_keeps_nothing_behind_it_from_being_read(
     run.say("d")
     assert run.run()["state"] == "completed" and 7 in run.read()
     assert aside(database) == [(3, None, None, 2, None)]
-    with pytest.raises(Failure, match="no message left"):
+    with pytest.raises(Failure, match="nothing left to"):
         run.ask()
 
 
@@ -445,11 +442,8 @@ def test_the_only_message_whose_request_is_not_valid_is_due_at_every_run(
 
 def test_a_part_whose_request_is_not_valid_is_set_aside_by_itself(runs,
                                                                   database):
-    def reads(asked):
-        return INVALID if re_part(asked) == 2 else each_told(asked)
-
-    run = runs(Model(otherwise=reads)).start()
-    run.say("x" * 60_000, "a")
+    run = runs(Model(otherwise=unless("quagga", INVALID, each_told))).start()
+    run.say("x" * 9_000 + "quagga" + "x" * 51_000, "a")
     assert run.run()["set_aside"] == 1
     assert aside(database) == [(1, 2, 1880, 1, None)]
     assert run.read() == [*[1] * 7, 2]
@@ -503,7 +497,7 @@ def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
     assert aside(database) == [(2, None, None, 1, "large")]
     run.model.answers.append(BAD)
     assert asked() == [[2]]
-    with pytest.raises(Failure, match="no message left"):
+    with pytest.raises(Failure, match="nothing left to"):
         run.ask()
     # A change of model that comes to no answer is not used up by it.
     assert asked(model="small-2") == [[2]] and asked() == [[2]]
@@ -1103,12 +1097,9 @@ def test_messages_that_are_always_declined_keep_no_run_from_what_is_new(
         runs):
     """Four of the first twenty, by which each run fails, however few the new
     ones are behind them."""
-    def reads(asked):
-        return RefusedByModel("No.") if {*range(1, 5)} & {*asked.numbers} \
-            else each_told(asked)
-
-    run = runs(Model(otherwise=reads)).start()
-    run.say(*["a"] * 20)
+    run = runs(Model(otherwise=unless("quagga", RefusedByModel("No."),
+                                      each_told))).start()
+    run.say(*["quagga"] * 4, *["a"] * 16)
     assert run.run()["failure"]["kind"] == "output_refused"
     for number in range(21, 25):
         run.say("b")

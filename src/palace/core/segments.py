@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from palace.core import limits
 from palace.core.limits import tokens
 from palace.core.lines import message_line, size
+from palace.core.running import due_again
 from palace.ports.db import Aside, At, Covered, Message, Run, Unit
 
 # The function whose steps the segments are.
@@ -201,5 +202,4 @@ def tried_again(aside: Sequence[Aside], provider: str, model: str | None,
     return [Segment(each.message, each.message, each.part, each.cut_by, 1,
                     each, each.tried if each.late else 0) for each in aside
             if (each.message, each.part) not in tried and (
-                each.late or each.tries == 1 or
-                (each.provider, each.model) != (provider, model))]
+                each.late or due_again(each, provider, model))]

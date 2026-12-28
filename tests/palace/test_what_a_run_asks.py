@@ -3,7 +3,7 @@ each asked of a memory that is made for it: where it stands and what it has
 stored, what it has to decide about, what may be one thing with it, and what
 it writes of a moment and of a request."""
 
-from dataclasses import replace
+from dataclasses import astuple, replace
 from datetime import date
 
 import pytest
@@ -16,6 +16,7 @@ from palace.ports.db import (
     Event,
     NewStep,
     Place,
+    Refusal,
     Relationship,
     RunFailure,
     Stored,
@@ -486,18 +487,108 @@ def test_that_a_run_was_given_a_moment_is_said_for_good(memory, database):
 
 
 def test_a_request_is_left_to_wait_once(memory, database):
+    """However often it is, and once it is settled it stays so."""
     record(memory, "a")
     told(database, kind="asked", lasting=True)
     told(database)
-    with database.writing() as unit:
-        unit.leave_pending(1)
-    for episode, why in ((1, "UNIQUE"), (2, "lasting episode that asks"),
-                         (9, "lasting episode that asks")):
-        with pytest.raises(driver.Error, match=why):
+    for settled in (False, True):
+        with database.writing() as unit:
+            unit.leave_pending(1)
+            unit.leave_pending(1)
+        assert database._connection.execute("SELECT * FROM pending_requests"
+                                            ).fetchall() == [
+            (1, not settled, None)]
+        with database.writing() as unit:
+            assert unit.settle(1, None) == (not settled)
+    for episode in (2, 9):
+        with pytest.raises(driver.Error, match="lasting episode that asks"):
             with database.writing() as unit:
                 unit.leave_pending(episode)
-    assert database._connection.execute("SELECT * FROM pending_requests"
-                                        ).fetchall() == [(1, 1, None)]
+
+
+def _refused(database):
+    """The episodes that wait, each with its message, its batch, whether it
+    was taken, and the refusal."""
+    return [(*each.place, each.batch, each.not_taken, *astuple(each.refusal))
+            for each in _asked(database, "refused_episodes")]
+
+
+def test_what_a_batch_was_refused_waits_until_there_is_an_answer(memory,
+                                                                 database):
+    """In the order of the log, whichever run it was refused to, with what
+    refused it last and how often it was by then."""
+    record(memory, "1", "2", "3")
+    for message in (3, 1, 2, 2):
+        told(database, messages=(message,))
+    with database.writing() as unit:
+        unit.refuse_episodes(1, 2, [2, 3], True)
+        # What the run calls from then on is not what refused these.
+        unit.choose(1, "claude_code", "large")
+        unit.refuse_episodes(1, 1, [1], False)
+    assert _refused(database) == [
+        (1, 2, 2, True, 1, 1, "claude_code", RUN.model),
+        (2, 3, 2, True, 1, 1, "claude_code", RUN.model),
+        (3, 1, 1, False, 1, 1, "claude_code", "large")]
+    _ended(database)
+    with database.writing() as unit:
+        unit.refuse_episodes(2, 2, [3], False)
+        unit.decided_about([2, 4])
+    assert _refused(database) == [
+        (2, 3, 2, False, 2, 2, "claude_code", RUN.model),
+        (3, 1, 1, False, 1, 1, "claude_code", "large")]
+    with pytest.raises(driver.Error, match="FOREIGN KEY"):
+        with database.writing() as unit:
+            unit.refuse_episodes(2, 1, [9], True)
+
+
+def test_a_moment_that_was_refused_waits_as_it_was_kept(memory, database):
+    """Another version of it is the same one where its words, its note and
+    its message are, and it waits no more once a run was given it."""
+    record(memory, "1")
+    memory.keep_moment("Words", "Why")
+    memory.keep_moment("Others", "Why")
+    told(database)
+
+    def refused():
+        return _asked(database, "refused_moments")
+
+    with database.writing() as unit:
+        unit.refuse_moment(1, 1, 1)
+        unit.refuse_moment(1, 1, 1)
+    held = Refusal(1, 2, "claude_code", RUN.model)
+    assert refused() == {1: held}
+    memory.keep_moment("Between", "Why", "moment:1")
+    assert refused() == {}
+    memory.keep_moment("Words", "Why", "moment:1")
+    assert refused() == {1: held}
+    # By the last of its versions that was.
+    with database.writing() as unit:
+        unit.refuse_moment(1, 1, 3)
+    assert refused() == {1: replace(held, tries=1)}
+    with database.writing() as unit:
+        unit.give_moment(1, 3)
+    assert refused() == {} and database._connection.execute(
+        "SELECT count(*) FROM refused_moments").fetchone() == (0,)
+
+
+def test_what_is_set_aside_of_a_message_is_given_whichever_run_it_was(
+        memory, database):
+    record(memory, "1", "2")
+    whole = Aside(1, None, None, 1, "claude_code", None, False, True)
+    parts = [Aside(2, part, 9, 0, "claude_code", None, True, part == 3)
+             for part in (3, 1)]
+    with database.writing() as unit:
+        run = unit.add_run(RUN)
+        for each in (whole, *parts):
+            unit.put_aside(run, each)
+    assert _asked(database, "aside_of", 1) == [replace(whole, tried=None)]
+    assert _asked(database, "aside_of", 2) == [
+        replace(each, tried=None) for each in reversed(parts)]
+    with database.writing() as unit:
+        unit.tried_again(replace(whole, tries=2, not_taken=False))
+        unit.take_back(2, 3)
+    assert [each.not_taken for number in (1, 2) for each in
+            _asked(database, "aside_of", number)] == [False, False]
 
 
 # How it is found.

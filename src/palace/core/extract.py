@@ -4,13 +4,20 @@ the first time.
 
 What is new is read before anything that could not be read when it was asked
 about before, and what came to no answer then is asked about last, and only
-until too many in a row come to none again. So neither a message that no model
-can read nor a provider that hangs keeps a run from what is new, or from its
-end."""
+until too many in a row come to none again. And a message that the provider
+did not take, or that the model declined, is given beside no other until it is
+read, since each prompt that held it would be refused as well. So neither a
+message that no model can read nor a provider that hangs keeps a run from what
+is new, or from its end.
+
+That no answer came in time says nothing of a message's words, and one that is
+only late is given beside the others. A message with which every prompt that
+holds it takes too long is the one that holds up what is said after it."""
 
 from collections import deque
-from collections.abc import Iterator, Sequence
+from collections.abc import Container, Iterable, Iterator, Sequence
 from dataclasses import replace
+from itertools import chain
 from typing import Any, NamedTuple
 
 from palace.core import limits
@@ -20,6 +27,7 @@ from palace.core.known import Known, known
 from palace.core.limits import tokens
 from palace.core.lines import (
     end_line,
+    first_line,
     message_line,
     names_of_the_parties,
     part_line,
@@ -31,6 +39,7 @@ from palace.core.running import (
     PROVIDER_UNAVAILABLE,
     Function,
     NotTaken,
+    NotValid,
     Refused,
     RunFailed,
     Running,
@@ -94,6 +103,9 @@ class Extract(Function):
         left = deque(running.counted_first(self._segments(running)))
         if left and running.is_counted(left[0]):
             self._read_all(running, left, len(left) - 1)
+
+    def is_due(self, unit: Unit, provider: str, model: str | None) -> bool:
+        return bool(tried_again(unit.left_aside(), provider, model))
 
     def _read_all(self, running: Running, left: deque[Segment],
                   until: int = 0) -> None:
@@ -178,47 +190,53 @@ class Extract(Function):
         """Set aside a message, or a part of one, that no answer could be
         kept of, or that there was none about, which is no try of it and
         leaves it late. A request about it that is not valid is a try as any
-        other is, where the run had an answer. Where it had none, nobody can
-        tell whether the message or the provider is why, and it is late.
-        Raises RunFailed where the run is not to go on."""
+        other is, where this function had an answer in the run. Where it had
+        none, nobody can tell whether the message or the provider is why, and
+        it is late. Whether it was taken is what the last call said that had
+        not come to its deadline. Raises RunFailed where the run is not to go
+        on."""
         run, again = running.run, segment.again
-        not_taken = isinstance(why, NotTaken)
+        not_valid = isinstance(why, NotValid)
+        answered = running.had_answer(self.names)
+        late = isinstance(why, Unanswered) or not_valid and not answered
 
         def write(unit: Unit) -> None:
-            late = isinstance(why, Unanswered) or \
-                not_taken and not unit.last_run().answered
             if late:
-                _tell_unanswered(unit, run.number, segment, not_taken)
+                _tell_unanswered(unit, run.number, not_valid,
+                                 segment.late and answered)
+            not_taken = isinstance(why, NotTaken) or \
+                isinstance(why, Unanswered) and \
+                segment.part in _not_taken(unit, segment.first)
             if again is None:
                 unit.put_aside(run.number, Aside(
                     segment.first, segment.part, segment.cut_by,
-                    0 if late else 1, run.provider, run.model, late))
+                    0 if late else 1, run.provider, run.model, late,
+                    not_taken))
             else:
-                unit.tried_again(replace(again, late=True) if late else
-                                 replace(again, tries=again.tries + 1,
-                                         provider=run.provider,
-                                         model=run.model, late=False))
+                again_so = replace(again, late=late, not_taken=not_taken)
+                unit.tried_again(again_so if late else replace(
+                    again_so, tries=again.tries + 1, provider=run.provider,
+                    model=run.model))
 
         running.store(_step(segment, None), write)
         _see_whether_to_go_on(running)
 
 
-def _tell_unanswered(unit: Unit, run: int, segment: Segment,
-                     not_taken: bool) -> None:
+def _tell_unanswered(unit: Unit, run: int, not_valid: bool,
+                     says_nothing: bool) -> None:
     """Count that a call about one message, or a part of one, came to no
-    answer, or that the request was not taken. Too many such in a row end the
-    run, as a provider that does not answer: but not where that one was late
-    before and the run had an answer, since it says nothing of the provider
-    then. The run asks no more about what is late, and goes on."""
-    unit.tell_unanswered(run, not_taken)
-    held = unit.last_run()
-    if segment.late and held.answered and _hangs(held):
+    answer, or that its request was not valid. Too many such in a row end the
+    run, as a provider that does not answer: but not where that one says
+    nothing of the provider, since it was late before and the run had an
+    answer. The run asks no more about what is late then, and goes on."""
+    if _hangs(unit.tell_unanswered(run, not_valid)) and says_nothing:
         unit.leave_late(run)
 
 
-def _hangs(run: Run) -> bool:
-    """Whether the provider is taken for one that does not answer."""
-    return run.unanswered >= limits.UNANSWERED
+def _hangs(unanswered: int) -> bool:
+    """Whether the provider is taken for one that does not answer, by how many
+    messages in a row it gave none about."""
+    return unanswered >= limits.UNANSWERED
 
 
 def _leaves_late(running: Running) -> bool:
@@ -233,7 +251,7 @@ def _see_whether_to_go_on(running: Running) -> None:
     these."""
     run, refused = running.read(lambda unit: (
         unit.run(running.run.task), unit.refused(running.run.number)))
-    if _hangs(run):
+    if _hangs(run.unanswered):
         raise RunFailed(RunFailure(
             PROVIDER_UNAVAILABLE,
             f"The provider {_why(run)}, {run.unanswered} times in a row."))
@@ -250,9 +268,9 @@ def _why(run: Run) -> str:
     """Why the calls in a row came to no answer, as the middle of a
     sentence."""
     late = "did not answer in time"
-    if not run.not_taken:
+    if not run.not_valid:
         return late
-    return NOT_VALID if run.not_taken == run.unanswered else \
+    return NOT_VALID if run.not_valid == run.unanswered else \
         f"{late}, or {NOT_VALID}"
 
 
@@ -283,20 +301,25 @@ def _given(running: Running, segment: Segment) -> _Given:
 def _said(unit: Unit, segment: Segment
           ) -> tuple[tuple[Message, ...], tuple[str, ...], tuple[str, ...]]:
     """The messages of a segment, a part as a message of that text; the lines
-    of these; and those of the messages before them."""
+    of these; and those of the messages before them. What a part is given of
+    its own message, the first line and what stands before it, is of the parts
+    that were taken."""
     messages = unit.messages(segment.first - 1, segment.last,
                              segment.last - segment.first + 1)
-    read = None
+    earlier: Iterable[Message] = ()
     if segment.part is None:
         lines = tuple(map(message_line, messages))
     else:
         [whole] = messages
         texts = parts_of(whole.text, segment.cut_by)
-        lines = (part_line(whole, texts, segment.part),)
+        out = _not_taken(unit, whole.number)
+        lines = (part_line(whole, texts, segment.part,
+                           first_line(_joined(texts, out))),)
         messages = [_of_text(whole, texts[segment.part - 1])]
-        if segment.part > 1:
-            read = _of_text(whole, "".join(texts[:segment.part - 1]))
-    return tuple(messages), lines, _before(unit, segment.first, read)
+        if read := _joined(texts[:segment.part - 1], out):
+            earlier = [_of_text(whole, read)]
+    return tuple(messages), lines, _before(
+        chain(earlier, _that_were_taken(unit, segment.first)))
 
 
 def _of_text(message: Message, text: str) -> Message:
@@ -304,18 +327,54 @@ def _of_text(message: Message, text: str) -> Message:
     return replace(message, text=text, attachments=())
 
 
-def _before(unit: Unit, first: int, read: Message | None) -> tuple[str, ...]:
-    """The lines of the messages before the first of a segment, the last of
-    the log before it: whole ones, the newest first, until one does not fit.
-    The newest, where it alone does not, is given as its beginning and its
-    end. read is what was read before of the message that a part is of, which
-    is then the newest. A line is never shorter than its text, so that one
-    whose text alone is longer than the room is not made at all, and of a very
-    long message no more is looked at than is given."""
+def _not_taken(unit: Unit, message: int) -> dict[int | None, int | None]:
+    """The parts of a message that are set aside since they were not taken, by
+    their numbers, each with what the message is cut by; or None for the whole
+    of one that is read whole."""
+    return {each.part: each.cut_by for each in unit.aside_of(message)
+            if each.not_taken}
+
+
+def _joined(texts: Sequence[str], out: Container[int | None]) -> str:
+    """The parts of a message put together, but for those that are out."""
+    return "".join(text for part, text in enumerate(texts, 1)
+                   if part not in out)
+
+
+def _that_were_taken(unit: Unit, first: int) -> Iterator[Message]:
+    """The messages before the first of a segment, the newest first, but for
+    what of them was not taken."""
+    for number in range(first - 1, 0, -1):
+        if message := _as_taken(unit, unit.message(number)):
+            yield message
+
+
+def _as_taken(unit: Unit, message: Message) -> Message | None:
+    """A message without what is set aside of it since it was not taken, or
+    None where that is all of it. Of one that is read in parts the others are
+    left, and its files where they came with one of these."""
+    out = _not_taken(unit, message.number)
+    if not out:
+        return message
+    if None in out:
+        return None
+    texts = parts_of(message.text, next(iter(out.values())))
+    text = _joined(texts, out)
+    files = () if len(texts) in out else message.attachments
+    return replace(message, text=text, attachments=files) \
+        if text or files else None
+
+
+def _before(messages: Iterable[Message]) -> tuple[str, ...]:
+    """The lines of the messages before a segment, of which these are all, the
+    newest first: whole ones, until one does not fit. The newest, where it
+    alone does not, is given as its beginning and its end. A line is never
+    shorter than its text, so that one whose text alone is longer than the
+    room is not made at all, and of a very long message no more is looked at
+    than is given."""
     lines: list[str] = []
     room = limits.BEFORE
-    message = read or unit.message(first - 1)
-    while message is not None:
+    for message in messages:
         line = message_line(message) if tokens(message.text) <= room else None
         if line is None or size(line) > room:
             if not lines:
@@ -323,7 +382,6 @@ def _before(unit: Unit, first: int, read: Message | None) -> tuple[str, ...]:
             break
         lines.append(line)
         room -= size(line)
-        message = unit.message(message.number - 1)
     return tuple(reversed(lines))
 
 

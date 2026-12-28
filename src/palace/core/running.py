@@ -21,7 +21,15 @@ from palace.core.access import Access
 from palace.core.limits import tokens
 from palace.core.reasons import Reason, told
 from palace.core.times import shown_time
-from palace.ports.db import At, NewStep, Run, RunFailure, Unit
+from palace.ports.db import (
+    Aside,
+    At,
+    NewStep,
+    Refusal,
+    Run,
+    RunFailure,
+    Unit,
+)
 from palace.ports.log import Log
 from palace.ports.provider import (
     AnswerCutOff,
@@ -77,17 +85,25 @@ class Unanswered(Refused):
 
 
 class NotTaken(Refused):
-    """There was none: the provider took the request for one that is not
-    valid, and it is not made again as it is."""
+    """What was asked was not taken: the model declined it, or, as NotValid
+    says, the provider did not let it through. What it was about would be
+    refused again wherever it is given."""
+
+
+class NotValid(NotTaken):
+    """The provider took the request for one that is not valid, and it is not
+    made again as it is."""
 
 
 class _NoOutput(Exception):
     """A call gave nothing that can be looked at, for this reason, and may be
-    made again as one whose answer is refused is."""
+    made again as one whose answer is refused is. Where it was the last,
+    refused is how it ends."""
 
-    def __init__(self, reason: Reason) -> None:
+    def __init__(self, reason: Reason, refused: Refused) -> None:
         super().__init__(reason.text)
         self.reason = reason
+        self.refused = refused
 
 
 class Step(Protocol):
@@ -127,6 +143,12 @@ class Function(Protocol):
         Raises what work does."""
         ...
 
+    def is_due(self, unit: Unit, provider: str, model: str | None) -> bool:
+        """Whether a run that calls this provider and this model would have
+        something to do here, though nothing is new and the last run has
+        completed."""
+        ...
+
 
 class Running:
     """The run, which is working, over access to the database, with the
@@ -144,6 +166,7 @@ class Running:
         self.before = run.count
         self.count = run.count
         self._done, self._total = run.done, run.total
+        self._answered = {*run.answered}
         # Whether a request was made again once it had been called not valid.
         self._waited = run.waited
         self._provider = provider
@@ -155,6 +178,13 @@ class Running:
     def prepare(self) -> None:
         """Count what the run does before its first step with that step."""
         self._counted(self.at, self._total)
+
+    def had_answer(self, names: Iterable[str]) -> bool:
+        """Whether the model has answered any call of a function, by the names
+        of its steps, in this run, whatever became of that answer. Where it
+        has not, and the provider takes a request for one that is not valid,
+        nobody can tell whether what was asked or the provider is why."""
+        return not self._answered.isdisjoint(names)
 
     def is_counted(self, step: Step) -> bool:
         """Whether it is this step that has ended the service."""
@@ -211,21 +241,20 @@ class Running:
         answer that is too long, or was cut off for that, or that did not come
         by the call's deadline, is not asked for again: it was too much. Where
         it does not, the first two are answers that are refused, and the last
-        is a call that failed. Raises Refused, for an answer that did not come
-        Unanswered, and NotTaken for a request that is not valid where the
-        model had answered none of this before."""
+        is a call that failed. Raises Refused, and by how the last of these
+        calls ended Unanswered, where no answer came, NotTaken, or
+        NotValid."""
         reasons: list[Reason] = []
+        refused = Refused()
         for attempt in range(1, attempts + 1):
             text, numbers = told(reasons)
             try:
                 answer = self._completed(function, prompt(text), schema,
                                          attempt, cut_when_too_much)
             except _NoOutput as none:
-                reasons = [none.reason]
+                reasons, refused = [none.reason], none.refused
                 continue
-            except NotTaken as error:
-                raise error if attempt == 1 else Refused from error
-            reasons = list(check(answer, numbers))
+            reasons, refused = list(check(answer, numbers)), Refused()
             size = _size(answer)
             if size > limits.ANSWER:
                 if cut_when_too_much:
@@ -235,7 +264,7 @@ class Running:
                     f"{limits.ANSWER:,} at most."))
             if not reasons:
                 return answer
-        raise Refused
+        raise refused
 
     def _completed(self, function: str, prompt: str,
                    schema: Mapping[str, Any], attempt: int,
@@ -257,8 +286,8 @@ class Running:
                                                 limits.CALL, self.run.model)
             except RefusedByModel as error:
                 self._called(function, attempt, began)
-                self._answered(None, None)
-                raise _NoOutput(_NO_ANSWER) from error
+                self._tell_answer(function)
+                raise _NoOutput(_NO_ANSWER, NotTaken()) from error
             except ModelUnavailable as error:
                 raise RunFailed(RunFailure(
                     MODEL_UNAVAILABLE,
@@ -273,16 +302,16 @@ class Running:
                 # A call that a stop ended has failed too, and is no failure.
                 self._access.go_on()
                 if isinstance(error, AnswerCutOff):
-                    self._answered(None, None)
+                    self._tell_answer(function)
                 if cut_when_too_much and isinstance(error, TooMuch):
                     raise (Unanswered if isinstance(error, DeadlinePassed)
                            else Refused) from error
                 if isinstance(error, AnswerCutOff):
-                    raise _NoOutput(_CUT_OFF) from error
+                    raise _NoOutput(_CUT_OFF, Refused()) from error
                 not_valid = isinstance(error, RequestInvalid)
                 if not_valid and (waited or again is None):
                     self._have_waited()
-                    raise NotTaken from error
+                    raise NotValid from error
                 if again is None:
                     raise RunFailed(RunFailure(
                         PROVIDER_UNAVAILABLE, str(error))) from error
@@ -291,7 +320,7 @@ class Running:
                     self._have_waited()
             else:
                 self._called(function, attempt, began, given)
-                self._answered(given.model, given.usage)
+                self._tell_answer(function, given.model, given.usage)
                 return given.output
 
     def _have_waited(self) -> None:
@@ -302,9 +331,11 @@ class Running:
                 lambda unit: unit.tell_waited(self.run.number))
             self._waited = True
 
-    def _answered(self, model: str | None, usage: Usage | None) -> None:
+    def _tell_answer(self, function: str, model: str | None = None,
+                     usage: Usage | None = None) -> None:
         self._access.write(lambda unit: unit.tell_answer(
-            self.run.number, model, usage))
+            self.run.number, function, model, usage))
+        self._answered.add(function)
 
     def _called(self, function: str, attempt: int, began: float,
                 given: Completion | None = None) -> None:
@@ -326,6 +357,15 @@ def too_many(refused: int, of: int) -> bool:
     """Whether a run ends since nothing could be kept of what a model gave
     about so many, of all that it is asked about."""
     return refused > limits.ASIDE and refused * limits.ASIDE_IN > of
+
+
+def due_again(refused: Aside | Refusal, provider: str,
+              model: str | None) -> bool:
+    """Whether what no answer could be kept of is asked about again by a run
+    that calls this provider and this model: once by the run after, and then
+    once each time that either is another than the last that refused it."""
+    return refused.tries == 1 or \
+        (refused.provider, refused.model) != (provider, model)
 
 
 def shown_usage(usage: Usage | None) -> dict[str, Any] | None:

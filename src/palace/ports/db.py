@@ -291,22 +291,23 @@ class Run(NewRun):
     is the last message that it need not take in: the last one that the last
     completed run before it took in, or where none has completed the one that
     after names, or 0. done is how many calls it has stored, and total how
-    many it is known to need. answered is whether any of its calls was, and
-    unanswered how many messages in a row, each asked about by itself, have
-    come to no answer since one was, of which not_taken were in a request that
-    the provider took for one that is not valid. leaves_late is whether it
-    asks no more about what is late, and leaves that for the next, and waited
-    whether a request that was not valid has been waited for, and made again.
-    last_model and usage are what its last call that told of each told."""
+    many it is known to need. answered has the functions of which the model
+    answered a call, whatever became of that answer. unanswered is how many
+    messages in a row, each asked about by itself, have come to no answer
+    since one was, of which not_valid were in a request that the provider took
+    for one that is not valid. leaves_late is whether it asks no more about
+    what is late, and leaves that for the next, and waited whether a request
+    that was not valid has been waited for, and made again. last_model and
+    usage are what its last call that told of each told."""
 
     number: int
     state: str
     begins_after: int
     done: int
     total: int
-    answered: bool
+    answered: frozenset[str]
     unanswered: int
-    not_taken: int
+    not_valid: int
     leaves_late: bool
     waited: bool
     last_model: str | None
@@ -369,8 +370,11 @@ class Aside:
     """A message that could not be read, or the part of it, as NewStep has
     one; how often the model answered about it, and nothing of that could be
     kept; the provider and the model of the last such time, or of the first
-    time it was asked about, as a run has them; and whether it is late, which
-    is that the last call about it came to no answer. tried is the number
+    time it was asked about, as a run has them; whether it is late, which is
+    that the last call about it came to no answer; and whether it was not
+    taken, which is that nothing came of it since the provider took the
+    request for one that is not valid, or since the model declined: what is so
+    would be refused again beside anything else. tried is the number
     of the last step that was about it, as Covered has a step's, by which that
     which was tried longest ago is known. It is the memory's own, and is not
     looked at in what is written."""
@@ -382,9 +386,32 @@ class Aside:
     provider: str
     model: str | None
     late: bool
+    not_taken: bool = False
     tried: int = 0
 
 
+@dataclass(frozen=True)
+class Refusal:
+    """What was to be decided about, and was refused to the end: by which run
+    last; how often by now; and what that run called then, the provider and
+    the model, as a run has them."""
+
+    run: int
+    tries: int
+    provider: str
+    model: str | None
+
+
+class RefusedEpisode(NamedTuple):
+    """An episode that waits to be decided about since its batch was refused:
+    where it stands; the number of the first episode of that batch, by which
+    those of one batch are known; whether it was not taken, as Aside has it;
+    and the refusal."""
+
+    place: Place
+    batch: int
+    not_taken: bool
+    refusal: Refusal
 @dataclass(frozen=True)
 class NewEpisode:
     """An episode to write, of the run of this number. kind is happened, said
@@ -561,7 +588,20 @@ class Unit(Protocol):
 
     def give_moment(self, number: int, version: int) -> None:
         """Say that a run was given that version of a moment, to find its
-        episodes, and has done so, once and for good."""
+        episodes, and has done so, once and for good. It waits no more, where
+        it was refused before."""
+        ...
+
+    def refuse_moment(self, run: int, number: int, version: int) -> None:
+        """Say that this run asked about that version of a moment by itself,
+        and was refused to the end by what it calls now, once more where it was
+        before. The moment waits."""
+        ...
+
+    def refused_moments(self) -> dict[int, Refusal]:
+        """The last refusal of each moment that waits since it was refused as
+        it is now, by its number. What is the same moment, open_moments
+        says."""
         ...
 
     def link_moment(self, number: int, version: int,
@@ -661,15 +701,17 @@ class Unit(Protocol):
         It is this release that does so."""
         ...
 
-    def tell_answer(self, run: int, model: str | None,
+    def tell_answer(self, run: int, function: str, model: str | None,
                     usage: Usage | None) -> None:
-        """Keep what a call of a run that the model answered told, each but
-        where it is None. No message is unanswered from then on."""
+        """Keep that the model answered a call of this function of a run, and
+        what that told, each but where it is None. No message is unanswered
+        from then on."""
         ...
 
-    def tell_unanswered(self, run: int, not_taken: bool) -> None:
+    def tell_unanswered(self, run: int, not_valid: bool) -> int:
         """Count one message more in a row that the run came to no answer
-        about, and whether that was since the request was not valid."""
+        about, and whether that was since the request was not valid. Returns
+        how many in a row there are by now."""
         ...
 
     def tell_waited(self, run: int) -> None:
@@ -714,6 +756,11 @@ class Unit(Protocol):
     def take_back(self, message: int, part: int | None) -> None:
         """Say no more that a message is set aside, or a part of one, where
         it is."""
+        ...
+
+    def aside_of(self, message: int) -> list[Aside]:
+        """What is set aside of a message, whichever run set it aside: the
+        whole of it, or parts, in their order."""
         ...
 
     def left_aside(self) -> list[Aside]:
@@ -772,10 +819,16 @@ class Unit(Protocol):
         said on is, or a day of the time it tells of."""
         ...
 
-    def episodes_before(self, message: int, *, most: int) -> list[Episode]:
+    def episodes_before(self, message: int, *, most: int,
+                        without: Collection[int] = ()) -> list[Episode]:
         """At most `most` of all the episodes there are, joined or not, whose
         first message is one up to that of this number, the last in the order
-        of the log first."""
+        of the log first, but for those of the numbers without."""
+        ...
+
+    def episodes_at(self, message: int) -> list[Episode]:
+        """Every episode whose first message is this one, in the order of
+        their numbers."""
         ...
 
     def search_episodes(self, words: Sequence[str], *, newest: int,
@@ -791,8 +844,9 @@ class Unit(Protocol):
     def mentioned(self, before: int) -> list[Mentioned]:
         """Every name that is mentioned by the episodes whose first message
         stands before the one of this number in the log, each once, with what
-        these say that it is. They are the same whenever they are asked for,
-        once all that stands before that message was read."""
+        these say that it is. An episode that waits since it was not taken is
+        none of these. They are the same whenever they are asked for, once all
+        that stands before that message was read, and none of it waits so."""
         ...
 
     def said_to_be(self, name: str, through: int) -> SaidToBe | None:
@@ -846,7 +900,8 @@ class Unit(Protocol):
 
     def leave_pending(self, episode: int) -> None:
         """Have the request that an episode is wait to be settled. It asks,
-        and is lasting, and was left to wait by nobody yet."""
+        and is lasting. One that was left to wait before stays as it is,
+        settled or not."""
         ...
 
     def requests(self, *, newest: int, most: int, after: int | None = None
@@ -873,6 +928,28 @@ class Unit(Protocol):
         """At most `most` of the episodes that a run made, or a failed run
         that it finishes, the first in the order of the log first, and only
         those that stand after a place in it."""
+        ...
+
+    def unfinished_episodes(self) -> list[int]:
+        """The numbers of the episodes that a run made which has not
+        completed, and since which none has."""
+        ...
+
+    def refuse_episodes(self, run: int, batch: int, episodes: Collection[int],
+                        not_taken: bool) -> None:
+        """Say that this run was refused these episodes to the end, by what it
+        calls now, each once more where it was before, and whether they were
+        not taken. They are of the batch that begins with the episode of the
+        number batch, and wait to be decided about."""
+        ...
+
+    def refused_episodes(self) -> list[RefusedEpisode]:
+        """The episodes that wait since they were refused, whichever run it
+        was that they were refused to, in the order of the log."""
+        ...
+
+    def decided_about(self, episodes: Collection[int]) -> None:
+        """Say no more that these episodes wait, those of them that do."""
         ...
 
     def episodes_of_days(self, days: Collection[date],

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from palace.core import consolidation, running
+from palace.core import consolidation, limits, running
 from palace.core.extract import Extract
 from palace.core.failures import Failure
 from palace.core.running import FAILURES
@@ -26,7 +26,18 @@ from palace.ports.provider import (
     RequestInvalid,
     Usage,
 )
-from runs import AT, Gate, Model, each_told, new, told_in
+from runs import (
+    AT,
+    Gate,
+    Model,
+    decision,
+    each_told,
+    known,
+    new,
+    nothing_joined,
+    told_in,
+    unless,
+)
 from support import AGENT_KEY, HOST_KEY, Client, Uncommitted, at_once
 
 SECRET = "Zelda"
@@ -60,7 +71,8 @@ def test_a_run_is_returned_before_its_work_and_told_until_it_ends(runs):
     gate.wait()
     state = {"task_id": given["task_id"], "state": "working",
              "requested_by": "share", "through": "message:2", "messages": 2,
-             "unread": 2, "step": "extract", "done": 0, "total": 2,
+             "unread": 2, "undecided": 0, "step": "extract", "done": 0,
+             "total": 2,
              "started": "2026-12-07T20:30:00.000+08:00", "ended": None,
              "model": None, "usage": None, "failure": None, "left_stale": 0,
              "set_aside": 0, "poll_interval_ms": 5000}
@@ -577,8 +589,9 @@ def test_a_run_that_failed_twice_is_finished_by_a_third(runs):
             for each in states] == [
         ("failed", 3, 1, 3), ("failed", 3, 1, 2), ("completed", 3, 2, 2)]
     assert run.read() == [1, 2, 3]
-    # But for what is unread, which is told as it now is.
-    assert run.status({"task_id": tasks.pop()}) == {**states[0], "unread": 0}
+    # But for what is unread and undecided, which is told as it now is.
+    assert run.status({"task_id": tasks.pop()}) == {
+        **states[0], "unread": 0, "undecided": 0}
 
 
 class Full(Uncommitted):
@@ -1194,6 +1207,143 @@ def test_a_log_that_is_being_read_by_nobody_is_unread_but_for_what_was(
     run.say("a", "b")
     with database.reading(60, lambda: False) as unit:
         assert unread(unit) == 2
+
+
+# How much is undecided.
+
+class Undecided:
+    """A run whose model says, as each of its calls comes, how many episodes
+    are undecided by then: in seen, beside the function, each held to what the
+    records say. decides gives the answer of each call of the deciding."""
+
+    def __init__(self, runs, decides=nothing_joined, **more):
+        self.decides, self.seen, self.given = decides, [], None
+        self.run = runs(Model(otherwise=self.answer,
+                              decides_otherwise=self.answer), **more).start()
+
+    def answer(self, asked):
+        self.given = self.run.ask()
+        self.seen.append((asked.function, self.told()))
+        return (each_told if asked.function == "extract" else self.decides)(
+            asked)
+
+    def told(self):
+        told = self.run.status(self.given)["undecided"]
+        assert told == len(self.run.loose())
+        return told
+
+    def after(self, *said):
+        """How many are undecided once a run has ended, after these were
+        said."""
+        self.run.say(*said)
+        self.seen.clear()
+        self.given = self.run.ask()
+        self.run.ended(self.given)
+        return self.told()
+
+
+def test_what_is_undecided_is_told_while_a_run_works_and_once_it_has_ended(
+        runs, monkeypatch):
+    """In every state: as it reads and as it decides, as a batch is held back
+    and once it waits; of a run that failed and of one that completed; and
+    whichever run is asked for."""
+    monkeypatch.setattr(limits, "BATCH", 2)
+    held = Undecided(runs)
+    assert held.after(LONG, "a", "b") == 0
+    first = held.given
+    assert held.seen == [("extract", 0), ("extract", 1), ("decide", 3),
+                         ("decide", 1)]
+    # A batch that is refused is undecided, and one that is held back.
+    held.decides = unless("message 4.", INVALID, nothing_joined)
+    assert held.after("c", "d", "e") == 1
+    assert held.seen == [("extract", 0), *[("decide", 3)] * 6, ("decide", 2)]
+    assert held.run.status(first)["undecided"] == 1
+    held.run.say("f")
+    assert held.told() == 1
+    # A run that fails leaves what it had not come to, beside what waits.
+    held.decides = unless("message 7.", ModelUnavailable("Gone."),
+                          nothing_joined)
+    assert held.after("g") == 3
+    assert held.run.status(held.given)["state"] == "failed"
+    held.run.say("h")
+    assert held.told() == 3
+    held.decides = nothing_joined
+    assert held.after() == 0
+    assert held.seen == [("extract", 3), ("decide", 4), ("decide", 2),
+                         ("decide", 1)]
+
+
+def test_what_is_undecided_is_told_over_a_stop_and_an_end(runs, monkeypatch):
+    monkeypatch.setattr(limits, "BATCH", 1)
+    monkeypatch.setattr(threading, "excepthook", lambda ended: None)
+    held = Undecided(runs, unless("message 2.", Ended(), nothing_joined))
+    held.run.say("a", "b", "c")
+    held.given = held.run.ask()
+    held.run.itself._thread.join(30)
+    assert held.told() == 2
+    after = Undecided(runs, unless("message 3.", RefusedByModel("No."),
+                                   nothing_joined))
+    after.given = held.given
+    after.run.ended(after.given)
+    assert after.told() == 1
+    assert after.seen == [("decide", 2), *[("decide", 1)] * 3]
+
+
+# Whether a run had an answer.
+def answered_by(run):
+    return run.database._connection.execute(
+        "SELECT run, function FROM functions_answered ORDER BY 1, 2"
+        ).fetchall()
+
+
+def test_an_answer_is_one_of_the_function_that_asked(runs):
+    """An answer to the deciding says nothing of how a message is taken. The
+    batch that ended the service is done first, and the message is then the
+    only one that is asked about: it is late, and no try of it is made."""
+    run = runs(Model(decides=[KeyError("a fault")])).start()
+    run.say("a")
+    assert run.run()["failure"]["kind"] == "service_fault"
+    assert answered_by(run) == [(1, "extract")]
+    run.model.otherwise = INVALID
+    run.say("b")
+    assert run.run()["state"] == "completed"
+    assert answered_by(run) == [(1, "extract"), (2, "decide")]
+    assert run.database._connection.execute(
+        "SELECT message, tries, late FROM set_aside").fetchall() == [(2, 0, 1)]
+
+
+def test_an_answer_to_either_function_of_the_deciding_is_one_of_the_deciding(
+        runs, monkeypatch):
+    """As where the join of a failed run is written, and no batch is taken:
+    the batch is why, and waits. The join is the only thing that was
+    answered."""
+    monkeypatch.setattr(limits, "BATCH", 2)
+    run = runs(Model(decides=[decision((None, 1, 2)),
+                              ModelUnavailable("Gone.")],
+                     decides_otherwise=lambda asked: known(asked)
+                     if asked.function == "decide_event" else INVALID)
+               ).start()
+    run.say("a", "b", "c")
+    assert run.run()["step"] == "decide_event"
+    state = run.run()
+    assert (state["state"], state["undecided"]) == ("completed", 1)
+    assert answered_by(run) == [(1, "decide"), (1, "extract"),
+                                (2, "decide_event")]
+
+
+def test_an_answer_is_one_though_nothing_of_it_was_kept_and_over_a_stop(runs):
+    """It is said as it comes: a batch whose first answer was refused, and
+    whose second try a stop cut off, is why it is not taken after that."""
+    first = runs(Model(decides=[decision((None, 1, 9))])).start()
+    first.model.decides_otherwise = first.model.waits
+    first.say("a")
+    given = first.ask()
+    first.model.deciding(), first.model.deciding()
+    first.stop()
+    second = runs(Model(decides_otherwise=INVALID)).start()
+    state = second.ended(given)
+    assert (state["state"], state["undecided"]) == ("completed", 1)
+    assert answered_by(second) == [(1, "decide"), (1, "extract")]
 
 
 # The settings during a run.

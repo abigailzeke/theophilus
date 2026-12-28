@@ -201,13 +201,29 @@ the names, each after its name and behind the same divider. An episode of
 before gave nothing, and stands in them as it did.
 
 Version 6. runs gains leaves_late, whether the run asks no more about what is
-late, since three such in a row came to no answer; not_taken, how many of
+late, since three such in a row came to no answer; not_valid, how many of
 those that unanswered counts were so since the provider took the request for
 one that is not valid; and waited, whether such a request was waited for and
-made again, which is done once in a run. When a message that is set aside was
-last tried is said by the steps alone, by their numbers, and
-steps_of_what_is_set_aside, an index of those that read nothing, finds the
-last about one.
+made again, which is done once in a run. It loses answered to
+functions_answered, which has for each run the functions of which the model
+answered a call. When a message that is set aside was last tried is said by
+the steps alone, by their numbers, and steps_of_what_is_set_aside, an index of
+those that read nothing, finds the last about one.
+
+set_aside gains not_taken, whether nothing came of the message since the
+provider took the request for one that is not valid, or since the model
+declined. Of one that is there already nothing says why, and each that a model
+answered about is taken for such a one.
+
+refused_episodes has the episodes that wait to be decided about since their
+batch was refused to the end, whichever run it was: batch, the first episode
+of that batch, by which its episodes are together; the run that was last
+refused it, how often it was by now, and the provider and the model that this
+run called then; and not_taken, as set_aside has it. refused_moments has the
+same of each version of a moment that was asked about by itself. A row of
+either is changed as it is refused once more, and deleted once there is an
+answer. Those that the steps of before tell of are taken over, each as one
+that was refused once and was not taken, since no step said more.
 
 moments_given has the versions of moments that a run was given to find their
 episodes, and has done so with, whether it found any or not. It is the one
@@ -840,25 +856,60 @@ _VERSION_5 = (
     FROM episodes""",
 )
 
+# By which run something was last refused, how often, and what that called.
+_REFUSED = """run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> '')"""
+
 _VERSION_6 = (
     """ALTER TABLE runs ADD COLUMN leaves_late INTEGER NOT NULL DEFAULT 0
         CHECK (leaves_late IN (0, 1))""",
-    """ALTER TABLE runs ADD COLUMN not_taken INTEGER NOT NULL DEFAULT 0
-        CHECK (not_taken BETWEEN 0 AND unanswered)""",
+    """ALTER TABLE runs ADD COLUMN not_valid INTEGER NOT NULL DEFAULT 0
+        CHECK (not_valid BETWEEN 0 AND unanswered)""",
     """ALTER TABLE runs ADD COLUMN waited INTEGER NOT NULL DEFAULT 0
         CHECK (waited IN (0, 1))""",
+    """CREATE TABLE functions_answered (
+        run INTEGER NOT NULL REFERENCES runs (id),
+        function TEXT NOT NULL CHECK (function <> ''),
+        PRIMARY KEY (run, function)
+    ) STRICT, WITHOUT ROWID""",
+    # Of a run of before, of which a call was answered, those that it has
+    # stored something of.
+    """INSERT INTO functions_answered (run, function)
+    SELECT DISTINCT runs.id, steps.function
+    FROM runs JOIN steps ON steps.run = runs.id WHERE answered""",
     "DROP TRIGGER runs_not_changed_once_ended",
+    "ALTER TABLE runs DROP COLUMN answered",
     """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
         id, task, state, requested_by, requested_at, requested_offset,
         through, after, started_at, started_offset, ended_at, ended_offset,
-        provider, model, last_model, usage, total, unanswered, answered,
-        leaves_late, not_taken, waited, function, at_message, at_part, at_call,
-        failure, failure_message, failure_until, failure_until_offset,
-        day_start_hour, day_start_set_by
+        provider, model, last_model, usage, total, unanswered, leaves_late,
+        not_valid, waited, function, at_message, at_part, at_call, failure,
+        failure_message, failure_until, failure_until_offset, day_start_hour,
+        day_start_set_by
     ON runs WHEN OLD.state <> 'working'
     BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
     """CREATE INDEX steps_of_what_is_set_aside ON steps (first_message, part)
     WHERE answer = 'null'""",
+    """ALTER TABLE set_aside ADD COLUMN not_taken INTEGER NOT NULL DEFAULT 0
+        CHECK (not_taken IN (0, 1))""",
+    "UPDATE set_aside SET not_taken = tries > 0",
+    f"""CREATE TABLE refused_episodes (
+        episode INTEGER PRIMARY KEY REFERENCES episodes (id),
+        batch INTEGER NOT NULL REFERENCES episodes (id),
+        {_REFUSED},
+        not_taken INTEGER NOT NULL CHECK (not_taken IN (0, 1))
+    ) STRICT""",
+    # The last that asked about an episode says whether it was refused.
+    """INSERT INTO refused_episodes (episode, batch, run, tries, provider,
+        model, not_taken)
+    SELECT episode, answer ->> '$.batch[0]', runs.id, 1, provider, model, 1
+    FROM (SELECT asked.value AS episode, max(steps.id) AS step
+            FROM steps, json_each(answer, '$.episodes') AS asked
+            WHERE json_type(answer, '$.batch') = 'array' GROUP BY asked.value)
+        JOIN steps ON steps.id = step JOIN runs ON runs.id = steps.run
+    WHERE json_type(answer, '$.answer') = 'null'""",
     """CREATE TABLE moments_given (
         moment INTEGER NOT NULL,
         version INTEGER NOT NULL,
@@ -869,7 +920,23 @@ _VERSION_6 = (
     *_unchanged("moments_given", "a moment given"),
     """INSERT INTO moments_given (moment, version)
     SELECT DISTINCT given.value ->> 0, given.value ->> 1
-    FROM steps, json_each(answer, '$.moments') AS given""",
+    FROM steps, json_each(answer, '$.moments') AS given
+    WHERE json_type(answer, '$.answer') <> 'null'""",
+    f"""CREATE TABLE refused_moments (
+        moment INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        {_REFUSED},
+        PRIMARY KEY (moment, version),
+        FOREIGN KEY (moment, version)
+            REFERENCES moment_versions (moment, version)
+    ) STRICT, WITHOUT ROWID""",
+    """INSERT OR REPLACE INTO refused_moments (moment, version, run, tries,
+        provider, model)
+    SELECT DISTINCT given.value ->> 0, given.value ->> 1, runs.id, 1,
+        provider, model
+    FROM steps JOIN runs ON runs.id = steps.run,
+        json_each(answer, '$.moments') AS given
+    WHERE json_type(answer, '$.answer') = 'null'""",
     *(statement for table, what in (("mentions", "a mention"),
                                     ("entities", "a name"))
       for statement in (

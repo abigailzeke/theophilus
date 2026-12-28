@@ -3,6 +3,7 @@ time that a run waits, which the test holds, and a consolidation over a memory
 of the test's own, which it starts and stops as the service does. No model is
 called, and every message is invented."""
 
+import json
 import threading
 import time
 from collections import deque
@@ -133,6 +134,14 @@ def nothing_joined(asked):
     """What either function of the deciding is answered with where a test says
     nothing of it."""
     return known(asked) if asked.function == "decide_event" else decision()
+
+
+def unless(word, error, answer):
+    """An answer as this one is, but for a prompt that holds the word: to that
+    the error, wherever in it the word stands and whatever else is asked. So a
+    provider judges what it is sent, which is the whole of a prompt and not
+    the part of it that is asked about."""
+    return lambda asked: error if word in asked.prompt else answer(asked)
 
 
 def _topic(line):
@@ -383,3 +392,16 @@ class Runs:
         episode."""
         return sorted(number for episode in self.episodes()
                       for number in episode.messages)
+
+    def loose(self):
+        """The episodes about which no decision was kept, by their numbers, as
+        the steps of every run say it."""
+        with self.database.reading(60, lambda: False) as unit:
+            read = unit.connection.execute
+            left = {number for number, in read("SELECT id FROM episodes")}
+            for answer, in read(
+                    "SELECT answer FROM steps WHERE function = 'decide'"):
+                held = json.loads(answer)
+                left.difference_update(
+                    held["episodes"] if held["answer"] else ())
+        return sorted(left)

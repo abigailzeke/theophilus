@@ -109,7 +109,8 @@ UNANSWERED = 3
 
 # The messages set aside that a run may have whatever it takes in, and of how
 # many of its messages one more may be one; and the same of the batches that
-# nothing could be kept of.
+# nothing could be kept of, and of those that are asked about again, before the
+# run asks about no more of these.
 ASIDE = 3
 ASIDE_IN = 20
 

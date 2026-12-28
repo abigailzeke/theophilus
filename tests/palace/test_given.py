@@ -9,7 +9,6 @@ import re
 import time
 from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -179,7 +178,8 @@ def test_the_line_of_each_record():
     texts = ["Dear Ines,\none ", "two ", "three"]
     letter = _message(12, "".join(texts), files=[("a", "b")])
     begins = "[12] Monday 2026-12-07 12:40, user, Ines"
-    assert [part_line(letter, texts, part) for part in (1, 2, 3)] == [
+    assert [part_line(letter, texts, part, first_line(letter.text))
+            for part in (1, 2, 3)] == [
         f"{begins}: Dear Ines,\none ",
         f'{begins}, part 2 of 3 of a message that begins "Dear Ines,": two ',
         f'{begins}, part 3 of 3 of a message that begins "Dear Ines,": three '
@@ -490,7 +490,6 @@ def test_no_more_of_a_long_message_is_quoted_than_is_given_of_it(
 def test_what_stands_before_is_what_it_was_when_the_whole_was_quoted(text):
     """To the letter, whatever a message is made of."""
     held = {1: _message(1, "Before."), 2: _message(2, text)}
-    unit = SimpleNamespace(message=held.get)
 
     def whole(number, room=limits.BEFORE):
         lines = []
@@ -504,8 +503,7 @@ def test_what_stands_before_is_what_it_was_when_the_whole_was_quoted(text):
             number -= 1
         return lines
 
-    assert [*_before(unit, 3, None)] == whole(2)
-    assert [*_before(unit, 2, held[2])] == whole(2)
+    assert [*_before(map(held.get, (2, 1)))] == whole(2)
 
 
 def test_a_file_with_no_text_is_read_as_its_name_and_type(runs):

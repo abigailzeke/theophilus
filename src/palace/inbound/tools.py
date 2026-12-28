@@ -247,8 +247,9 @@ TOOLS = (
          "is asked for, and the request is not kept: ask again once it has "
          "ended. After a run that failed, the new one finishes that too, and "
          "so reaches at least as far. nothing_to_consolidate where there is "
-         "no new message, no run that failed and no message left to try "
-         "again. settings_unreadable while the settings file has a fault and "
+         "no new message, no run that failed and nothing left to try again, "
+         "as there is after a change of the model where anything was refused. "
+         "settings_unreadable while the settings file has a fault and "
          "a run would have to be made.",
          _object({
              "through": {"type": "string", "description":
@@ -278,7 +279,10 @@ TOOLS = (
          "was set aside. unread is how many messages the memory has not read "
          "as you ask, whichever run you name: those that no run has taken "
          "in, those that a failed run or the one that works has still to "
-         "read, and those set aside. step is the function that the run is "
+         "read, and those set aside. undecided is how many episodes it has "
+         "not decided about, counted alike: those that a run has still to "
+         "come to, and those of a batch that was refused, which waits and "
+         "which a run completes over. step is the function that the run is "
          "at, or was at when it failed, and null before its first and once "
          "it has completed: extract reads the messages and writes the "
          "episodes, decide says which of these are one thing, and "
@@ -290,8 +294,9 @@ TOOLS = (
          "are stored, and total those known to be needed so far. total grows "
          "when the input of a call is split in two, once the messages are "
          "read, for each batch of episodes in which some are one thing, for "
-         "each message asked about again that had no answer in time, and for "
-         "the calls about moments, so the share of done in total can fall. "
+         "each message asked about again that had no answer in time, for each "
+         "batch asked about again, and for the calls about moments, so the "
+         "share of done in total can fall. "
          "model and usage are what the last call to tell of them told. "
          "failure says why a run failed, in a sentence for the user, with "
          "until where a limit ends by itself, and retryable, which is false "
@@ -304,7 +309,7 @@ TOOLS = (
              "state": {"type": "string",
                        "enum": ["working", "completed", "failed"]},
              "requested_by": _REQUESTED_BY, "through": {"type": "string"},
-             "messages": _COUNT, "unread": _COUNT,
+             "messages": _COUNT, "unread": _COUNT, "undecided": _COUNT,
              "step": {"type": ["string", "null"]},
              "done": _COUNT, "total": _COUNT,
              "started": {"type": "string"}, "ended": _TIME_OR_NULL,

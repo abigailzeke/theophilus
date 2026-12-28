@@ -10,9 +10,19 @@ still working there, and goes on by itself at the next start.
 
 A run reads first. It has all that is unread read, and only then all that is
 undecided decided about, and what a failed run before it had left has no turn
-of its own before what is new. So nothing that a model cannot do keeps the
-memory from what was said since. One step alone comes before that order,
-whichever function it is of: the one that is counted.
+of its own before what is new. In either function what nobody has asked about
+comes before what was refused once and is asked about again, and what the
+provider did not take, or the model declined, is given beside nothing else
+until there is an answer about it. So one thing that is taken nowhere keeps
+the memory from nothing that was said beside it or since: neither a message,
+nor a part of one, nor an episode. A run fails, and says why, where the
+provider takes nothing or gives no answer, and where a model can do nothing
+with too much. One step alone comes before that order, whichever function it
+is of: the one that is counted.
+
+What is unread or undecided waits in the memory, whichever run left it, and a
+request makes a run wherever a function has any of it to ask about again, as
+after a change of the model.
 
 No run stays as working for ever. Whatever ends its work, but a stop, ends the
 run and says why. Where that itself cannot be written, as on a full disk, it
@@ -36,6 +46,7 @@ from palace.core import limits
 from palace.core.access import Access, Stopped, Wait
 from palace.core.choices import Choices, Chosen
 from palace.core.decide import Decide
+from palace.core.decided import undecided
 from palace.core.extract import Extract
 from palace.core.failures import (
     NOTHING_TO_CONSOLIDATE,
@@ -54,7 +65,7 @@ from palace.core.running import (
     Running,
     shown_usage,
 )
-from palace.core.segments import set_aside, tried_again, unread
+from palace.core.segments import set_aside, unread
 from palace.core.storage import read, stored, waiting
 from palace.core.times import given_time, shown_time
 from palace.core.versions import Clock
@@ -216,11 +227,12 @@ class Consolidation:
         count = failed.count if failed and failed.release == self._release \
             else 0
         by = self._choices.running()
-        if reaches <= begins_after and not failed and not tried_again(
-                unit.left_aside(), by.name, by.model):
+        if reaches <= begins_after and not failed and not any(
+                each.is_due(unit, by.name, by.model)
+                for each in self._functions):
             raise Failure(NOTHING_TO_CONSOLIDATE,
                           "There is no new message up to through, no run that "
-                          "failed, and no message left to try again.")
+                          "failed, and nothing left to try again.")
         chosen = self._choices.chosen()
         return NewRun(
             task=secrets.token_hex(16), requested_by=requested_by,
@@ -234,12 +246,13 @@ class Consolidation:
     def consolidation_status(self, task_id: str, *,
                              gone: Gone = waiting) -> dict[str, Any]:
         """The state of a run, of the one that works and of any that ended,
-        with how many messages the memory has not read by now."""
+        with how many messages the memory has not read by now, and how many
+        episodes it has not decided about."""
         with read(_LATE, then=""), self._database.reading(limits.READING,
                                                           gone) as unit:
             run = unit.run(task_id)
             aside = run and set_aside(unit, run)
-            left = run and unread(unit)
+            left = run and (unread(unit), undecided(unit))
         if run is None:
             raise Failure(UNKNOWN_TASK, "There is no run with this task ID.")
         held = self._held
@@ -251,7 +264,8 @@ class Consolidation:
             "task_id": run.task, "state": run.state,
             "requested_by": run.requested_by,
             "through": shown_id(MESSAGE, run.through),
-            "messages": run.messages, "unread": left,
+            "messages": run.messages, "unread": left[0],
+            "undecided": left[1],
             "step": run.at and run.at.function,
             "done": run.done, "total": max(run.done, run.total),
             "started": shown_time(run.started),

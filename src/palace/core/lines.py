@@ -10,7 +10,7 @@ A message alone may go on over several lines, as it was written. One that is
 cut keeps its first line, since the first line of a letter says whose it is,
 and its end, since that is what a short answer answers."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 
 from palace.core import limits
@@ -37,18 +37,19 @@ def message_line(message: Message) -> str:
     return f"{_head(message)}: {quoted(message.text)}{_files(message)}"
 
 
-def part_line(message: Message, texts: list[str], part: int) -> str:
+def part_line(message: Message, texts: Sequence[str], part: int,
+              begins: str) -> str:
     """A part of a message, whose parts are texts. The first stands as a
     message does, and each after it says which it is and how the message
-    begins. The files come with the last."""
+    begins, which is given as first_line gives it. The files come with the
+    last."""
     text = quoted(texts[part - 1])
     if part == len(texts):
         text += _files(message)
     if part == 1:
         return f"{_head(message)}: {text}"
     which = PART.format(part=part, parts=len(texts))
-    return (f'{_head(message)}, {which} "{first_line(message.text)}": '
-            f"{text}")
+    return f'{_head(message)}, {which} "{begins}": {text}'
 
 
 def end_line(message: Message, room: int) -> str:

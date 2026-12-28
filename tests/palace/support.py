@@ -272,18 +272,21 @@ def told(database, text="Something happened.", *, messages=(1,), about=(1,),
 
 
 # What was asked for the names that were mentioned before a message, and for
-# the people, until an index had either in the order of the log.
-_NUMBERED = """SELECT name, first_message, id, text, (
+# the people, until an index had either in the order of the log. What waits
+# since it was not taken is none of the first since then.
+_TAKEN = """episodes.id NOT IN (
+                SELECT episode FROM refused_episodes WHERE not_taken)"""
+_NUMBERED = f"""SELECT name, first_message, id, text, (
         SELECT what FROM episode_mentions AS said
             CROSS JOIN episodes ON episodes.id = said.episode
         WHERE said.alike = latest.alike AND said.what IS NOT NULL
-            AND first_message < :before
+            AND first_message < :before AND {_TAKEN}
         ORDER BY first_message DESC, episodes.id DESC LIMIT 1)
     FROM (SELECT name, alike, first_message, id, text, row_number() OVER (
             PARTITION BY alike ORDER BY first_message DESC, episodes.id DESC)
             AS place
         FROM episode_mentions JOIN episodes ON id = episode
-        WHERE first_message < :before) AS latest
+        WHERE first_message < :before AND {_TAKEN}) AS latest
     WHERE place = 1"""
 _PEOPLE_NUMBERED = """SELECT id, version, first_message, episode
     FROM entity_profiles LEFT JOIN (
