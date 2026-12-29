@@ -326,14 +326,16 @@ const DECISIONS: Record<string, string> = {
   config: ' (allowed by built-in rules)',
 }
 
-// Why an MCP server list entry was left out of a run, said after its name.
-// Keyed by the reason from the server's claude_code_tools.name_problem.
+// Why an MCP server list entry was left out of a run, or a service installed with
+// Theophilus altogether, said after its name. Keyed by the reason from the server's
+// claude_code_tools.name_problem, and the last, of a service alone, module_list's.
 const SKIPPED_FOR: Record<string, string> = {
   no_name: ': its name is missing or invalid.',
   named_like_a_connector: ': a name that begins with “claude.ai” or “claude_ai” is reserved for the account’s connectors.',
   named_like_the_tool_server: ': the name “theophilus” is reserved for Theophilus’s own tools.',
   named_like_a_module: ': this name belongs to a service installed with Theophilus.',
   named_with_two_underscores: ': a name with two underscores in a row can give its tools another server’s names.',
+  no_path: ': the path to its keys is invalid.',
 }
 
 // How a run of the agent ended: the time limit that stopped it, if one did,

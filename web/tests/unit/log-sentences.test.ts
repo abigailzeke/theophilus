@@ -540,6 +540,7 @@ describe('a sentence for every entry of the design', () => {
     ])
     expect(says('theophilus', 'module_left_out', { server: 'q__w', reason: 'named_with_two_underscores' })).toBe('Left out the service q__w, installed with Theophilus: a name with two underscores in a row can give its tools another server’s names.')
     expect(says('theophilus', 'module_left_out', { reason: 'no_name' })).toBe('Left out a service installed with Theophilus: its name is missing or invalid.')
+    expect(says('theophilus', 'module_left_out', { server: 'lamp', reason: 'no_path' })).toBe('Left out the service lamp, installed with Theophilus: the path to its keys is invalid.')
   })
 
   it('says which tools of such a service are left out, by the name that they share', () => {
