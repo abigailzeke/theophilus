@@ -527,10 +527,10 @@ describe('what is heard of a day while it is open', () => {
     const [line] = [part('panel-status')!.firstChild!]
     const changed = vi.fn()
     new MutationObserver(changed).observe(line.parentElement!, { characterData: true, childList: true, subtree: true })
+    // It stays, and is not said again, as nothing more is changed.
     await becomes(day([HIGH, LOW]))
-    expect(part('panel-status')!.textContent).toBe('')
     await becomes(day([HIGH, LOW]))
-    expect(changed).toHaveBeenCalledTimes(1)
+    expect([part('panel-status')!.textContent, changed.mock.calls]).toEqual([`Added: ${isolated('High tide')}, 08:00.`, []])
   })
 
   it('is nothing of a new day, with a day in both, or in one alone', async () => {
@@ -549,8 +549,9 @@ describe('what is heard of a day while it is open', () => {
 
   // What its status line comes to say as the App's own dashboard is read again,
   // which keeps the very blocks that it had where a read fails: at each reading
-  // every line in turn, those of a read that its own control asked for among them.
-  async function saidOver(first: Given, ...readings: [given: Given, isRetried?: boolean][]) {
+  // every line in turn, those of a read that its own control asked for among them. One
+  // that is asked for twice at once is read twice, one after the other.
+  async function saidOver(first: Given, ...readings: [given: Given, ...isRetried: boolean[]][]) {
     made?.unmount()
     let answer: (given: Given) => Promise<void>
     const read = () => new Promise<Result<unknown>>((resolve) => {
@@ -567,10 +568,11 @@ describe('what is heard of a day while it is open', () => {
     const said: string[] = []
     new MutationObserver(() => said.push(line.textContent!.replace(/[\u2068\u2069]/g, '').trim())).observe(line, { characterData: true, childList: true, subtree: true })
     const seen = []
-    for (const [given, isRetried] of readings) {
-      refresh(isRetried ? 'one' : undefined)
+    for (const [given, ...isRetried] of readings) {
+      const asks = isRetried.length ? isRetried : [false]
+      for (const isRetry of asks) refresh(isRetry ? 'one' : undefined)
       await settle()
-      await answer!(given)
+      for (let read = 0; read < asks.length; read += 1) await answer!(given)
       seen.push(said.splice(0).filter(Boolean))
     }
     return seen
@@ -580,6 +582,11 @@ describe('what is heard of a day while it is open', () => {
   it('is what changed once, and never again after why it could not be read was said', async () => {
     const both = day([HIGH, LOW])
     expect(await saidOver(day([LOW]), [both], [without('no_answer'), true], [without('key_refused')], [without('no_answer'), true], [without('not_understood')], [both], [day([HIGH])])).toEqual([['Added: High tide, 08:00.'], ['Refreshing…', 'Almanac is not responding.'], [], ['Refreshing…', 'Almanac is not responding.'], [], [], ['Removed: Low tide.']])
+  })
+
+  it('is what changed in the first of two readings that overlap, a notice’s and one that its own control asked for, whichever was first', async () => {
+    const both = day([HIGH, LOW])
+    expect(await saidOver(day([LOW]), [both, true, false], [day([LOW]), false, true])).toEqual([['Refreshing…', 'Added: High tide, 08:00.'], ['Refreshing…', 'Removed: High tide.']])
   })
 
   it('is each of several changes in a row that have the same words', async () => {

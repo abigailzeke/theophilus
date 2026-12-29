@@ -44,7 +44,7 @@
 // have scroll margins that say so, or a key that came to either would scroll
 // the panel for it.
 //
-// Its one status line says how a read of it goes, and else what the last one
+// Its one status line says how a read of it goes, and else what one last
 // changed in the day that it shows, since nobody would hear that otherwise, and
 // says each change once; on the page, where it would be said over whatever is read
 // there, nothing says it.
@@ -105,16 +105,17 @@ const says = computed(() => {
 const blocks = computed(() => (line.value === null ? drawnBlocks(props.panel).slice(says.value ? 1 : 0) : []))
 const age = computed(() => glance.value.asOf && asOfWords(glance.value.asOf, props.now))
 
-// What the last reading of it changed, said until the next, or until `status` says
-// anything, and not again after that. A line that comes to say what it says already
-// is not heard, so a change in the words of the one before it ends in a space,
-// which nobody hears.
+// What was last changed in it, said until something is again, or until `status` says
+// anything, and not again after that. A reading that changed nothing leaves it
+// there, since that may follow at once on the one that did, before it was heard. A
+// line that comes to say what it says already is not heard, so a change in the words
+// of the one before it ends in a space, which nobody hears.
 const changed = ref('')
 const ANEW = '\u00a0'
 watch(() => props.panel, (panel, before) => {
   if (panel.blocks === before.blocks) return
   const words = changeSaid(before, panel)
-  changed.value = words && words === changed.value ? words + ANEW : words
+  if (words) changed.value = words === changed.value ? words + ANEW : words
 })
 watch(status, (words) => {
   if (words) changed.value = ''
