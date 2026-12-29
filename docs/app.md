@@ -53,7 +53,7 @@ The button beside the plus button opens the dashboard. It shows how many of the 
 
 Built-in tools, MCP servers and connectors have panels too, hidden until you show them. Each shows the tool's state and how many tools it offers.
 
-**Arrange it.** Press Edit. Drag a panel to move it, or select it to move it a step at a time, to make it small, wide or tall, or to hide it. Hidden panels are listed under Not shown. Press Done to finish.
+**Arrange it.** Press Edit. Drag a panel to move it, or select it to move it a step at a time, to make it small, wide or tall, or to hide it. Hidden panels are listed under Not shown. Press Done to finish. A change shows at once, and is saved after that. While Hudson does not respond, saving each change can take up to two seconds, one after another, and Done shows a spinner meanwhile: keep the App open until it has gone.
 
 <p>
 <picture>
