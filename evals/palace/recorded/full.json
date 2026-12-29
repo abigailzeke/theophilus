@@ -1,0 +1,63 @@
+{
+ "calls": [
+  {
+   "function": "update_entity_profile",
+   "seconds": 20.4,
+   "prompt_characters": 8521,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4126,
+    "written": 2184
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "state",
+      "find": " He is waiting for a parcel of bootlaces.",
+      "replace": "",
+      "because": []
+     },
+     {
+      "part": "state",
+      "find": " He has hung the kitchen clock on the other wall, and looks for it on the first.",
+      "replace": "",
+      "because": []
+     },
+     {
+      "part": "state",
+      "find": " He is saving the string from his parcels, for no use he can name.",
+      "replace": "",
+      "because": []
+     },
+     {
+      "part": "state",
+      "find": ", and is thinking of keeping a table of them",
+      "replace": "",
+      "because": []
+     },
+     {
+      "part": "facts",
+      "find": "His wife Ottilie was the first woman to drive a tram in Harrow.",
+      "replace": "His wife Ottilie was the first woman to drive a tram in Harrow. He has a great-granddaughter, Mirabel, born in Trieste on 2 April 2027. He taught Nadia's grandfather to mend watches.",
+      "because": [
+       "episode:41",
+       "episode:43"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "which has to be taken by 31 December 2027.",
+      "replace": "which has to be taken by 31 December 2027. He will have a new hip put in at the hospital at Harrow on 19 May 2027.",
+      "because": [
+       "episode:42"
+      ]
+     }
+    ],
+    "name": null,
+    "other_names": null,
+    "line": null,
+    "left_out": []
+   }
+  }
+ ]
+}

@@ -1,0 +1,61 @@
+{
+ "calls": [
+  {
+   "function": "update_relationship_profile",
+   "seconds": 14.7,
+   "prompt_characters": 7637,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3774,
+    "written": 1387
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "state",
+      "find": "They have quarrelled over their grandmother's clock, and do not speak.",
+      "replace": "Their grandmother's clock stays with Petra.",
+      "because": [
+       "episode:71"
+      ]
+     },
+     {
+      "part": "state",
+      "find": " It is Nadia who adds up what Petra earns and spends.",
+      "replace": "",
+      "because": [
+       "episode:72"
+      ]
+     },
+     {
+      "part": "facts",
+      "find": "In 2015 they went round Iceland",
+      "replace": "In 2016 they went round Iceland",
+      "because": [
+       "event:21"
+      ]
+     },
+     {
+      "part": "for_each_other",
+      "find": "Since their round of Iceland in 2015",
+      "replace": "Since their round of Iceland in 2016",
+      "because": [
+       "event:21"
+      ]
+     },
+     {
+      "part": "for_each_other",
+      "find": "Nadia does Petra's accounts, and sends them to her each quarter.",
+      "replace": "Nadia waters the tomatoes on Petra's balcony whenever Petra is away.",
+      "because": [
+       "episode:72",
+       "episode:73"
+      ]
+     }
+    ],
+    "line": "Cousins, born two days apart and raised two streets apart in Kell, each the nearest the other has to a sister.",
+    "left_out": []
+   }
+  }
+ ]
+}

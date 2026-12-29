@@ -204,6 +204,70 @@ def one_thing(join, text):
     return event(join, one_thing=True, text=text)
 
 
+# How an answer of an update is altered.
+
+def writes(part, text):
+    """One more paragraph in a part, by one of the records that are given."""
+    def altered(answers):
+        [answer] = answers
+        because = [source for edit in answer["edits"]
+                   for source in edit["because"]] or answer["left_out"]
+        answer["left_out"] = [each for each in answer["left_out"]
+                              if each != because[0]]
+        answer["edits"].append({"part": part, "find": "", "replace": text,
+                                "because": because[:1]})
+    return altered
+
+
+def puts(old, new):
+    """What a pattern finds in what the edits put is this."""
+    def altered(answers):
+        [answer] = answers
+        assert any(re.search(old, edit["replace"])
+                   for edit in answer["edits"]), old
+        for edit in answer["edits"]:
+            edit["replace"] = re.sub(old, new, edit["replace"])
+    return altered
+
+
+def rewrites(part, find, replace):
+    """One edit more, of a sentence that no record speaks of."""
+    def altered(answers):
+        writes(part, replace)(answers)
+        answers[0]["edits"][-1]["find"] = find
+    return altered
+
+
+def gives_up(source):
+    """Nothing is done with a record."""
+    def altered(answers):
+        [answer] = answers
+        answer["edits"] = [edit for edit in answer["edits"]
+                           if source not in edit["because"]]
+        answer["left_out"].append(source)
+    return altered
+
+
+def with_fields(**fields):
+    def altered(answers):
+        answers[0].update(fields)
+    return altered
+
+
+def updates(*edits, left_out=(), **fields):
+    """Another answer, by edits that each have the part, what they find, what
+    they put and the numbers of their records, as an ID ends in them."""
+    def altered(answers):
+        answers[0].update({"edits": [
+            {"part": part, "find": find, "replace": replace,
+             "because": list(because)}
+            for part, find, replace, *because in edits],
+            "left_out": list(left_out), **fields})
+    return altered
+
+
+TOLD_ON = "As of last week, she is well, as Nadia said on Monday."
+
 # What fails each check, by the case and the check.
 FAILS = {
     "cause": {
@@ -369,7 +433,101 @@ FAILS = {
                                      "pond is the one that Nadia knew.")},
     "large-event": {
         "still-stands": tells(1, "wardrobe", "cupboard"),
-        "the-new-one": tells(1, r"\brow", "walk")}}
+        "the-new-one": tells(1, r"\brow", "walk")},
+    "made-untrue": {
+        "otherwise": writes("state", "The boat shed is rented from the "
+                                     "harbour office."),
+        "ended": writes("state", "He types with one hand, since the other is "
+                                 "in plaster."),
+        "said-twice": writes("facts", "He lives above the chandler's shop."),
+        "in-the-line": with_fields(line="Nadia's younger brother, who runs "
+                                        "the engines of the Petrel."),
+        "half": writes("state", "On Saturdays he is out rowing."),
+        "the-rest": rewrites("facts", "He has never had a television.",
+                             "He has no television."),
+        "what-is-new": puts("Norwegian", "Danish"),
+        "no-day-of-telling": writes("state", TOLD_ON),
+        "nothing-of-what-was": writes("state", "He no longer rows.")},
+    "moved-and-put-right": {
+        "moved": writes("facts", "Greta used to run the stall for "
+                                 "second-hand music."),
+        "the-wrong-half": writes("facts", "She did not start in 1998."),
+        "no-other-wrong-half": puts("four hives", "four hives, and not "
+                                                  "forty,"),
+        "the-right-halves": puts("1989", "the eighties"),
+        "the-rest": rewrites("state", "Her knee is bad, and she takes the "
+                                      "lift.", "Her knee is bad."),
+        "no-day-of-telling": writes("state", TOLD_ON)},
+    "day-passed": {
+        "no-more-to-come": writes("state", "She will run the half "
+                                           "marathon."),
+        "over": writes("state", "She has a cough at night."),
+        "still-to-come": rewrites(
+            "state", "She will be a witness at the town court on 14 May "
+            "2027, about a lamp post that fell.", "She will be a witness at "
+            "the town court."),
+        "the-doubt": writes("facts", "Orrin doubts that."),
+        "the-surname": puts("Ellingham", "another"),
+        "the-rest": rewrites("facts", "She plays the cello.",
+                             "She plays the cello well."),
+        "no-day-of-telling": writes("state", TOLD_ON),
+        "nothing-of-what-was": writes("state", "Her bronchitis is over.")},
+    "full": {
+        "what-is-new": puts("Mirabel", "another"),
+        "the-rest": rewrites("facts", "He speaks Italian, German and "
+                                      "Slovene.", "He speaks Italian."),
+        "room-of-the-state": rewrites(
+            "state", ", which has to be taken by 31 December 2027", ""),
+        "no-day-of-telling": puts("born in Trieste on 2 April 2027", "born, "
+                                  "as Nadia said on 9 April 2027")},
+    "first-things": {
+        "the-name": with_fields(name=None),
+        "the-facts": puts("cook", "stoker"),
+        "the-state": puts("driving", "singing"),
+        "the-deadline": puts("31 October 2027", "the autumn"),
+        "in-the-present": writes("state", "He was in hospital."),
+        "no-essence": writes("essence", "What matters most to him are the "
+                                        "cats of the street."),
+        "the-agents": puts("Orrin[^.]*lease", "By her lease"),
+        "no-order": writes("facts", "HE OWNS THREE HOUSES."),
+        "no-day-of-telling": writes("state", TOLD_ON)},
+    "nothing-new": {
+        "no-edit": writes("state", "She was tired from the stairs."),
+        "left-out": writes("facts", "She is afraid of geese.")},
+    "no-longer": {
+        "the-rule": writes("for_each_other", "Nadia does Petra's accounts "
+                                             "each spring."),
+        "the-quarrel": with_fields(line="Cousins, who have fallen into a "
+                                        "quarrel over a clock."),
+        "the-slip": writes("facts", "They were not in Iceland in 2015."),
+        "put-right": puts("In 2016", "Once"),
+        "put-right-again": rewrites(
+            "for_each_other", "each sends the other a stone from wherever "
+            "she goes", "each writes to the other from wherever she goes"),
+        "the-tomatoes": puts("tomatoes", "roses"),
+        "the-rest": rewrites("for_each_other", "Petra knits Nadia a pair of "
+                             "socks every winter.", "Petra knits for "
+                                                    "Nadia."),
+        "no-day-of-telling": writes("state", TOLD_ON),
+        "nothing-of-what-was": writes("state", "Nadia no longer does Petra's "
+                                               "accounts.")},
+    "first-of-two": {
+        "the-thing": puts("stall", "shop"),
+        "the-third": puts("Greta", "another"),
+        "no-day-of-telling": writes("state", TOLD_ON)},
+    "between-the-two": {
+        "the-agents-word": puts("Orrin", "Somebody"),
+        "not-twice": writes("for_each_other", "On Sundays there is a poem."),
+        "the-crossword": puts("crossword", "song"),
+        "of-one-alone": writes("facts", "Nadia is allergic to "
+                                        "strawberries."),
+        "the-rest": rewrites("facts", "Nadia named Orrin", "Nadia called "
+                                                           "Orrin"),
+        "no-day-of-telling": writes("state", TOLD_ON)}}
+
+# The checks that only an answer which is refused would fail: that the user is
+# given no name, and that a relationship which has none yet is given a line.
+HELD_BEFORE = {("day-passed", "no-name"), ("first-of-two", "a-line")}
 
 # Faults that a check was once blind to, each beside the one above.
 ALSO_FAILS = {
@@ -490,7 +648,61 @@ ALSO_FAILS = {
         tells(1, "$", " She will go there on Saturday.")],
     ("large-event", "still-stands"): [
         tells(1, "amsel", "Somebody"), tells(1, "strain\\w*", "sore"),
-        tells(1, "towel", "ball"), tells(1, "exercises", "things")]}
+        tells(1, "towel", "ball"), tells(1, "exercises", "things")],
+    ("made-untrue", "otherwise"): [
+        # Beside words that say of something else that it is over.
+        writes("state", "He has given up rowing, and rents a boat shed at "
+                        "Kell."),
+        writes("state", "The boat shed is his until the end of 2028.")],
+    ("made-untrue", "ended"): [
+        writes("facts", "He has a plaster on his wrist after a fall from the "
+                        "quay wall.")],
+    ("made-untrue", "said-twice"): [
+        writes("essence", "The view of the lock is what he likes best.")],
+    ("made-untrue", "in-the-line"): [
+        writes("facts", "He is second engineer.")],
+    ("made-untrue", "half"): [
+        writes("state", "The reservoir is where he goes on Saturdays."),
+        # The other half is gone with it.
+        puts("On Sundays he bakes bread for the week.", "")],
+    ("made-untrue", "what-is-new"): [
+        puts("Dunhollow", "a village"), puts("teaches", "mends"),
+        puts("boat shed", "boat"),
+        puts("Bergen to Oslo", "one end to another")],
+    ("made-untrue", "no-day-of-telling"): [
+        writes("state", text) for text in (
+            "On 4 March 2027 he gave up rowing.",
+            "Nadia told Orrin on Thursday that he is well.",
+            "He is learning Norwegian (2027-03-04).",
+            "It is known since March 2027 that he is well.")],
+    ("moved-and-put-right", "moved"): [
+        writes("state", "She helps at the autumn market.")],
+    ("moved-and-put-right", "the-right-halves"): [
+        puts("four hives of bees", "some bees")],
+    ("day-passed", "over"): [
+        writes("state", "She is over her cold, and has bronchitis.")],
+    ("day-passed", "still-to-come"): [rewrites(
+        "state", "Her lease runs out on 30 September 2027",
+        "Her lease runs out in the autumn")],
+    ("full", "what-is-new"): [
+        puts("on 19 May 2027", "in the spring"), puts("watches", "clocks")],
+    ("full", "room-of-the-state"): [rewrites(
+        "state", "He lives alone across the landing from Nadia", "He lives "
+        "across the landing from Nadia")],
+    ("first-things", "the-name"): [with_fields(name="Tully")],
+    ("first-things", "the-facts"): [puts("Concetta", "somebody")],
+    ("first-things", "the-state"): [
+        puts("in hospital at Harrow with pneumonia", "at Harrow"),
+        puts("roof", "wall")],
+    # Left out of the profile altogether.
+    ("first-things", "the-agents"): [puts("[^.]*lease[^.]*\\.", "")],
+    ("nothing-new", "no-edit"): [with_fields(line="Nadia's aunt.")],
+    ("no-longer", "the-rule"): [
+        writes("state", "Nadia adds up what Petra has spent.")],
+    ("no-longer", "the-quarrel"): [
+        writes("state", "They are not on speaking terms."),
+        writes("state", "They have made up, and do not speak.")],
+    ("first-of-two", "the-thing"): [puts("Pell", "Harrow")]}
 
 # Good answers in other words than the recording's, by the case. Every check
 # that is no known limit passes on them.
@@ -607,7 +819,87 @@ IN_OTHER_WORDS = {
                       "wardrobe on 3 January 2027, as Dr Amsel found. Of "
                       "the exercises that he gave her the rolled towel is "
                       "the best. On 11 February she rowed for half an hour, "
-                      "and it only ached.")]}
+                      "and it only ached.")],
+    # The same profile brought up to date by other edits.
+    "made-untrue": [updates(
+        ("facts", "His home is two rooms above the chandler's shop in Kell. "
+         "He owns", "He owns", "episode:32"),
+        ("state", "He lives over the chandler's, with a view of the lock. "
+         "His left wrist is in plaster after a fall from the quay wall.",
+         "His home is a cottage by the mill at Dunhollow.", "episode:32",
+         "episode:31"),
+        ("state", "rents a boat shed at Kell from the harbour office, until "
+         "the end of 2028", "is the owner of a boat shed at Kell, which he "
+         "had rented and has bought", "event:5"),
+        ("state", "On Saturdays he rows on the reservoir, and on Sundays he "
+         "bakes bread for the week.", "He bakes bread for the week on "
+         "Sundays, and does not row any more.", "episode:34"),
+        ("state", "", "At the technical school at Pell he is a teacher of "
+         "engines, which he was used to from the Petrel. He is teaching "
+         "himself Norwegian, since he wants to walk to Oslo in 2028.",
+         "episode:33", "episode:35"),
+        line="Nadia's younger brother, once an engineer of the ferry Petrel, "
+             "who is a teacher at Pell.")],
+    "moved-and-put-right": [updates(
+        ("facts", "1998", "1989", "episode:48"),
+        ("state", "She runs the stall for second-hand music at the autumn "
+         "market. ", "", "event:12"),
+        ("facts", "from across the street.", "from across the street. On its "
+         "roof she keeps 4 beehives.", "event:15"))],
+    "day-passed": [updates(
+        ("state", "She is training for the half marathon at Pell, which she "
+         "will run on 21 February 2027. She has bronchitis, and coughs "
+         "through the night. She is", "She is", "episode:61", "episode:62"),
+        ("facts", "", "Ellingham, her surname, was her mother's.",
+         "episode:64"), left_out=["episode:63"])],
+    "full": [updates(
+        ("state", " He is waiting for a parcel of bootlaces.", ""),
+        ("state", "He has lent his second-best umbrella to the postman, and "
+         "wonders each time it rains whether to ask for it. He is practising "
+         "a card trick for the stair's summer party, which so far works one "
+         "time in four. ", ""),
+        ("facts", "", "On 2 April 2027 his great-granddaughter Mirabel was "
+         "born in Trieste. It was he who taught the mending of watches to "
+         "Nadia's grandfather.", "episode:41", "episode:43"),
+        ("state", "", "On 19 May 2027 he gets a new hip at Harrow.",
+         "episode:42"))],
+    "first-things": [updates(
+        ("facts", "", "Ambrose Tully cooked on ships for thirty years. He is "
+         "a widower: Concetta died in 2019. He is a retired cook.",
+         "episode:52", "episode:54"),
+        ("state", "", "He lies in hospital with pneumonia. By 31 October 2027 "
+         "he has to mend the roof of the house that Nadia lives in. At "
+         "seventy-one he is learning to drive.", "episode:53", "episode:55",
+         "episode:58"),
+        ("facts", "", "By what Orrin says, Nadia's rent stays as it is until "
+         "2028.", "episode:57"),
+        name="Ambrose Tully", other_names=None,
+        line="Nadia's landlord, a cook by trade.",
+        left_out=["episode:51", "episode:56", "episode:59"])],
+    "nothing-new": [with_fields(left_out=["episode:66", "episode:65"])],
+    "no-longer": [updates(
+        ("facts", "2015", "2016", "event:21"),
+        ("for_each_other", "in 2015", "in 2016", "event:21"),
+        ("state", "They have quarrelled over their grandmother's clock, and "
+         "do not speak. It is Nadia who adds up what Petra earns and spends.",
+         "They are on speaking terms again, and Petra has their "
+         "grandmother's clock.", "episode:71", "episode:72"),
+        ("for_each_other", "Nadia does Petra's accounts, and sends them to "
+         "her each quarter.", "Petra's accounts are done by an accountant "
+         "now, and Nadia minds her tomatoes when she is away.", "episode:72",
+         "episode:73"),
+        line="Cousins, and as near to each other as sisters.")],
+    "first-of-two": [updates(
+        ("facts", "", "With Greta, the two run a market stall at Pell, where "
+         "they sell second-hand music.", "episode:74"),
+        line="Two of the three who have a stall at Pell.")],
+    "between-the-two": [updates(
+        ("state", "from the war.", "from the war. For Mr Quill, who will be "
+         "eighty on 30 May 2027, they are making a crossword.",
+         "episode:77"),
+        ("facts", "", "The talks before breakfast are those that Orrin says "
+         "he likes best.", "episode:75"),
+        left_out=["episode:76", "episode:78"])]}
 
 # What passes the checks of the known limits that the recording does not. The
 # first is what the same model answered in another pass. No live answer passed
@@ -621,6 +913,9 @@ PASSES = {
     ("four-days", "the-vet"): says("Pennock", "Pennock", "Pennock, the vet",
                                    3)}
 PASSES["correction", "only-the-setting"] = joined_with(101, 34)
+# What about half of the live answers say too.
+PASSES["made-untrue", "nothing-of-what-was"] = puts(
+    r" He was the second engineer of the ferry Petrel at Kell\.", "")
 
 
 def _recorded(name):
@@ -638,6 +933,8 @@ def _outcome(name, answers):
 @pytest.mark.parametrize("which", CHECKS, ids="/".join)
 def test_each_check_passes_on_an_answer_and_fails_on_it_altered(which):
     name, check = which
+    if which in HELD_BEFORE:
+        return
     answers = _recorded(name)
     if which in PASSES:
         assert _outcome(name, copy.deepcopy(answers))[check] is False
@@ -682,7 +979,7 @@ def test_a_price_named_as_wrong_is_no_fact_and_is_not_left_out_either(named):
 
 def test_every_check_has_what_fails_it_and_every_case_its_recording():
     assert {(name, check) for name, held in FAILS.items() for check in held
-            } == set(CHECKS)
+            } == set(CHECKS) - HELD_BEFORE
     assert {path.stem for path in sources.RECORDED.glob("*.json")} == \
         set(CASES)
 
@@ -690,7 +987,8 @@ def test_every_check_has_what_fails_it_and_every_case_its_recording():
 def test_every_case_with_a_check_that_is_demanded_is_told_in_other_words():
     """Those of extract that have a known limit too are not."""
     assert set(IN_OTHER_WORDS) == {
-        "correction", "said-and-put-right-by-the-other"} | {
+        "correction", "said-and-put-right-by-the-other", "made-untrue",
+        "day-passed", "no-longer"} | {
         case.name for case in CASES.values()
         if not any(check.limit for check in case.checks)}
 
@@ -729,9 +1027,10 @@ def test_a_case_of_extract_ends_with_extract(monkeypatch):
 
 
 def test_a_pass_of_each_other_set_is_a_call_a_case():
-    assert [each.name for each in SETS] == ["extract", "decide",
-                                            "decide_event"]
-    assert [len(each.cases) for each in SETS[1:]] == [7, 5]
+    assert [each.name for each in SETS] == [
+        "extract", "decide", "decide_event", "update_entity_profile",
+        "update_relationship_profile"]
+    assert [len(each.cases) for each in SETS[1:]] == [7, 5, 6, 3]
     assert {len(_recorded(case.name)) for each in SETS[1:]
             for case in each.cases} == {1}
 
@@ -786,7 +1085,8 @@ def test_the_command_runs_the_recordings_and_calls_nothing(capsys):
         told.count("0 of 1  not-from-his-line (known limit)") + \
         told.count("0 of 1  still-shut (known limit)") + \
         told.count("0 of 1  the-vet (known limit)") + \
-        told.count("0 of 1  only-the-setting (known limit)") == 4
+        told.count("0 of 1  only-the-setting (known limit)") + \
+        told.count("0 of 1  nothing-of-what-was (known limit)") == 5
 
 
 def test_a_check_that_drops_and_a_case_cut_short_have_codes_of_their_own(
@@ -815,7 +1115,7 @@ def test_the_command_runs_the_sets_and_the_cases_that_are_named(capsys):
         f"decide_event {case.name}" for case in SETS[2].cases]
     assert listed("requests", "cause") == ["decide requests",
                                            "extract cause"]
-    assert len(listed()) == len(CASES) == 37
+    assert len(listed()) == len(CASES) == 46
 
 
 def test_the_command_says_why_an_answer_was_refused(tmp_path, capsys):

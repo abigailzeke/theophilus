@@ -1,0 +1,48 @@
+{
+ "calls": [
+  {
+   "function": "update_entity_profile",
+   "seconds": 8.6,
+   "prompt_characters": 7540,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3773,
+    "written": 770
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "state",
+      "find": "She is training for the half marathon at Pell, which she will run on 21 February 2027. ",
+      "replace": "",
+      "because": [
+       "episode:61"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "She has bronchitis, and coughs through the night. ",
+      "replace": "",
+      "because": [
+       "episode:62"
+      ]
+     },
+     {
+      "part": "facts",
+      "find": "Her great-grandfather built the lighthouse at Kell.",
+      "replace": "Her great-grandfather built the lighthouse at Kell. Her surname is Ellingham, which was her mother's.",
+      "because": [
+       "episode:64"
+      ]
+     }
+    ],
+    "name": null,
+    "other_names": null,
+    "line": null,
+    "left_out": [
+     "episode:63"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "calls": [
+  {
+   "function": "update_entity_profile",
+   "seconds": 4.1,
+   "prompt_characters": 6663,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3466,
+    "written": 204
+   },
+   "answer": {
+    "edits": [],
+    "name": null,
+    "other_names": null,
+    "line": null,
+    "left_out": [
+     "episode:65",
+     "episode:66"
+    ]
+   }
+  }
+ ]
+}

@@ -1,0 +1,39 @@
+{
+ "calls": [
+  {
+   "function": "update_relationship_profile",
+   "seconds": 8.7,
+   "prompt_characters": 7086,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3583,
+    "written": 800
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "state",
+      "find": "",
+      "replace": "Nadia and Orrin are making up a crossword for Mr Quill's eightieth birthday, which is on 30 May 2027.",
+      "because": [
+       "episode:77"
+      ]
+     },
+     {
+      "part": "for_each_other",
+      "find": "Nadia tells Orrin what the weather smells of, since he has no other way to know.",
+      "replace": "Nadia tells Orrin what the weather smells of, since he has no other way to know. Orrin has told Nadia that he likes their talks before breakfast best of all.",
+      "because": [
+       "episode:75"
+      ]
+     }
+    ],
+    "line": null,
+    "left_out": [
+     "episode:76",
+     "episode:78"
+    ]
+   }
+  }
+ ]
+}
