@@ -73,6 +73,14 @@ def mind(*updates, updates_otherwise=taken_in, **more):
                  updates_otherwise=updates_otherwise, **more)
 
 
+def theirs(*joins, by):
+    """A decision by which these episodes change what Mara and Joan are to
+    each other, so that an event that has one goes to the two."""
+    return decision(*joins, relationships=[{
+        "first": 2, "second": 3, "because": [f"episode:{each}"
+                                             for each in by]}])
+
+
 def told_of(run):
     """Each update that was asked for: whose profile it was of, and the
     records that it was told of."""
@@ -383,10 +391,36 @@ def test_of_many_episodes_that_one_event_joined_the_newest_ten_are_given(
     assert waits(run) == {} and nothing_is_due(run)
 
 
-def test_an_event_that_comes_to_be_about_two_leaves_the_profile_of_one(runs):
-    """The two take it in, and the one is made again, which has nothing to
-    take in."""
-    run = runs(mind(decides=[decision(), decision((None, 1, 2)), known,
+@pytest.mark.parametrize("first, second, name", [
+    ("Mara: She fell on the seventeenth.",
+     "Joan and Mara: She fell on the fourteenth.", "Mara"),
+    ("I was operated on the left knee.",
+     "Mara and Ines: It was the right knee.", "Ines")],
+    ids=["somebody else's", "the user's own"])
+def test_what_is_put_right_of_one_person_is_put_right_in_their_profile(
+        runs, first, second, name):
+    """Whoever else is a subject of what puts it right. The profile of the two
+    is told of nothing, since it would leave out what is of one alone."""
+    run = runs(mind(decides=[decision(), decision((None, 1, 2)), known])
+               ).start()
+    run.say(first)
+    run.run()
+    run.say(second)
+    assert run.run()["left_stale"] == 0
+    assert told_of(run)[1:] == [(name, ["episode:1", "event:1"])]
+    assert run.model.updated[-1].part("changed_records") == [
+        f"[episode:1] was: {first}",
+        "[event:1] said on 2026-12-07: Known of 1 2."]
+    row = profile(run, name)
+    assert (row["facts"], row["stale"]) == ("Known of 1 2.", False)
+    assert waits(run) == {} and rows(run, "SELECT * FROM relationships") == []
+
+
+def test_an_event_that_comes_to_be_of_two_leaves_the_profile_of_one(runs):
+    """By the pair that a decision names. The two take it in, and the one is
+    made again, which has nothing to take in: it is told what holds now, and
+    with whom that is kept."""
+    run = runs(mind(decides=[decision(), theirs((None, 1, 2), by=[2]), known,
                              decision((1, 3))])).start()
     for text in ("Mara: She paints.", "Mara and Joan: They paint."):
         run.say(text)
@@ -395,6 +429,7 @@ def test_an_event_that_comes_to_be_about_two_leaves_the_profile_of_one(runs):
                                 ("Mara", ["episode:1", "event:1"])]
     assert run.model.updated[-1].part("changed_records") == [
         "[episode:1] was: Mara: She paints.",
+        "[event:1] said on 2026-12-07: Known of 1 2.",
         "[event:1] is kept with Mara and Joan now"]
     assert profile(run, "Mara")["facts"] == ""
     assert profile(run, "Mara", "Joan")["facts"] == "Known of 1 2."
@@ -403,7 +438,8 @@ def test_an_event_that_comes_to_be_about_two_leaves_the_profile_of_one(runs):
     run.say("Mara and Joan: Will you call them painters?")
     run.run()
     assert run.model.updated[-1].part("changed_records") == [
-        "[event:1] was: Known of 1 2.", "[event:1] is kept in no profile now"]
+        "[event:1] was: Known of 1 2.", "[event:1] is now: Known of 1 2 3.",
+        "[event:1] is kept in no profile now"]
     assert profile(run, "Mara", "Joan")["facts"] == ""
 
 
@@ -413,8 +449,8 @@ def test_what_has_left_a_profile_waits_for_the_other_all_the_same(runs,
                                                                   answer):
     """Whatever the one answers that it has left, which is asked first, since
     it takes something else in; and though a stop comes between."""
-    first = runs(mind(decides=[decision(), decision((None, 1, 2)), known])
-                 ).start()
+    first = runs(mind(decides=[decision(), theirs((None, 1, 2), by=[2]),
+                               known])).start()
     first.say("Mara: She paints.")
     first.run()
     first.say("Mara and Joan: They paint.", "Mara: She bakes.")
@@ -539,7 +575,7 @@ def test_a_plan_that_has_left_a_profile_is_no_more_a_plan_of_its(runs):
     """Though the profile rests on it still, by the edit that took it out."""
     today = [7]
     run = runs(mind(decides=[
-        decision(), decision((None, 1, 2)),
+        decision(), theirs((None, 1, 2), by=[2]),
         lambda asked: known(asked, **{"from": "2026-12-09"})]),
         clock=lambda: MADE.replace(day=today[0])).start()
     _planned(run, "Mara: She sails on the ninth.", "2026-12-09")
@@ -1164,11 +1200,12 @@ def test_a_profile_that_is_made_again_in_two_calls_goes_on_after_a_stop(
     """In the same run, of which it is one of those that it may make
     again."""
     monkeypatch.setattr(limits, "MADE_AGAIN", 1)
-    first = runs(mind(decides=[decision(), decision(
-        (None, 1, 3), (None, 2, 4)), known])).start()
+    first = runs(mind(decides=[decision(), theirs(
+        (None, 1, 3), (None, 2, 4), by=[3, 4]), known])).start()
     first.say("Mara: She paints.", "Mara: She bakes.")
     first.run()
-    _narrow(monkeypatch, 1)
+    # Of what is kept with others now there are three lines.
+    monkeypatch.setattr(limits, "RECORDS", 36)
     first.say("Mara and Joan: They paint.", "Mara and Joan: They bake.")
     first.model.updates.extend([taken_in] * 2)
     first.model.updates_otherwise = first.model.waits
@@ -1187,8 +1224,8 @@ def test_a_profile_that_is_made_again_in_two_calls_goes_on_after_a_stop(
 
 def test_a_marked_profile_is_refused_once_in_a_run_however_it_is_cut(runs):
     """So that the next run asks about it once more, all of it together."""
-    run = runs(mind(decides=[decision(), decision(
-        (None, 1, 3), (None, 2, 4)), known])).start()
+    run = runs(mind(decides=[decision(), theirs(
+        (None, 1, 3), (None, 2, 4), by=[3, 4]), known])).start()
     run.say("Mara: She paints.", "Mara: She bakes.")
     run.run()
     run.say("Mara and Joan: They paint.", "Mara and Joan: They bake.")
@@ -1198,7 +1235,7 @@ def test_a_marked_profile_is_refused_once_in_a_run_however_it_is_cut(runs):
         del run.model.updated[:]
         assert run.run()["left_stale"] == 1
         assert rows(run, "SELECT tries FROM refused_profiles") == [(tries,)]
-        assert [len(each.part("changed_records")) // 2 for each in
+        assert [len(each.part("changed_records")) // 3 for each in
                 run.model.updated if each.function ==
                 "update_entity_profile"] == calls
     assert nothing_is_due(run)
@@ -1293,7 +1330,7 @@ def test_what_marked_a_profile_and_went_elsewhere_leaves_it_as_it_stands(
     """What was refused of one has come to be of two since. Nothing is left to
     tell the one, whose next version says the same with no call."""
     run = runs(mind(*[DECLINED] * 6, decides=[
-        decision(), decision((None, 1, 2)), known])).start()
+        decision(), theirs((None, 1, 2), by=[2]), known])).start()
     run.say("Mara: She paints.")
     assert run.run()["left_stale"] == run.run()["left_stale"] == 1
     run.say("Mara and Joan: They paint.")
@@ -1308,7 +1345,8 @@ def test_a_profile_that_nothing_marks_any_longer_gives_a_run_to_do(
         runs, monkeypatch):
     """Where the run that saw to what marked it could make none again."""
     run = runs(mind(*[DECLINED] * 6, updates_otherwise=DECLINED, decides=[
-        decision((None, 1, 2)), known, decision((1, 3)), known])).start()
+        decision((None, 1, 2)), known, theirs((1, 3), by=[3]), known])
+        ).start()
     run.say("Mara: She paints.", "Mara: She paints well.")
     run.run(), run.run()
     monkeypatch.setattr(limits, "MADE_AGAIN", 0)

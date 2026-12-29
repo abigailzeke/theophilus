@@ -9,6 +9,7 @@ import time
 from collections import deque
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from itertools import zip_longest
 from typing import NamedTuple
 
 import jsonschema
@@ -169,12 +170,14 @@ def taken_in(asked):
     any longer. What has changed takes the place of what the facts say by
     it."""
     facts, was, edits = asked.part("profile_facts"), [], []
-    for line in filter(None, asked.part("changed_records")):
+    lines = [*filter(None, asked.part("changed_records"))]
+    for line, after in zip_longest(lines, lines[1:], fillvalue=""):
         id, said = line[1:].split("] ", 1)
         told, _, text = said.partition(": ")
         if told in ("was", "its day has passed"):
             was.append((id, text))
-        if told == "was":
+        # How it is now is followed by with whom it is kept, where it has gone.
+        if told == "was" or "] is kept " in after:
             continue
         gone = told.startswith(("is kept", "its day"))
         finds = [each for each in was if each[1] in facts] or [(id, "")] * (

@@ -319,7 +319,7 @@ def test_an_event_is_what_its_episodes_are(memory, database):
         (date(2026, 11, 1), date(2026, 12, 1)), (1, 4, 3, 2), 1, 1, True,
         (date(2026, 12, 7), date(2026, 12, 8), date(2026, 12, 9)),
         {joan: "Joan", mara: "Mara", 1: "Ines"},
-        ("oslo", "Bergen", "The Petrel"), {}, (1, mara), False, True)
+        ("oslo", "Bergen", "The Petrel"), {}, (1,), False, True)
     assert [*held.names] == [joan, mara, 1]
     memory.record_message(**said("k", "a", name="Zoe"))
     assert _held(database).names[1] == "Zoe"
@@ -363,23 +363,37 @@ def test_an_event_is_lasting_when_one_of_its_episodes_is(memory, database):
     assert _held(database).lasting is True
 
 
-def test_an_event_says_whom_it_is_about_and_not_whom_it_only_names(memory,
-                                                                   database):
-    """By any one of its episodes, whatever the others say of them, and in
-    each version by its own."""
+def test_an_event_is_about_whom_its_first_telling_is(memory, database):
+    """And not whom that only names. Whatever joins it since changes nothing of
+    that, though it was said before all the others, or was known before them
+    and was in no event."""
+    _on_days(memory, 7, 8, 9)
+    mara, joan = person(database, "Mara"), person(database, "Joan")
+    ids = [told(database, messages=(message,), about=about, names=names)
+           for message, about, names in (
+               (2, (1, joan), ()), (3, (joan,), (mara,)),
+               # Of a message that was read late.
+               (1, (mara, joan), ()), (3, (1,), ()))]
+    event = joined(database, ids[1], ids[2])
+    assert _held(database).episodes == (3, 2)
+    for joins in ((), (ids[3],), (ids[0],)):
+        joined(database, *joins, event=event)
+        assert _held(database).about == (joan,)
+    assert _held(database).episodes == (3, 1, 2, 4)
+
+
+def test_an_event_about_things_alone_comes_to_be_about_the_first_that_is_named(
+        memory, database):
     record(memory, "a")
     mara, joan = person(database, "Mara"), person(database, "Joan")
-    ids = [told(database, about=(joan,), names=(mara,)),
-           told(database, about=(), names=(1,), mentions=("Oslo",)),
-           told(database, about=(1, mara), names=(joan,)),
-           told(database, about=(), names=(mara,), mentions=("Oslo",))]
-    event = joined(database, *ids[:2])
-    assert _held(database).about == (joan,)
-    joined(database, ids[2], event=event)
-    assert _held(database).about == (1, mara, joan)
-    assert _held(database, 1, 1).about == (joan,)
-    joined(database, ids[3], told(database, about=(), mentions=("Oslo",)))
-    assert _held(database, 2).about == ()
+    of_things = [told(database, about=(), names=(mara,), mentions=("Oslo",))
+                 for _ in range(2)]
+    event = joined(database, *of_things)
+    assert _held(database).about == ()
+    for about in ((mara, 1), (joan,)):
+        joined(database, told(database, about=about), event=event)
+        assert _held(database).about == (1, mara)
+    assert _held(database, 1, 1).about == ()
 
 
 @pytest.mark.parametrize("kinds, asks, happened", [

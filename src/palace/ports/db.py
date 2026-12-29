@@ -569,10 +569,13 @@ class Event(NewEvent):
     these is there once, in the order in which an episode last had it, and as
     that one has it: the last is the newest, and the last day is that of the
     last episode. what has what each of the mentions is, as Episode has it,
-    though the episode that gave it be in no event. about has the numbers of
-    the people whom one of its episodes is about, in their order; asks is
-    whether one of these is a lasting request, and happened whether one is a
-    happening."""
+    though the episode that gave it be in no event. asks is whether one of its
+    episodes is a lasting request, and happened whether one is a happening.
+
+    about has the numbers of the people whom its first telling is about, in
+    their order: that of the episodes of its first version which the memory was
+    told first, whomever one that has joined them since is about. Where none of
+    these is about a person, it is the first of the others that is."""
 
     number: int
     version: int

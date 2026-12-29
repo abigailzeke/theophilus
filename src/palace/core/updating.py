@@ -87,11 +87,10 @@ def changed(event: Event, was: str,
     """An event that the profile rests on, and that has another version since
     it said was, which the profile took in. kept_with are the names of those
     in whose profile it is kept by now, where that is another, or none where
-    it is kept in no profile."""
-    return Record(event, (was_line(event, was),
-                          is_now_line(event) if kept_with is None else
-                          kept_with_line(event, kept_with)),
-                  (id_of(event),))
+    it is kept in no profile. What holds now is told then too, since the
+    profile may say of it what never was so."""
+    return Record(event, (was_line(event, was), is_now_line(event),
+                          *_kept(event, kept_with)), (id_of(event),))
 
 
 def joined_since(episode: Episode, event: Event,
@@ -99,9 +98,12 @@ def joined_since(episode: Episode, event: Event,
     """A loose episode that the profile rests on, and the event that has
     joined it since, which stands in its place."""
     return Record(event, (was_line(episode, episode.text),
-                          taken_in_line(event) if kept_with is None else
-                          kept_with_line(event, kept_with)),
+                          taken_in_line(event), *_kept(event, kept_with)),
                   (id_of(event), id_of(episode)))
+
+
+def _kept(event: Event, kept_with: Sequence[str] | None) -> tuple[str, ...]:
+    return () if kept_with is None else (kept_with_line(event, kept_with),)
 
 
 def day_passed(record: Episode | Event) -> Record:

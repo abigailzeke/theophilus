@@ -130,8 +130,16 @@ def _each_part(asked, beyond=None, unkept=None):
 
 def _one_thing(asked):
     """As by_topic, where each version of an event says how many tell of it,
-    and what no profile takes stays in it."""
+    and what no profile takes stays in it. Every other episode that names the
+    user and somebody else changes what the two are to each other, so that an
+    event which it joins goes to them."""
     answer = by_topic(asked)
+    if asked.function == "decide":
+        answer["relationships"] = [
+            {"first": 1, "second": int(other[1]),
+             "because": [f"episode:{number_of(line)}"]}
+            for line in asked.part("episodes") if number_of(line) % 2 and
+            (other := re.search(r", entities 1 (\d+)", line))]
     for each in answer.get("events", ()):
         told = asked.joins[each["join"]]
         lines = [line for line in asked.part("joins") if UNKEPT in line]

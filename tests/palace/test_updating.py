@@ -150,9 +150,11 @@ def test_a_record_stands_by_what_became_of_it():
                 "[event:5] is now: Mara bought the flat."], ["event:5"]),
             (changed(ends, "Mara rents it.", ["Ines", "Leo"]), [
                 "[event:5] was: Mara rents it.",
+                "[event:5] is now: Mara bought the flat.",
                 "[event:5] is kept with Ines and Leo now"], ["event:5"]),
             (changed(ends, "Mara rents it.", []), [
                 "[event:5] was: Mara rents it.",
+                "[event:5] is now: Mara bought the flat.",
                 "[event:5] is kept in no profile now"], ["event:5"]),
             (joined_since(rents, ends), [
                 "[episode:31] was: Mara rents a flat.",
@@ -160,6 +162,7 @@ def test_a_record_stands_by_what_became_of_it():
              ["event:5", "episode:31"]),
             (joined_since(rents, ends, ["Leo"]), [
                 "[episode:31] was: Mara rents a flat.",
+                "[event:5] said on 2026-12-07: Mara bought the flat.",
                 "[event:5] is kept with Leo now"],
              ["event:5", "episode:31"]),
             (day_passed(rents), ["[episode:31] its day has passed: Mara "
@@ -281,8 +284,10 @@ def test_with_every_part_at_its_bound_a_prompt_is_within_the_whole():
 
 
 def test_what_is_broken_in_a_profile_takes_its_room_from_the_records():
-    """And the longest record there may be still has room beside it."""
-    records = [new(replace(FULL_EVENT, number=n)) for n in range(1, 9)]
+    """And the longest record there may be still has room beside it, which is
+    of an event that is kept with two others now."""
+    records = [changed(replace(FULL_EVENT, number=n), "w" * limits.EVENT,
+                       [LONGEST, LONGEST]) for n in range(1, 9)]
     plain = _long(limits.PROFILE * 4).entity.profile
     # The most backslashes that a profile which can be read whole may have.
     broken = replace(plain, facts="\n\n".join(
@@ -360,7 +365,7 @@ def test_nothing_that_is_stored_passes_for_the_prompt_round_it():
     # Each stored text stays on its line, and no line of a part begins as a
     # record's.
     assert [re.match(r"\[\w+:\d+\]", line) is not None
-            for line in part(prompt, "changed_records")] == [True] * 7
+            for line in part(prompt, "changed_records")] == [True] * 8
     assert len(part(prompt, "new_records")) == 1
     for each in THREE:
         told = part(prompt, f"profile_{each}")

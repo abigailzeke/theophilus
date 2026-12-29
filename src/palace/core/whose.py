@@ -2,8 +2,10 @@
 holds; and how it begins to wait for that profile to take it in.
 
 A profile is of one person, or of two, and each thing is in one at the most.
-It is said nowhere which, since the next version of an event may be about more
-people than the one before, and so is asked each time that it matters."""
+An event stays with whom its first telling is about, so that what puts it right
+reaches the profile that has it, whoever else that is about. Only a decision
+that names two for it moves it to theirs. It is said nowhere where a thing is,
+and so is asked each time that it matters."""
 
 from palace.core.standing import ASKED
 from palace.ports.db import Episode, Event, Unit, Whose
@@ -16,9 +18,9 @@ def whose(unit: Unit, thing: Event | Episode) -> Whose | None:
 
     Where a decision said that it changes what two are to each other, it is
     theirs, and of several pairs that of the one that was named first. Else it
-    is the one's whom it is about; or of more, that of the two of them whom the
-    memory has known longest, by their IDs. The two may have no relationship
-    yet."""
+    is the one's whom it is about, an event by its first telling; or of more,
+    that of the two of them whom the memory has known longest, by their IDs.
+    The two may have no relationship yet."""
     if isinstance(thing, Event):
         about, asks, episodes = thing.about, thing.asks, thing.episodes
     else:

@@ -8,9 +8,10 @@ over until that is answered.
 What is otherwise since is known by the marks of the current version, each of
 which names what has changed under it: an event that the profile rests on, or
 that has joined an episode which it does. It is given as it was, by what the
-profile took in of it last, and as it is, or by whom it is kept with now. The
-marks are of one version, so that a profile is told of nothing twice that it
-has answered for, though it answered that nothing of it changes.
+profile took in of it last, and as it is; and where it has gone to another
+profile, with whom it is kept now is said beside. The marks are of one version,
+so that a profile is told of nothing twice that it has answered for, though it
+answered that nothing of it changes.
 
 A plan whose day has passed since an update last made the profile is told of
 once too, beside whatever else there is. By itself it is no reason to ask.

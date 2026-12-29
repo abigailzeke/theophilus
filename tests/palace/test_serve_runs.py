@@ -253,7 +253,7 @@ def test_a_profile_is_brought_up_to_date_once_however_the_service_ended(
             "profile"]["facts"] == "All that is known of the harbour."
         service.host.call("record_message", **said(
             "again", "The harbour", time="2026-12-08T09:00:00+08:00"))
-        plan["lasts"] = "both"
+        plan["theirs"] = True
     waits = f"update_{'relationship' if where == 'of two' else 'entity'}" \
             f"_profile"
     service.program.does(**plan, waits=waits)

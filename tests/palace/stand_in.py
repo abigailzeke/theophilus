@@ -44,6 +44,8 @@ class StandIn:
              thing
     pairs    whether it answers decide with each two of the new episodes as
              one thing, from the first two on
+    theirs   whether it says there that the new episodes change what the user
+             and the agent are to each other
     waits    the one function that it answers by waiting for ever
     hangs    the numbers of messages: extract that is given any of these is
              answered so too
@@ -177,7 +179,7 @@ def _function(prompt):
         if f"<{tag}>\n" in prompt), "extract")
 
 
-def _answered(prompt, joins, pairs, lasts):
+def _answered(prompt, joins, pairs, lasts, theirs):
     """The events of a run of Claude Code that answers it."""
     function = _function(prompt)
     if function.startswith("update"):
@@ -200,7 +202,10 @@ def _answered(prompt, joins, pairs, lasts):
                             zip(new[::2], new[1::2])] if pairs else
                   [{"event": next(iter(events), None),
                     "episodes": episodes}] * joins,
-                  "relationships": [], "moments": [], "pending": []}
+                  "relationships": [{
+                      "first": 1, "second": 2, "because": [
+                          f"episode:{number}" for number in new]}] * theirs,
+                  "moments": [], "pending": []}
     else:
         output = _extracted(prompt, lasts)
     return [{"type": "system", "subtype": "init", "model": "small"},
@@ -278,7 +283,8 @@ def _run(folder, arguments):
     if plan.get("extracts") and not waits:
         events = NOT_VALID if refuses else \
             _answered(given, *(plan.get(each, False)
-                               for each in ("joins", "pairs", "lasts")))
+                               for each in ("joins", "pairs", "lasts",
+                                            "theirs")))
     for event in events:
         print(event if isinstance(event, str) else json.dumps(event),
               flush=True)

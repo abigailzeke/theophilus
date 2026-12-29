@@ -1209,11 +1209,24 @@ class SqliteUnit(Unit):
             f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}",
             this).fetchall()
         people = self._execute(
-            f"SELECT entity, name, subject FROM {_OF_AN_EVENT} "
+            f"SELECT entity, name FROM {_OF_AN_EVENT} "
             f"JOIN episode_entities AS named ON named.episode = episodes.id "
             f"JOIN entity_profiles ON entity_profiles.id = entity "
             f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
             this).fetchall()
+        # An episode's number says when the memory was told it, and the log
+        # when it was said, which for one that was read late is another.
+        about = tuple(entity for entity, in self._execute(
+            """SELECT entity FROM episode_entities
+            WHERE subject AND episode = (
+                SELECT episode FROM event_episodes AS held
+                    JOIN episode_entities AS named USING (episode)
+                WHERE event = ? AND version = ? AND subject
+                ORDER BY EXISTS (SELECT 1 FROM event_episodes AS made
+                    WHERE (made.event, made.version, made.episode)
+                        = (held.event, 1, held.episode)) DESC, episode
+                LIMIT 1)
+            ORDER BY entity""", this))
         mentions = tuple(in_turn(name for name, in self._execute(
             f"SELECT name FROM {_OF_AN_EVENT} "
             f"JOIN episode_mentions AS named "
@@ -1227,13 +1240,12 @@ class SqliteUnit(Unit):
             any(lasting for _, lasting, _, _ in episodes),
             tuple(map(date.fromisoformat, _last_had(
                 (day, day) for _, _, day, _ in episodes))),
-            _last_had((entity, name) for entity, name, _ in people),
+            _last_had(people),
             mentions, _said(self._execute(
                 f"SELECT value ->> 0, "
                 f"({_said_to_be('value ->> 1')}) FROM json_each(?)",
                 (_json([(name, alike(name)) for name in mentions]),))),
-            tuple(sorted({entity for entity, _, subject in people
-                          if subject})),
+            about,
             any(lasting and kind == "asked"
                 for _, lasting, _, kind in episodes),
             any(kind == "happened" for *_, kind in episodes))
