@@ -208,9 +208,9 @@ class Extract(Function):
         of their first messages and not as the answer lists them: what one of
         them says that a thing is, is held against what was said before it."""
         making = made_now(unit, self._clock, FUNCTION, None)
-        ids = {alike(each["name"]): unit.add_entity(None, _profile(each),
-                                                    making)
-               for each in answer["new_entities"]}
+        ids = {alike(each["name"]): unit.add_entity(
+            None, each["name"], _others(each), Profile(each["line"]), making)
+            for each in answer["new_entities"]}
         times = {each.number: each.time for each in messages}
         for each in sorted(answer["episodes"],
                            key=lambda each: min(each["messages"])):
@@ -476,11 +476,11 @@ def _step(segment: Segment, answer: Any) -> NewStep:
                    segment.cut_by, answer)
 
 
-def _profile(person: Any) -> Profile:
-    """The first version of a person's profile, with each other name once."""
+def _others(person: Any) -> tuple[str, ...]:
+    """The other names of a person of an answer, each once."""
     others = {alike(name): name for name in person["other_names"]
               if alike(name) != alike(person["name"])}
-    return Profile(person["name"], tuple(others.values()), person["line"])
+    return tuple(others.values())
 
 
 def _episode(held: Any, run: int, ids: dict[str, int], times: dict[int, Any],

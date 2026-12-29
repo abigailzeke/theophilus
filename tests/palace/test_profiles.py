@@ -293,13 +293,15 @@ def test_a_profile_is_given_as_it_is_and_as_each_version_has_it(people):
     """Of a person and of two, whichever of these is named first."""
     parts = {"facts": "One.\n\nTwo.", "state": "Now.", "essence": "Ever."}
     assert _next(people, (MARA,), facts="One.") == 2
-    assert _next(people, (MARA,), **parts, name="Mara Ro") == 3
+    assert _next(people, (MARA,), **parts) == 3
     assert _next(people, (MARA, JOAN), **parts, for_each_other="Bread.") == 2
-    mara = Profile("Mara", (), "Someone.")
+    _write(people, "rename", MARA, "Mara Ro", ("Mara",))
+    mara = Profile("Someone.")
+    named = MARA, None, "Mara Ro", ("Mara",)
     assert _asked(people, "entity", MARA) == Entity(
-        MARA, None, 3, replace(mara, name="Mara Ro", **parts))
+        *named, 3, replace(mara, **parts))
     assert _asked(people, "entity", MARA, 2) == Entity(
-        MARA, None, 2, replace(mara, facts="One."))
+        *named, 2, replace(mara, facts="One."))
     assert _asked(people, "entity", 1).role == "user"
     sisters = RelationshipProfile("Sisters.")
     whole = Pair(2, MARA, JOAN, 2, replace(sisters, **parts,
@@ -342,8 +344,9 @@ def test_a_profile_rests_on_the_sources_of_every_version_on_its_line(
 
 def test_when_a_profile_was_made_is_that_of_the_last_version_by_these(
         people):
-    """On its line alone, so that neither a new name nor what another version
-    took the place of counts, and at the offset it was made at."""
+    """On its line alone, so that neither what something else made nor what
+    another version took the place of counts, and at the offset it was made
+    at."""
     def next_at(hour, whose=(MARA,), **given):
         with people.writing() as unit:
             held = unit.entity(*whose) if len(whose) == 1 else unit.pair_of(
@@ -428,7 +431,7 @@ def test_what_rests_on_an_event_is_found_by_it_and_by_its_episodes(people):
 
 def test_a_mark_is_of_the_current_version_and_the_next_has_none(people):
     """One cause marks it once, whoever raises it again, and another once
-    more. A version that keeps the marks has every one."""
+    more."""
     event, third = Source(event=1, version=1), Source(episode=3)
     for whose, cause, by in (((MARA, JOAN), event, 1), ((JOAN,), third, 1),
                              ((JOAN,), event, "restore"), ((JOAN,), third,
@@ -454,10 +457,6 @@ def test_a_mark_is_of_the_current_version_and_the_next_has_none(people):
     assert not _asked(people, "is_marked", (JOAN,), 2)
     assert _asked(people, "is_marked", (MARA, JOAN), 1)
     assert not _asked(people, "is_marked", (MARA,), 1)
-    _write(people, "keep_marks", (JOAN,), 2)
-    assert marks() == [*held, (JOAN, None, 2, None, None, 3, 1, None),
-                       (JOAN, None, 2, 1, 1, None, None, "restore")]
-    assert _asked(people, "marked") == [(JOAN,)]
 
 
 def test_the_marked_come_by_the_last_episode_that_each_rests_on(people):

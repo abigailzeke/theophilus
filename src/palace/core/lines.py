@@ -17,14 +17,7 @@ from palace.core import limits
 from palace.core.ids import EPISODE, EVENT, shown_id
 from palace.core.limits import tokens
 from palace.core.quoting import LEFT_OUT, PART, on_one_line, quoted
-from palace.ports.db import (
-    Entity,
-    Episode,
-    Event,
-    Message,
-    Moment,
-    Profile,
-)
+from palace.ports.db import Entity, Episode, Event, Message, Moment
 
 _DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
          "Sunday")
@@ -86,27 +79,27 @@ def first_line(text: str) -> str:
     return on_one_line(line)
 
 
-def entity_line(number: int, profile: Profile) -> str:
+def entity_line(person: Entity) -> str:
     """A person. One whose line is left out is known by the names alone."""
-    line = profile.line and f": {on_one_line(profile.line)}"
-    return f"[{number}] {names_line(profile)}{line}"
+    line = person.profile.line and f": {on_one_line(person.profile.line)}"
+    return f"[{person.number}] {names_line(person)}{line}"
 
 
-def names_line(profile: Profile) -> str:
+def names_line(person: Entity) -> str:
     """What a person is called. Of many other names the last are given, which
     were given last."""
-    names = on_one_line(profile.name)
-    if profile.other_names:
-        others = profile.other_names[-limits.OTHER_NAMES:]
-        names += f", also {', '.join(map(on_one_line, others))}"
-    return names
+    called = on_one_line(person.name)
+    if person.other_names:
+        others = person.other_names[-limits.OTHER_NAMES:]
+        called += f", also {', '.join(map(on_one_line, others))}"
+    return called
 
 
 def names_of_the_parties(entities: Iterable[Entity]) -> dict[str, str]:
     """What a prompt calls the user and the agent, by these two words, of all
     whom the memory knows. One that has said nothing yet has no name."""
     return {"user": "the user", "agent": "the agent"} | {
-        each.role: on_one_line(each.profile.name)
+        each.role: on_one_line(each.name)
         for each in entities if each.role}
 
 
@@ -117,10 +110,10 @@ def mention_line(name: str, what: str | None, text: str) -> str:
     return f"{on_one_line(name)}{known}: {on_one_line(text)}"
 
 
-def person_line(number: int, profile: Profile) -> str:
+def person_line(person: Entity) -> str:
     """A person by name alone, where who is meant is known by the number."""
-    return (f"[{number}] {on_one_line(profile.name)}: "
-            f"{on_one_line(profile.line)}")
+    return (f"[{person.number}] {on_one_line(person.name)}: "
+            f"{on_one_line(person.profile.line)}")
 
 
 def relationship_line(first: int, second: int, line: str) -> str:

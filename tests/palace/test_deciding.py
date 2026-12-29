@@ -79,7 +79,7 @@ def test_more_people_than_their_room_holds_are_left_out_and_every_pair():
     people = [somebody(n, line=line, last=(n, n)) for n in range(3, 63)]
     held = _beside(batch, people, [related(1, 2, "a")])
     count = 2 + (limits.PEOPLE - sum(map(size, held.people[:2]))) // size(
-        person_line(60, people[-1].entity.profile))
+        person_line(people[-1].entity))
     assert len(held.people) == len(held.numbers) == count < 62
     assert _numbers(held.people)[:7] == [2, 1, 51, 39, 27, 15, 3]
     assert held.relationships == ()
@@ -209,8 +209,8 @@ def _full(over=None):
         rooms[over] += 1
     people = [*PARTIES, *(somebody(n, line="x" * 200)
                           for n in range(1_000, 1_006))]
-    left = rooms["people"] - _sizes(person_line(
-        each.entity.number, each.entity.profile) for each in people)
+    left = rooms["people"] - _sizes(person_line(each.entity)
+                                    for each in people)
     people.append(somebody(1_006, line="x" + _long("[1006] Person 1006: x",
                                                    left)))
     moments = [moment(n, "x" * 300, "x" * 300) for n in range(1, 6)]

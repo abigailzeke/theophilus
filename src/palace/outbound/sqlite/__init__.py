@@ -99,7 +99,7 @@ _COLUMNS = ("messages.id, messages.key, messages.time, messages.utc_offset, "
 _MOMENT = "what, note, kept_at, kept_offset, last_message, moment, version"
 _CURRENT_MOMENT = "what, note, time, utc_offset, last_message, id, version"
 
-_ENTITY = ("id, role, version, name, other_names, line, facts, state, "
+_ENTITY = ("id, role, name, other_names, version, line, facts, state, "
            "essence")
 _PAIR = ("relationships.id, first, second, version, line, facts, state, "
          "essence, for_each_other")
@@ -558,24 +558,29 @@ class SqliteUnit(Unit):
         return Instructions(number, text, tuple(
             Edit(**each) for each in json.loads(edits)), source)
 
-    def add_entity(self, role: str | None, profile: Profile,
+    def add_entity(self, role: str | None, name: str,
+                   other_names: Sequence[str], profile: Profile,
                    making: Making) -> int:
         [[number]] = self._execute(
-            "INSERT INTO entities (role) VALUES (?) RETURNING id",
-            (role,)).fetchall()
+            "INSERT INTO entities (role, name, other_names) VALUES (?, ?, ?) "
+            "RETURNING id", (role, name, _json(other_names))).fetchall()
         self.add_profile(number, 1, profile, making)
         return number
+
+    def rename(self, entity: int, name: str,
+               other_names: Sequence[str]) -> None:
+        self._execute("UPDATE entities SET name = ?, other_names = ? "
+                      "WHERE id = ?", (name, _json(other_names), entity))
 
     def add_profile(self, entity: int, version: int, profile: Profile,
                     making: Making) -> None:
         self._execute(
             "INSERT INTO entity_profile_versions (entity, version, made_at, "
-            "made_offset, made_by, made_from, name, other_names, line, "
-            "facts, state, essence) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "made_offset, made_by, made_from, line, facts, state, essence) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (entity, version, *_columns(making.time), making.by,
-             making.source, profile.name, _json(profile.other_names),
-             profile.line, profile.facts, profile.state, profile.essence))
+             making.source, profile.line, profile.facts, profile.state,
+             profile.essence))
 
     def party(self, role: str) -> Entity | None:
         row = self._execute(f"SELECT {_ENTITY} FROM entity_profiles "
@@ -756,14 +761,6 @@ class SqliteUnit(Unit):
                 f"INSERT INTO stale_marks ({_CAUSED}, run, command) "
                 f"VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (*mark, *(
                     (by, None) if isinstance(by, int) else (None, by))))
-
-    def keep_marks(self, whose: Whose, version: int) -> None:
-        self._execute(
-            f"INSERT INTO stale_marks ({_CAUSED}, run, command) "
-            f"SELECT entity, relationship, version + 1, event, event_version, "
-            f"episode, run, command FROM stale_marks "
-            f"WHERE entity IS ? AND relationship IS ? AND version = ? "
-            f"ORDER BY id", (*self._record_of(whose), version - 1))
 
     def is_marked(self, whose: Whose, version: int) -> bool:
         return bool(self._execute(
@@ -1097,7 +1094,7 @@ class SqliteUnit(Unit):
         time, offset, day, event = when
         entities = self._execute(
             "SELECT entity, subject, name FROM episode_entities "
-            "JOIN entity_profiles ON entity_profiles.id = entity "
+            "JOIN entities ON entities.id = entity "
             "WHERE episode = ? ORDER BY entity", (number,)).fetchall()
         mentions = self._execute(
             f"SELECT name, subject, what, ({_said_to_be('named.alike')}) "
@@ -1228,7 +1225,7 @@ class SqliteUnit(Unit):
         people = self._execute(
             f"SELECT entity, name FROM {_OF_AN_EVENT} "
             f"JOIN episode_entities AS named ON named.episode = episodes.id "
-            f"JOIN entity_profiles ON entity_profiles.id = entity "
+            f"JOIN entities ON entities.id = entity "
             f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
             this).fetchall()
         # By those that last alone. An episode's number says when the memory
@@ -1635,9 +1632,9 @@ def _kind(whose: Whose) -> str:
 
 def _entity(row: Sequence[Any]) -> Entity:
     """An entity from its row, by the columns of _ENTITY."""
-    number, role, version, name, others, *rest = row
-    return Entity(number, role, version, Profile(
-        name, tuple(json.loads(others)), *rest))
+    number, role, name, others, version, *held = row
+    return Entity(number, role, name, tuple(json.loads(others)), version,
+                  Profile(*held))
 
 
 def _pair(row: Sequence[Any]) -> Pair:

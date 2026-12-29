@@ -260,7 +260,7 @@ def naming(asked):
 def people_of(run):
     """The people that the memory knows, each by the names that it has."""
     with run.database.reading(60, lambda: False) as unit:
-        return [(each.profile.name, *each.profile.other_names)
+        return [(each.name, *each.other_names)
                 for each in unit.entities()]
 
 

@@ -16,6 +16,7 @@ from palace.ports.db import (
     Aside,
     At,
     DayStart,
+    Entity,
     NewStep,
     Place,
     Profile,
@@ -248,16 +249,18 @@ def test_what_belongs_to_an_episode_that_never_came_is_not_kept(connection,
 def _profile(connection, entity, version=1, **changed):
     row = {"entity": entity, "version": version, "made_at": AT,
            "made_offset": 480, "made_by": "'extract'",
-           "made_from": version - 1 or "NULL", "name": "'Zoe'",
-           "other_names": "'[]'", "line": "'Someone.'", "facts": "''",
-           "state": "''", "essence": "''", **changed}
+           "made_from": version - 1 or "NULL", "line": "'Someone.'",
+           "facts": "''", "state": "''", "essence": "''", **changed}
     _row(connection, "entity_profile_versions", **row)
 
 
-def _entity(connection, id=4, role="NULL", profile=True, **changed):
+def _entity(connection, id=4, role="NULL", profile=True, name="'Zoe'",
+            other_names="'[]'", **changed):
+    """An entity, and the first version of its profile, which has no name."""
     connection.execute("BEGIN")
     try:
-        _row(connection, "entities", id=id, role=role)
+        _row(connection, "entities", id=id, role=role, name=name,
+             other_names=other_names)
         if profile:
             _profile(connection, id, **changed)
         connection.execute("COMMIT")
@@ -276,7 +279,9 @@ def test_an_entity_is_there_with_the_first_version_of_its_profile(
     assert _count(connection, "entities") == 4
     for statement in ("UPDATE entities SET role = 'user' WHERE id = 4",
                       "DELETE FROM entities WHERE id = 4",
-                      "REPLACE INTO entities (id) VALUES (4)"):
+                      "UPDATE entities SET id = 7, name = 'Al' WHERE id = 4",
+                      "REPLACE INTO entities (id, name, other_names) "
+                      "VALUES (4, 'Al', '[]')"):
         with pytest.raises(driver.Error, match="an entity is never"):
             connection.execute(statement)
     for role in ("'user'", "'agent'"):
@@ -298,14 +303,31 @@ def test_a_name_of_two_hundred_characters_is_taken(connection, changed):
     assert _count(connection, "entities") == 4
 
 
-@pytest.mark.parametrize("changed", [
-    *({column: value} for column in ("name", "line") for value in (
-        LONGER, "''", "NULL", "'a' || char(10) || 'b'", "'a' || char(8233)",
-        "'a' || char(133)", "'a' || char(9)", "'a' || char(0)")),
+NO_LINES = (LONGER, "''", "NULL", "'a' || char(10) || 'b'",
+            "'a' || char(8233)", "'a' || char(133)", "'a' || char(9)",
+            "'a' || char(0)")
+NO_NAMES = [
+    *({"name": value} for value in NO_LINES),
     *({"other_names": value} for value in (
         f"json_array({LONGER})", "'[\"\"]'", "'[5]'", "'[null]'", "'{}'",
         "'none'", "NULL", "json_array('a', 'b' || char(10))",
-        "json_array('a' || char(1))")),
+        "json_array('a' || char(1))"))]
+
+
+@pytest.mark.parametrize("changed", NO_NAMES)
+def test_a_name_that_breaks_a_rule_is_refused_of_whoever_has_one(connection,
+                                                                 changed):
+    """Who is there is given no such name either, and keeps theirs."""
+    [[column, value]] = changed.items()
+    before = connection.execute("SELECT * FROM entities").fetchall()
+    with pytest.raises(driver.Error, match="CHECK|NOT NULL|a name |JSON"):
+        connection.execute(f"UPDATE entities SET {column} = {value} "
+                           f"WHERE id = 3")
+    assert connection.execute("SELECT * FROM entities").fetchall() == before
+
+
+@pytest.mark.parametrize("changed", [
+    *NO_NAMES, *({"line": value} for value in NO_LINES),
     {"facts": "NULL"}, {"state": "NULL"}, {"essence": "NULL"},
     {"made_by": "''"}, {"made_at": "'2026-12-07'"}, {"made_offset": 1440}])
 def test_a_profile_that_breaks_a_rule_is_refused(connection, changed):
@@ -316,13 +338,13 @@ def test_a_profile_that_breaks_a_rule_is_refused(connection, changed):
 
 def test_a_partys_name_may_hold_what_a_sender_s_does(connection):
     """All that record_message takes, which is one line too."""
-    held = "\x00\x01\t\x1f\x7f"
-    connection.execute(
-        "INSERT INTO entity_profile_versions SELECT entity, 2, made_at, "
-        "made_offset, made_by, 1, ?1, json_array(?1), line, '', '', '' "
-        "FROM entity_profile_versions WHERE entity = 1", (held,))
-    with pytest.raises(driver.Error, match="CHECK"):
-        _profile(connection, 1, 3, name="'a' || char(11)")
+    renamed = ("UPDATE entities SET name = ?1, other_names = json_array(?1) "
+               "WHERE id = ?2")
+    connection.execute(renamed, ("\x00\x01\t\x1f\x7f", 1))
+    with pytest.raises(driver.Error, match="a name is one line"):
+        connection.execute(renamed, ("a\x0b", 1))
+    with pytest.raises(driver.Error, match="a name holds no control"):
+        connection.execute(renamed, ("\x01", 3))
 
 
 def _relationship(connection, first=1, second=3, profile=True, **changed):
@@ -981,8 +1003,8 @@ def test_every_person_is_read_with_what_last_named_them(memory, database):
     people = _read(database, "people")
     assert [(each.entity.number, each.last) for each in people] == [
         (1, Place(3, 1)), (2, Place(3, 1)), (3, None)]
-    assert people[1].entity.profile == Profile("Mara", ("M.",),
-                                               "The user's sister.")
+    assert people[1].entity == Entity(mara, None, "Mara", ("M.",), 1,
+                                      Profile("The user's sister."))
     assert [each.entity for each in people] == _read(database, "entities")
 
 

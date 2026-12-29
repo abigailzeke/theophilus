@@ -151,12 +151,9 @@ class Instructions:
 @dataclass(frozen=True)
 class Profile:
     """What a version of the profile of an entity, which is a person, holds:
-    the name; the other names; the line that says who it is; and its three
-    parts, each prose, and empty while nothing is known. A name is one line
-    of 1 to 200 characters, and so is the line."""
+    the line that says who it is; and its three parts, each prose, and empty
+    while nothing is known. The line is one of 1 to 200 characters."""
 
-    name: str
-    other_names: tuple[str, ...]
     line: str
     facts: str = ""
     state: str = ""
@@ -165,11 +162,15 @@ class Profile:
 
 @dataclass(frozen=True)
 class Entity:
-    """An entity, with the version of its profile that is the current one.
-    role is user or agent for the two parties, and None for anyone else."""
+    """An entity, by the name that it has now, and its other names, with a
+    version of its profile, the current one where no other was asked for. No
+    version holds a name. role is user or agent for the two parties, and None
+    for anyone else. A name is one line of 1 to 200 characters."""
 
     number: int
     role: str | None
+    name: str
+    other_names: tuple[str, ...]
     version: int
     profile: Profile
 
@@ -512,7 +513,7 @@ class NewEpisode:
 
     messages are the numbers of those it came from, at least one. entities
     are those it names, by their numbers, and mentions the names of whatever
-    else it names, each a line as a profile's name is. Each has whether the
+    else it names, each a line as an entity's name is. Each has whether the
     episode is about it, as at least one is, and there are at most twelve of
     the two together. things has what some of these mentions are, by their
     names in mentions, where the episode is the one to say so: each a line of
@@ -724,11 +725,18 @@ class Unit(Protocol):
         there is none."""
         ...
 
-    def add_entity(self, role: str | None, profile: Profile,
+    def add_entity(self, role: str | None, name: str,
+                   other_names: Sequence[str], profile: Profile,
                    making: Making) -> int:
-        """Add an entity with the first version of its profile, and return
-        its number, which is above every other's. There is one of each
-        role."""
+        """Add an entity of this name and these other names, with the first
+        version of its profile, and return its number, which is above every
+        other's. There is one of each role."""
+        ...
+
+    def rename(self, entity: int, name: str,
+               other_names: Sequence[str]) -> None:
+        """Have an entity be called this, with these other names, in the
+        place of what it was called. Nothing else of the memory changes."""
         ...
 
     def add_profile(self, entity: int, version: int, profile: Profile,
@@ -840,11 +848,6 @@ class Unit(Protocol):
         under it, or by what it is to take in and was refused. by is the
         number of the run that raises the mark, or the name of the command
         that does. One that was marked for the same cause stays as it was."""
-        ...
-
-    def keep_marks(self, whose: Whose, version: int) -> None:
-        """Mark a version of a profile, which was just written and says the
-        same as the one before it, by whatever that is marked by."""
         ...
 
     def is_marked(self, whose: Whose, version: int) -> bool:

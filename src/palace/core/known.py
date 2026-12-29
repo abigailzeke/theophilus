@@ -47,19 +47,19 @@ def known(people: Iterable[Person], mentioned: Iterable[Mentioned],
 
 
 def _line_of(each: Person | Mentioned) -> str:
-    return entity_line(each.entity.number, each.entity.profile) \
+    return entity_line(each.entity) \
         if isinstance(each, Person) else \
         mention_line(each.name, each.what, each.text)
 
 
 def _rank_of(person: Person, said: str) -> tuple[int, int, int, int, str]:
     """Where a person comes among those that are given."""
-    number, role = person.entity.number, person.entity.role
-    profile = person.entity.profile
+    entity = person.entity
+    number, role = entity.number, entity.role
     if role:
         return 0, ROLES.index(role), 0, number, ""
     named = any(stands_in(name, said)
-                for name in (profile.name, *profile.other_names))
+                for name in (entity.name, *entity.other_names))
     return 1 if named else 3, *last_first(person.last), number, ""
 
 

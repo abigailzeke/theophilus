@@ -252,7 +252,7 @@ RUN = NewRun("0" * 32, "user", MADE, 1, None, MADE, "claude_code", "a-model",
 def person(database, name, *others, line="Someone."):
     """Add a person, and return the number of the entity."""
     with database.writing() as unit:
-        return unit.add_entity(None, Profile(name, others, line), MAKING)
+        return unit.add_entity(None, name, others, Profile(line), MAKING)
 
 
 def told(database, text="Something happened.", *, messages=(1,), about=(1,),
@@ -345,6 +345,16 @@ def joined(database, *ids, text="What is known now.", event=None,
             unit, lambda: MADE, "decide_event", text, told_from, told_to,
             [*map(number, ids)], event and number(event))
     return shown_id("event", written)
+
+
+def rows_of(connection):
+    """Every row of every table, but for the indexes' own."""
+    return {table: connection.execute(f"SELECT * FROM {table}").fetchall()
+            for table, in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND sql "
+                "NOT LIKE 'CREATE VIRTUAL%' AND name NOT LIKE '%\\_text\\_%' "
+                "ESCAPE '\\' AND name NOT LIKE '%\\_characters\\_%' "
+                "ESCAPE '\\'").fetchall()}
 
 
 def pages_of(call, **asked):

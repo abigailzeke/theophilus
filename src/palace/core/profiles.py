@@ -85,8 +85,9 @@ def whose_is(held: Entity | Pair) -> Whose:
 
 def as_of(unit: Unit, held: Entity | Pair,
           version: int | None) -> Entity | Pair:
-    """The same with that version of its profile, or as it is. Raises a
-    Failure for a version that it does not have."""
+    """The same with that version of its profile, or as it is. Whoever it is
+    of is called what they are now. Raises a Failure for a version that it
+    does not have."""
     if version is None or version == held.version:
         return held
     if not 0 < version < held.version:
@@ -103,13 +104,12 @@ def profile_row(held: Entity | Pair, people: Mapping[int, Entity],
     prompt does, and fewer where it would take more than room."""
     if isinstance(held, Entity):
         profile = held.profile
-        kind, name, for_each_other = ENTITY, profile.name, None
-        others = [*profile.other_names[-limits.OTHER_NAMES:]]
+        kind, name, for_each_other = ENTITY, held.name, None
+        others = [*held.other_names[-limits.OTHER_NAMES:]]
     else:
         profile, others = held.profile, []
         kind, for_each_other = RELATIONSHIP, profile.for_each_other
-        name = " and ".join(people[number].profile.name
-                            for number in whose_is(held))
+        name = " and ".join(people[number].name for number in whose_is(held))
     row = {"id": shown_id(kind, held.number), "version": held.version,
            "name": name, "other_names": others, "line": profile.line,
            "facts": profile.facts, "state": profile.state,
@@ -127,7 +127,7 @@ def pair_row(pair: Pair, of: int, people: Mapping[int, Entity],
     other = pair.second if pair.first == of else pair.first
     return {"id": shown_id(RELATIONSHIP, pair.number),
             "with": {"id": shown_id(ENTITY, other),
-                     "name": people[other].profile.name},
+                     "name": people[other].name},
             "line": pair.profile.line, "stale": stale}
 
 

@@ -113,6 +113,6 @@ def moment(number, what="Ines laughed.", note="At last.", kept="12:40"):
 def somebody(number, name=None, line="Someone.", *, role=None, others=(),
              last=None):
     """A person, and where the last episode that names them stands."""
-    return Person(Entity(number, role, 1, Profile(
-        name or f"Person {number}", tuple(others), line)),
-        last and Place(*last))
+    return Person(Entity(number, role, name or f"Person {number}",
+                         tuple(others), 1, Profile(line)),
+                  last and Place(*last))

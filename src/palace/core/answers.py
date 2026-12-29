@@ -271,7 +271,7 @@ def _of_the_people(new: Sequence[Mapping[str, Any]], named: Collection[str],
         if there := held.get(alike(name)):
             yield Reason(
                 f"{which} has the name of one that is known already: "
-                f"{entity_line(there.number, there.profile)} Give it by its "
+                f"{entity_line(there)} Give it by its "
                 f"number in entities, or, where it is somebody else, give a "
                 f"fuller name.", there.number)
         if alike(name) in before:
@@ -484,7 +484,7 @@ def _of_the_names(answer: Mapping[str, Any], entity: Entity,
         if there := held.get(alike(each)):
             yield Reason(
                 f"{what} {_shown(each)} is that of somebody else: "
-                f"{entity_line(there.number, there.profile)} Give a fuller "
+                f"{entity_line(there)} Give a fuller "
                 f"one, or none.", there.number)
     if others and len(others) > limits.OTHER_NAMES:
         yield Reason(f"other_names has {len(others)}, and may have "
@@ -497,7 +497,7 @@ def _names_held(people: Iterable[Entity]) -> dict[str, Entity]:
     two may share one where one of them is a party."""
     return {alike(name): each for each in reversed([*people])
             if each.role is None for name in (
-                *each.profile.other_names, each.profile.name)}
+                *each.other_names, each.name)}
 
 
 def _not_a_line(text: str, most: int) -> str | None:

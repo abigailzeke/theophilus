@@ -63,9 +63,6 @@ _TEMPLATES = {name: Template(name)
 _PARTY = (", the {}, whose messages alone give their names: `name` and "
           "`other_names` are null here, whatever a record says")
 
-# What a profile holds beside its line and its parts.
-_NO_PART = {"name", "other_names", "line"}
-
 
 class Record(NamedTuple):
     """What an update is given of one thing: the thing as it is now, which
@@ -175,11 +172,10 @@ class ToUpdate:
         refused, or nothing."""
         most, has = self.limit * limits.TOKEN, _length(self.profile)
         names = {} if len(self.of) > 1 else {
-            "names": names_line(self.profile)}
+            "names": names_line(*self.of)}
         return _TEMPLATES[self.function].filled(
             **names_of_the_parties(self.everybody), **names,
-            name=" and ".join(on_one_line(each.profile.name)
-                              for each in self.of),
+            name=" and ".join(on_one_line(each.name) for each in self.of),
             role=_PARTY.format(self.of[0].role) if self.of[0].role else "",
             day=day_named(self.day), limit=f"{most:,}", size=f"{has:,}",
             room=f"{max(most - has, 0):,}",
@@ -198,16 +194,15 @@ class ToUpdate:
 
     def made(self, answer: Any) -> Updated | None:
         """What an answer that was not refused makes of the profile, or None
-        where it changes nothing. A pair that has none yet is given none for a
-        line alone, since nothing went to it."""
+        where it changes nothing of it, as where it gives a name alone. A pair
+        that has none yet is given none for a line alone, since nothing went
+        to it."""
         made = replace(self.profile, **edited(
             parts_of(self.profile), answer["edits"]).parts)
         if not (made.line or answer["edits"]):
             return None
         if answer["line"] is not None:
             made = replace(made, line=unquoted(answer["line"])[0])
-        if isinstance(made, Profile):
-            made = _named(made, answer["name"], answer["other_names"])
         because = {source for edit in answer["edits"]
                    for source in edit["because"]}
         return None if made == self.profile else Updated(made, tuple(
@@ -231,7 +226,7 @@ def to_update(of: Sequence[int], pair: Pair | None, people: Sequence[Person],
         profile = pair.profile if pair else RelationshipProfile("")
     records = [*changed, *new]
     count = fitting_records(records, profile)
-    given = [person_line(each.entity.number, each.entity.profile)
+    given = [person_line(each.entity)
              for each in _named_in(records[:count], entities, known)]
     room = limits.NAMED - sum(map(size, _own_names(entities)))
     return ToUpdate(
@@ -253,7 +248,7 @@ def fitting_records(records: Sequence[Record],
 def parts_of(profile: Profile | RelationshipProfile) -> dict[str, str]:
     """The parts of a profile, by their names, in their order."""
     return {each.name: getattr(profile, each.name)
-            for each in fields(profile) if each.name not in _NO_PART}
+            for each in fields(profile) if each.name != "line"}
 
 
 def _length(profile: Profile | RelationshipProfile) -> int:
@@ -262,18 +257,20 @@ def _length(profile: Profile | RelationshipProfile) -> int:
     return len(profile.line) + sum(map(len, parts_of(profile).values()))
 
 
-def _named(profile: Profile, name: str | None,
-           others: Sequence[str] | None) -> Profile:
-    """A profile with the names that an answer gives. A name that another takes
-    the place of stays among the others, as the last of them, and of more than
-    there may be the last are kept."""
+def renamed(person: Entity, answer: Any
+            ) -> tuple[str, tuple[str, ...]] | None:
+    """What a person is called, by the name and the others, once an answer that
+    was not refused has given either, or None where that changes neither. A
+    name that another takes the place of stays among the others, as the last of
+    them, and of more than there may be the last are kept."""
+    name, others = answer["name"], answer["other_names"]
     if name is None and others is None:
-        return profile
+        return None
     *before, now = in_turn(unquoted(each)[0] for each in (
-        *(profile.other_names if others is None else others), profile.name,
+        *(person.other_names if others is None else others), person.name,
         *([] if name is None else [name])))
-    return replace(profile, name=now,
-                   other_names=tuple(before[-limits.OTHER_NAMES:]))
+    called = now, tuple(before[-limits.OTHER_NAMES:])
+    return None if called == (person.name, person.other_names) else called
 
 
 def _named_in(records: Sequence[Record], of: Sequence[Entity],
@@ -295,7 +292,7 @@ def _named_in(records: Sequence[Record], of: Sequence[Entity],
 
 
 def _own_names(of: Sequence[Entity]) -> list[str]:
-    return [names_line(each.profile) for each in of] if len(of) == 1 else []
+    return [*map(names_line, of)] if len(of) == 1 else []
 
 
 def _lines(records: Sequence[Record]) -> str:

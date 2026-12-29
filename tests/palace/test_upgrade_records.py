@@ -29,7 +29,7 @@ from runs import (
     told_in,
     unless,
 )
-from support import MEMORY_KEY, said
+from support import MEMORY_KEY, rows_of, said
 from test_parties import _relationships, parties
 from test_upgrade import COPY, _opened, _version, make_older
 
@@ -58,8 +58,8 @@ LOGS = {
 @pytest.mark.parametrize("log", LOGS)
 def test_the_parties_of_an_older_log_are_as_recording_it_would_leave_them(
         tmp_path, memory, database, version, log):
-    """Their numbers, their names, their relationship: all but how many
-    versions there are, of which an upgrade makes one."""
+    """Their numbers, their names, their relationship, and the one version of
+    their profile."""
     folder = tmp_path / "older"
     folder.mkdir()
     make_older(folder, version, *((*each, "a") for each in LOGS[log]))
@@ -68,19 +68,16 @@ def test_the_parties_of_an_older_log_are_as_recording_it_would_leave_them(
         memory.record_message(**said(str(place), "a", sender=sender,
                                      name=name))
 
-    def held(database):
-        return {role: (number, *names) for role, (number, _, *names) in
-                parties(database).items()}
-
-    assert held(upgraded) == held(database)
-    assert len(held(upgraded)) == len({sender for sender, _ in LOGS[log]})
+    held = parties(upgraded)
+    assert held == parties(database)
+    assert len(held) == len({sender for sender, _ in LOGS[log]})
     assert [row[:3] + row[4:] for row in _relationships(upgraded)] == \
         [row[:3] + row[4:] for row in _relationships(database)]
     assert upgraded._connection.execute(
         "SELECT entity, version, made_by, made_from, line, facts, state, "
         "essence FROM entity_profile_versions ORDER BY entity").fetchall() \
         == sorted((number, 1, "upgrade", None, f"The {role}.", "", "", "")
-                  for role, (number, *_) in held(upgraded).items())
+                  for role, (number, *_) in held.items())
     assert upgraded._connection.execute(
         "PRAGMA foreign_key_check").fetchall() == []
     upgraded.close()
@@ -101,7 +98,7 @@ def test_the_log_goes_on_from_the_parties_that_the_upgrade_made(tmp_path):
     assert parties(database) == {USER: (1, 1, "Zoe", ["Ines"])}
     memory.record_message(**said("new", "a", sender=AGENT, name="Leo"))
     memory.record_message(**said("newer", "a", name="Ines"))
-    assert parties(database) == {USER: (1, 2, "Ines", ["Zoe"]),
+    assert parties(database) == {USER: (1, 1, "Ines", ["Zoe"]),
                                  AGENT: (2, 1, "Leo", [])}
     assert len(_relationships(database)) == 1
     database.close()
@@ -170,14 +167,17 @@ HALF_DONE = (
     f"'edit_instructions', NULL, 'Be brief.', '[]')")
 
 
-def _rows(connection):
-    """Every row of every table, but for the indexes' own."""
-    return {table: connection.execute(f"SELECT * FROM {table}").fetchall()
-            for table, in connection.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND sql "
-                "NOT LIKE 'CREATE VIRTUAL%' AND name NOT LIKE '%\\_text\\_%' "
-                "ESCAPE '\\' AND name NOT LIKE '%\\_characters\\_%' "
-                "ESCAPE '\\'").fetchall()}
+def _named_in_their_rows(before):
+    """The entities and the versions of their profiles, by the rows of a
+    memory of before version 8, as that has them: each entity with the names
+    of its last version, and no version with any."""
+    last = {entity: names for entity, *_, names in sorted(
+        (row[0], row[1], row[6:8])
+        for row in before["entity_profile_versions"])}
+    return {"entities": [(*row, *last[row[0]]) for row in before["entities"]],
+            "entity_profile_versions": [
+                row[:6] + row[8:]
+                for row in before["entity_profile_versions"]]}
 
 
 # The tables that version 7 brings.
@@ -202,7 +202,8 @@ def _as_it_is_after(table, row):
 
 def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
     """With all that it had made, and all that was there beside it: no row is
-    lost, and none has another value. The run then goes on from there to its
+    lost, and none has another value, but that a name is in the row of whom it
+    names. The run then goes on from there to its
     end, and decides about all that it has made, before the upgrade too."""
     make_older(tmp_path, 3, (USER, "Ines", "Call me Nes."),
                (AGENT, "Leo", "b"), (USER, "Ines", "c"))
@@ -212,12 +213,13 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
     for statement in HALF_DONE:
         connection.execute(statement)
     connection.execute("COMMIT")
-    before = _rows(connection)
+    before = rows_of(connection)
+    before |= _named_in_their_rows(before)
     connection.close()
     assert all(map(before.get, ("runs", "steps", "set_aside", "episodes",
                                 "entities", "relationships", "day_start")))
     database = _opened(tmp_path)
-    after = _rows(database._connection)
+    after = rows_of(database._connection)
     # What is new is empty, but that the run was answered.
     assert {table: after[table] for table in after.keys() - before.keys()
             } == {**dict.fromkeys((
@@ -303,9 +305,10 @@ IN_THE_DECIDING = (
     ids=["in extract", "in the deciding"])
 def test_a_memory_of_a_release_before_is_gone_on_with(tmp_path, cut_off,
                                                       calls, version):
-    """No row of it is changed, its episodes keep their texts, and of their
-    mentions nothing is said until a message says it. It is searched as
-    before, each index is whole, and the run goes on where it was."""
+    """No row of it is changed, but for where a name is, its episodes keep
+    their texts, and of their mentions nothing is said until a message says it.
+    It is searched as before, each index is whole, and the run goes on where it
+    was."""
     make_older(tmp_path, version, *((USER, "Ines", text) for text in "abcd"))
     connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
     sqlite._configure(connection)
@@ -313,12 +316,13 @@ def test_a_memory_of_a_release_before_is_gone_on_with(tmp_path, cut_off,
     for statement in cut_off:
         connection.execute(statement)
     connection.execute("COMMIT")
-    before = _rows(connection)
+    before = rows_of(connection)
+    before |= _named_in_their_rows(before)
     connection.close()
     database = _opened(tmp_path)
     assert _version(tmp_path / COPY) == version
     connection = database._connection
-    assert _rows(connection) == {
+    assert rows_of(connection) == {
         "moments_given": [], "refused_episodes": [], "refused_moments": [],
         "refused_joins": [], "episodes_left_out": [], "events_left_out": [],
         **dict.fromkeys(OF_7, []),
@@ -737,7 +741,7 @@ def _upgraded_from_6(folder, state, before=None):
                              statement))
     connection.execute("COMMIT")
     if before is not None:
-        before.update(_rows(connection))
+        before.update(rows_of(connection))
     connection.close()
     return _opened(folder)
 
@@ -755,7 +759,7 @@ def test_what_was_decided_since_the_last_that_completed_waits_for_a_profile(
     pairs are those of every decision there was, whichever run made it."""
     before = {}
     database = _upgraded_from_6(tmp_path, state, before)
-    after = _rows(database._connection)
+    after = rows_of(database._connection)
     assert database._connection.execute(
         "SELECT event, episode FROM to_take_in WHERE run IS NULL "
         "ORDER BY event IS NULL, event, episode").fetchall() == waits
@@ -763,7 +767,9 @@ def test_what_was_decided_since_the_last_that_completed_waits_for_a_profile(
     assert after["pairs_named"] == [
         (1, 2, 1, 3), (2, 4, 1, 3), (3, 13, 1, 2), (4, 9, 1, 3),
         (5, 8, 1, 3)]
-    # Nothing else is changed, and nothing says that a profile is stale.
+    # Nothing else is changed, but for where a name is, and nothing says that
+    # a profile is stale.
+    before |= _named_in_their_rows(before)
     empty = (None, None)
     more = {"steps": empty, "runs": (*empty, 0)}
     assert {table: after[table] for table in before} == {
@@ -803,6 +809,90 @@ def test_a_run_gone_on_with_has_what_was_decided_before_the_upgrade_too(
     database.close()
 
 
+def _profile_of_7(entity, version, by, name, others, line, facts=""):
+    """A version of a person's profile as version 7 has one, with its
+    names."""
+    return (f"INSERT INTO entity_profile_versions VALUES ({entity}, "
+            f"{version}, {AT}, '{by}', {version - 1 or 'NULL'}, '{name}', "
+            f"'{json.dumps(others)}', '{line}', '{facts}', '', '')")
+
+
+def _rename_of_7(version, name, others):
+    """What version 7 wrote as the user's message came under a new name, with
+    the mark that the version before had."""
+    return [
+        f"INSERT INTO messages (key, time, utc_offset, sender, name, text, "
+        f"attachments) VALUES ('{name}', {AT}, 'user', '{name}', 'a', '[]')",
+        _profile_of_7(1, version, "record_message", name, others,
+                      "The user.", "She rows."),
+        f"INSERT INTO stale_marks VALUES ({version}, 1, NULL, {version}, "
+        f"NULL, NULL, 2, 1, NULL)"]
+
+
+# A memory of version 7, whose user was renamed twice after an update of their
+# profile, which is marked, and in which an update gave Mara, who is entity 3,
+# her name in the place of the one that she had.
+NAMED_IN_7 = [
+    "INSERT INTO day_start VALUES (1, 4, 'file')",
+    "INSERT INTO entities (id) VALUES (3)",
+    _profile_of_7(3, 1, "extract", "Mum", ["Mummy"], "Her mother."),
+    _run_of_6(1, "completed", 3), *_episode_of_6(1, 1, 3),
+    *_episode_of_6(2, 1, 1),
+    _profile_of_7(1, 2, "update_entity_profile", "Ines", [], "The user.",
+                  "She rows."),
+    "INSERT INTO sources VALUES (1, 1, NULL, 2, NULL, NULL, 2)",
+    "INSERT INTO stale_marks VALUES (2, 1, NULL, 2, NULL, NULL, 2, 1, NULL)",
+    *_rename_of_7(3, "Zoe", ["Ines"]),
+    *_rename_of_7(4, "Nes", ["Ines", "Zoe"]),
+    _profile_of_7(3, 2, "update_entity_profile", "Mara", ["Mummy", "Mum"],
+                  "Her mother.", "She bakes."),
+    "INSERT INTO sources VALUES (2, 3, NULL, 2, NULL, NULL, 1)"]
+
+
+def test_the_names_of_version_7_stand_in_the_rows_of_whom_they_name(
+        tmp_path):
+    """With every version of each profile, and what marks it. No text is
+    changed, the next start changes nothing, and a name that comes then is
+    taken as before."""
+    make_older(tmp_path, 7, (USER, "Ines", "a"), (AGENT, "Leo", "b"),
+               (USER, "Ines", "c"))
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in NAMED_IN_7:
+        connection.execute(statement)
+    connection.execute("COMMIT")
+    before = rows_of(connection)
+    connection.close()
+    database = _opened(tmp_path)
+    after = rows_of(database._connection)
+    assert after == before | _named_in_their_rows(before)
+    assert after["entities"] == [
+        (1, USER, 1, "Nes", '["Ines", "Zoe"]'), (2, AGENT, 1, "Leo", "[]"),
+        (3, None, 1, "Mara", '["Mummy", "Mum"]')]
+    assert _version(tmp_path / COPY) == 7
+    database.close()
+    copied = (tmp_path / COPY).stat()
+    database = _opened(tmp_path)
+    assert rows_of(database._connection) == after
+    assert (tmp_path / COPY).stat() == copied
+    memory = Memory(database, lambda: 4)
+    for asked, version, says in (
+            ("Mum", None, (2, "Mara", ["Mummy", "Mum"], "She bakes.")),
+            ("Mara", 1, (1, "Mara", ["Mummy", "Mum"], "")),
+            ("Zoe", None, (4, "Nes", ["Ines", "Zoe"], "She rows.")),
+            ("Ines", 1, (1, "Nes", ["Ines", "Zoe"], ""))):
+        row = memory.read_profile([asked], version)["profile"]
+        assert (row["version"], row["name"], row["other_names"],
+                row["facts"]) == says
+        assert row["stale"] == (asked == "Zoe")
+    memory.record_message(**said("later", "a", name="Ines"))
+    assert parties(database)[USER] == (1, 4, "Ines", ["Zoe", "Nes"])
+    assert database._connection.execute(
+        "PRAGMA foreign_key_check").fetchall() == []
+    database.close()
+
+
 @pytest.mark.parametrize("version, where", [
     *product((1, 2), ("CREATE TABLE episodes ", "INSERT INTO entities ",
                       "INSERT INTO relationship_profile_versions ")),
@@ -829,7 +919,15 @@ def test_a_run_gone_on_with_has_what_was_decided_before_the_upgrade_too(
                       "ALTER TABLE steps ADD COLUMN entity ",
                       "ALTER TABLE runs ADD COLUMN left_stale ",
                       "CREATE TRIGGER runs_not_changed_once_ended ",
-                      "CREATE INDEX relationships_by_the_second"))])
+                      "CREATE INDEX relationships_by_the_second")),
+    *product((1, 7), ("DROP VIEW entity_profiles",
+                      "ALTER TABLE entities ADD COLUMN name ",
+                      "UPDATE entities ",
+                      "ALTER TABLE entities ALTER COLUMN other_names ",
+                      "ALTER TABLE entity_profile_versions DROP COLUMN name",
+                      "ALTER TABLE entity_profile_versions DROP COLUMN other_",
+                      "CREATE TRIGGER entities_renamed ",
+                      "CREATE VIEW entity_profiles "))])
 def test_a_process_killed_in_the_upgrade_leaves_the_older_memory(
         tmp_path, version, where):
     """At any statement of a step, and the next start makes the whole."""

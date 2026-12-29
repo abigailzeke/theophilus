@@ -55,7 +55,7 @@ def sought(episode: Episode, people: Sequence[Person]) -> Sought:
     return Sought(
         telling_words(episode.text, [
             name for each in parties
-            for name in (each.profile.name, *each.profile.other_names)]),
+            for name in (each.name, *each.other_names)]),
         tuple(each for each in episode.entities if each not in numbers),
         tuple(episode.mentions))
 

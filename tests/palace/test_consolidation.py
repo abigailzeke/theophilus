@@ -453,7 +453,7 @@ def test_an_end_at_any_point_of_what_stores_a_step_loses_and_doubles_nothing(
         episodes = len(run.episodes())
         assert episodes in (0, 2)
         with database.reading(60, lambda: False) as unit:
-            people = [every.profile.name for every in unit.entities()]
+            people = [every.name for every in unit.entities()]
             assert people == (["Ines", "Mara"] if episodes else ["Ines"])
             assert (unit.last_run().done == 1) == bool(episodes)
             # What is stored is counted no more, whatever ends it then.

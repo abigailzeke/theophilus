@@ -184,10 +184,9 @@ def test_the_line_of_each_record():
         f'{begins}, part 2 of 3 of a message that begins "Dear Ines,": two ',
         f'{begins}, part 3 of 3 of a message that begins "Dear Ines,": three '
         f"(a, b)"]
-    assert entity_line(3, Profile("Mara", (), "A friend.")) == \
-        "[3] Mara: A friend."
-    assert entity_line(3, Profile("Mara", ("M.", "Dr M"), "A friend.")) == \
-        "[3] Mara, also M., Dr M: A friend."
+    assert entity_line(_person(3, "Mara").entity) == "[3] Mara: x"
+    assert entity_line(_person(3, "Mara", "M.", "Dr M").entity) == \
+        "[3] Mara, also M., Dr M: x"
     assert mention_line("the Petrel", "Ines's ferry", "The Petrel sank.") == \
         "the Petrel (Ines's ferry): The Petrel sank."
     assert mention_line("the Petrel", None, "The Petrel, a ferry, sank.") == \
@@ -196,8 +195,8 @@ def test_the_line_of_each_record():
 
 def test_a_person_of_many_names_is_given_by_the_last_of_them():
     names = tuple(f"n{place}" for place in range(30))
-    assert entity_line(1, Profile("Ines", names, "The user.")) == \
-        f"[1] Ines, also {', '.join(names[-10:])}: The user."
+    assert entity_line(_person(1, "Ines", *names).entity) == \
+        f"[1] Ines, also {', '.join(names[-10:])}: x"
 
 
 def test_a_text_that_is_cut_keeps_its_first_line_and_its_end():
@@ -578,7 +577,7 @@ def test_a_prompt_with_every_part_at_its_bound_is_within_the_whole():
 # Who and what is given beside the messages.
 
 def _person(number, name, *others, last=None, role=None, line="x"):
-    return Person(Entity(number, role, 1, Profile(name, others, line)),
+    return Person(Entity(number, role, name, others, 1, Profile(line)),
                   last and Place(*last))
 
 
@@ -613,7 +612,7 @@ def test_the_room_is_filled_in_one_order(monkeypatch):
         given = known(PEOPLE, THINGS, messages)
         assert sorted(_names(given)) == sorted(order[:count])
         assert given.numbers == {each.entity.number for each in PEOPLE
-                                 if each.entity.profile.name in
+                                 if each.entity.name in
                                  {name.split(",")[0]
                                   for name in order[:count]}}
     assert _names(given)[:5] == order[:5]

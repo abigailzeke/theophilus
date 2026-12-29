@@ -10,7 +10,7 @@ import pytest
 
 from palace.core import cursors
 from palace.core.failures import Failure
-from palace.ports.db import DayStart, Profile
+from palace.ports.db import DayStart
 from support import (
     MAKING,
     joined,
@@ -458,8 +458,7 @@ def test_a_name_changed_between_two_pages_gives_no_episode_twice(memory,
         told(database, about=(1,) if place % 2 else (mara,))
     first = memory.list_episodes(about=["Mara"])
     with database.writing() as unit:
-        unit.add_profile(mara, 2, Profile("Zoe", ("Mara",), "Someone."),
-                         replace(MAKING, source=1))
+        unit.rename(mara, "Zoe", ("Mara",))
     memory.record_message(**said("k", "a", name="Mara"))
     second = memory.list_episodes(about=["Mara"], cursor=first["next"])
     given = _ids(first) + _ids(second)

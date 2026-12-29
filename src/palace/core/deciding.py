@@ -73,8 +73,7 @@ def beside(batch: Batch, people: Sequence[Person],
     all the relationships that it holds and the moments that go with the
     batch, in the order they are to be given in."""
     ranked = _of_the_batch(batch, people)
-    lines = [person_line(each.entity.number, each.entity.profile)
-             for each in ranked]
+    lines = [person_line(each.entity) for each in ranked]
     count = fitting(lines, limits.PEOPLE)
     numbers = frozenset(each.entity.number for each in ranked[:count])
     pairs = [relationship_line(each.first, each.second, each.line)

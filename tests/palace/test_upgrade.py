@@ -1105,6 +1105,63 @@ VERSION_7 = (
     """CREATE INDEX relationships_by_the_second
     ON relationships (second, first)""")
 
+VERSION_8 = (
+    """DROP VIEW entity_profiles""",
+    """DROP TRIGGER entity_profile_versions_names""",
+    """DROP TRIGGER entities_not_changed""",
+    """ALTER TABLE entities ADD COLUMN name TEXT
+        CHECK (
+            name <> '' AND length(name) <= 200
+            AND name NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*')""",
+    """ALTER TABLE entities ADD COLUMN other_names TEXT CHECK (
+            json_valid(other_names) AND json_type(other_names) = 'array')""",
+    """UPDATE entities SET (name, other_names) = (
+        SELECT held.name, held.other_names
+        FROM entity_profile_versions AS held WHERE held.entity = entities.id
+        ORDER BY held.version DESC LIMIT 1)""",
+    """ALTER TABLE entities ALTER COLUMN name SET NOT NULL""",
+    """ALTER TABLE entities ALTER COLUMN other_names SET NOT NULL""",
+    """ALTER TABLE entity_profile_versions DROP COLUMN name""",
+    """ALTER TABLE entity_profile_versions DROP COLUMN other_names""",
+    """CREATE TRIGGER entities_not_changed
+    BEFORE UPDATE OF id, role ON entities
+    BEGIN SELECT RAISE(ABORT, 'an entity is never changed but in its names');
+    END""",
+    """CREATE TRIGGER entities_named BEFORE INSERT ON entities BEGIN
+        SELECT RAISE(ABORT, 'a name is one line of 1 to 200 characters')
+            FROM json_each(NEW.other_names) WHERE type <> 'text'
+                OR NOT (
+            value <> '' AND length(value) <= 200
+            AND value NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*');
+        SELECT RAISE(ABORT, 'a name holds no control character')
+            FROM (SELECT NEW.name AS value UNION ALL
+                SELECT value FROM json_each(NEW.other_names))
+            WHERE NEW.role IS NULL AND NOT (value NOT GLOB '*[' || char(1) || '-' || char(31) ||
+                char(127) || '-' || char(159) || ']*'
+            AND instr(value, char(0)) = 0);
+    END""",
+    """CREATE TRIGGER entities_renamed BEFORE UPDATE OF name, other_names ON entities BEGIN
+        SELECT RAISE(ABORT, 'a name is one line of 1 to 200 characters')
+            FROM json_each(NEW.other_names) WHERE type <> 'text'
+                OR NOT (
+            value <> '' AND length(value) <= 200
+            AND value NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*');
+        SELECT RAISE(ABORT, 'a name holds no control character')
+            FROM (SELECT NEW.name AS value UNION ALL
+                SELECT value FROM json_each(NEW.other_names))
+            WHERE NEW.role IS NULL AND NOT (value NOT GLOB '*[' || char(1) || '-' || char(31) ||
+                char(127) || '-' || char(159) || ']*'
+            AND instr(value, char(0)) = 0);
+    END""",
+    """CREATE VIEW entity_profiles AS
+    SELECT id, role, name, other_names, version, line, facts, state, essence
+    FROM entities JOIN entity_profile_versions ON entity = id
+    WHERE version = (SELECT max(version) FROM entity_profile_versions
+        WHERE entity = id)""")
+
 TEXTS = ("The harbour at noon", "She walked to the caf\xe9",
          "\u6628\u65e5\u306f\u6771\u4eac\u99c5\u3067\u4f1a\u3063\u305f")
 
@@ -1137,7 +1194,7 @@ def make_older(folder, version, *messages):
         "'[]')", [(f"k{place}", *(("user", "Ines", message) if
                                   isinstance(message, str) else message))
                   for place, message in enumerate(messages, 1)])
-    for step in (VERSION_3, VERSION_4, VERSION_5, VERSION_6
+    for step in (VERSION_3, VERSION_4, VERSION_5, VERSION_6, VERSION_7
                  )[:max(0, version - 2)]:
         for statement in step:
             connection.execute(statement)
@@ -1198,7 +1255,7 @@ def _keeps_every_message(folder):
 
 def test_the_messages_of_an_older_memory_are_found_and_read_as_before(first):
     _keeps_every_message(first)
-    assert _version(first / "memory.db") == schema.VERSION == 7
+    assert _version(first / "memory.db") == schema.VERSION == 8
     assert _names(first) == [COPY, "memory.db"]
 
 
@@ -1213,10 +1270,11 @@ def test_the_whole_of_an_older_message_is_found_by_character(tmp_path):
 
 def test_the_statements_of_a_version_are_never_edited():
     """What a release has made of a file is not changed by an edit of what
-    made it. A change is a step of its own. Until version 7 is in a release,
-    its statements may change here and in the code together."""
+    made it. A change is a step of its own. Until version 8 is in a release,
+    its statements may change here and in the code together; those of version
+    7 may not, though none has had it."""
     assert schema.STEPS == (VERSION_1, VERSION_2, VERSION_3, VERSION_4,
-                            VERSION_5, VERSION_6, VERSION_7)
+                            VERSION_5, VERSION_6, VERSION_7, VERSION_8)
 
 
 @pytest.mark.parametrize("text, form", [
@@ -1264,7 +1322,7 @@ def test_what_by_character_makes_of_a_text_has_its_number(first, text, form):
 def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
     """Whichever version it is of."""
     held = []
-    for version in range(7):
+    for version in range(8):
         folder = tmp_path / str(version)
         folder.mkdir()
         if version:

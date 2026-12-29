@@ -35,12 +35,12 @@ from runs import (
 from support import person
 from test_given import _message
 
-PEOPLE = [Person(Entity(1, "user", 1, Profile("Ines", (), "The user.")),
+PEOPLE = [Person(Entity(1, "user", "Ines", (), 1, Profile("The user.")),
                  None),
-          Person(Entity(2, "agent", 1, Profile("Leo", (), "The agent.")),
+          Person(Entity(2, "agent", "Leo", (), 1, Profile("The agent.")),
                  None),
-          Person(Entity(3, None, 1, Profile("Mara Lund", ("M.",),
-                                            "A friend.")), None)]
+          Person(Entity(3, None, "Mara Lund", ("M.",), 1,
+                        Profile("A friend.")), None)]
 
 # Two messages of the user's on 7 December and one of the agent's.
 MESSAGES = [_message(11, "a"), _message(12, "b"),
@@ -887,7 +887,8 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
         {2: False}, {"Rex": True}, (1, 2))
     with database.reading(60, lambda: False) as unit:
         [_, mara] = unit.entities()
-        assert mara.profile == Profile("Mara", ("m.",), "A friend.")
+        assert (mara.name, mara.other_names, mara.profile) == (
+            "Mara", ("m.",), Profile("A friend."))
         assert unit.day_start() == DayStart(4, "default")
     rows = database._connection.execute(
         "SELECT made_by, made_offset FROM entity_profile_versions "

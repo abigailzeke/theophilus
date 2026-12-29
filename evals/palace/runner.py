@@ -63,7 +63,7 @@ def run(case, provider):
                 if day.answer is None:
                     days.append(_episodes(database))
             with database.reading(60, lambda: False) as unit:
-                people = [each.profile.name for each in unit.entities()
+                people = [each.name for each in unit.entities()
                           if each.role is None]
         finally:
             database.close()

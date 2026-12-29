@@ -285,7 +285,7 @@ def _changed(unit: Unit, of: Whose, line: Sequence[Source],
     or nothing. line are the sources of the profile, the last first."""
     goes_to = whose(unit, event)
     kept_with = None if goes_to == of else [
-        unit.entity(number).profile.name for number in goes_to or ()]
+        unit.entity(number).name for number in goes_to or ()]
     last = next((each.version for each in line
                  if each.event == event.number), None)
     was = None if last is None else unit.event(event.number, last)

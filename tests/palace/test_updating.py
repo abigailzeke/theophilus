@@ -23,6 +23,7 @@ from palace.core.updating import (
     joined_since,
     new,
     parts_of,
+    renamed,
     to_update,
 )
 from palace.ports.db import Pair, Profile, RelationshipProfile
@@ -570,7 +571,7 @@ def test_an_answer_makes_the_next_version_and_says_what_it_rests_on():
     made = asked.made(_answer(BOUGHT, IS_WELL, left_out=["episode:32"],
                               line="Ines's sister, who owns a flat."))
     assert made.profile == Profile(
-        "Mara", ("M.",), "Ines's sister, who owns a flat.", FACTS,
+        "Ines's sister, who owns a flat.", FACTS,
         "She owns a flat.\n\nShe is writing a book.")
     assert made.sources == (FLAT.source, WELL)
 
@@ -606,25 +607,31 @@ def test_the_first_version_of_two_is_made_whole():
 
 
 def test_no_backslash_of_the_prompts_is_kept_in_a_line_or_a_name():
-    made = _asked().made(_answer(name="\\# Mara", other_names=["\\[13] M."],
-                                 line="\\[event:5] is hers."))
-    assert (made.profile.name, made.profile.line) == (
-        "# Mara", "[event:5] is hers.")
-    assert made.profile.other_names == ("[13] M.", "Mara")
+    answer = _answer(name="\\# Mara", other_names=["\\[13] M."],
+                     line="\\[event:5] is hers.")
+    assert _asked().made(answer).profile.line == "[event:5] is hers."
+    assert renamed(WHOLE.entity, answer) == ("# Mara", ("[13] M.", "Mara"))
 
 
 @pytest.mark.parametrize("name, others, now", [
-    (None, None, ("Mara", ("M.",))),
+    (None, None, None),
     # The name that is replaced stays among the others, as the last.
     ("Mara Lund", None, ("Mara Lund", ("M.", "Mara"))),
     ("Mara Lund", ["Mrs Lund"], ("Mara Lund", ("Mrs Lund", "Mara"))),
     # One that is taken back is no longer among them.
     ("M.", None, ("M.", ("Mara",))), ("mara", None, ("mara", ("M.",))),
+    # What gives the names that there are changes neither.
+    ("Mara", None, None), (None, ["M."], None), ("Mara", ["M."], None),
     (None, ["M.", "Mar", "MARA"], ("Mara", ("M.", "Mar"))),
     (None, [], ("Mara", ()))])
 def test_the_names_that_an_answer_gives(name, others, now):
-    made = _asked().made(_answer(name=name, other_names=others))
-    assert (made.profile.name, made.profile.other_names) == now
+    """They are the person's, and a version of the profile has none: one that
+    gives a name alone makes none."""
+    answer = _answer(name=name, other_names=others)
+    assert renamed(WHOLE.entity, answer) == now
+    assert _asked().made(answer) == _asked().made(_answer())
+    out = {**answer, "edits": [], "left_out": ["event:5", "episode:31"]}
+    assert _asked().made(out) is None
 
 
 def test_no_more_than_ten_other_names_are_kept():
@@ -633,28 +640,19 @@ def test_no_more_than_ten_other_names_are_kept():
     asked = _asked()
     answer = _answer(name="Mara Lund", other_names=names)
     assert _told(asked, answer) == []
-    assert asked.made(answer).profile.other_names == (*names[1:], "Mara")
+    assert renamed(WHOLE.entity, answer) == (
+        "Mara Lund", (*names[1:], "Mara"))
 
 
 def test_a_party_that_has_more_other_names_keeps_them():
     """Until its next name, which its message gives."""
     names = tuple(f"I{n}" for n in range(14))
-    ines = _with(INES, state=STATE, other_names=names)
+    ines = _with(INES, state=STATE)
+    ines = replace(ines, entity=replace(ines.entity, other_names=names))
     asked = _asked(ines)
     assert part(asked.prompt(""), "profile_names") == [
         f"Ines, also {', '.join(names[-10:])}"]
-    assert asked.made(_answer()).profile.other_names == names
-
-
-def test_an_answer_can_be_made_on_a_version_that_only_renamed_a_party():
-    """What came between is kept, and the edits are made all the same."""
-    ines = _with(INES, state=STATE)
-    asked = _asked(ines)
-    renamed = replace(ines.entity.profile, name="Inez",
-                      other_names=("Ines",))
-    made = replace(asked, profile=renamed).made(_answer())
-    assert made.profile == replace(renamed, state="She owns a flat.\n\nShe is "
-                                                  "writing a book.")
+    assert renamed(ines.entity, _answer()) is None
 
 
 # The words of the two prompts.

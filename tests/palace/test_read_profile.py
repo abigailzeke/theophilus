@@ -53,6 +53,11 @@ def _next(database, whose, **changed):
             replace(MAKING, source=held.version))
 
 
+def _rename(database, number, name, *others):
+    with database.writing() as unit:
+        unit.rename(number, name, others)
+
+
 def _pages(memory, *names, **given):
     """Every page, each held to the limit and to its schema. The first alone
     has the profile."""
@@ -107,7 +112,7 @@ def test_two_are_asked_for_by_both_their_names_or_by_their_own_id(
             "other_names": [], "line": "Sisters.", **PARTS,
             "for_each_other": "Bread and a bed.", "stale": False},
         "relationships": {"rows": [], "next": None}}
-    _next(database, (4,), name="Joan Ro", other_names=("Joan",))
+    _rename(database, 4, "Joan Ro", "Joan")
     assert known.read_profile(names)["profile"]["name"] == \
         "Mara Ro and Joan Ro"
     assert known.read_profile(names, version=1)["profile"]["name"] == \
@@ -176,17 +181,18 @@ def test_a_name_that_several_have_is_refused_with_the_line_of_each(
 
 # Its versions, and whether it is out of date.
 
-def test_an_earlier_version_is_as_it_was(known, database):
+def test_an_earlier_version_is_as_it_was_under_the_name_of_today(known,
+                                                                 database):
     _next(database, (3,), **PARTS)
-    _next(database, (3,), name="Mara Lund", other_names=("Mara Ro",),
-          line="A vet at sea.", facts="One.")
-    second = {**MARA, "version": 2, **PARTS}
-    assert known.read_profile(["entity:3"], version=1)["profile"] == MARA
+    _next(database, (3,), line="A vet at sea.", facts="One.")
+    _rename(database, 3, "Mara Lund", "Mara Ro")
+    first = {**MARA, "name": "Mara Lund", "other_names": ["Mara Ro"]}
+    second = {**first, "version": 2, **PARTS}
+    assert known.read_profile(["entity:3"], version=1)["profile"] == first
     held = known.read_profile(["Mara Ro"], version=2)
     assert held["profile"] == second and _pairs([held]) == ["relationship:2"]
     assert known.read_profile(["Mara Lund"])["profile"] == {
-        **second, "version": 3, "name": "Mara Lund",
-        "other_names": ["Mara Ro"], "line": "A vet at sea.", "facts": "One."}
+        **second, "version": 3, "line": "A vet at sea.", "facts": "One."}
     assert known.read_profile(["Mara Lund"], version=3) == \
         known.read_profile(["Mara Lund"])
     for names, version, last in ((["entity:3"], 4, 3), (["entity:3"], 0, 3),
@@ -233,7 +239,7 @@ def many(known, database):
     ids = []
     with database.writing() as unit:
         for place in range(70):
-            other = unit.add_entity(None, Profile(f"P{place}", (), "One."),
+            other = unit.add_entity(None, f"P{place}", (), Profile("One."),
                                     MAKING)
             ids.append((unit.add_relationship(1, other, RelationshipProfile(
                 f"Friend {place}."), MAKING), other))
@@ -340,7 +346,7 @@ def _named_as_long_as_may_be(memory, database):
             memory.record_message(**said(
                 f"{sender} {place}", "a", sender=sender,
                 name=chr(14 + place) * 200))
-    _next(database, (3,), name='"' * 200, other_names=tuple(
+    _rename(database, 3, '"' * 200, *(
         f"{place}{chr(92) * 199}" for place in range(10)))
 
 
@@ -352,8 +358,8 @@ def test_the_largest_profile_there_may_be_is_given_whole(known, database,
     _named_as_long_as_may_be(known, database)
     with database.writing() as unit:
         for place in range(40):
-            other = unit.add_entity(None, Profile(
-                f"{place}{chr(34) * 198}", (), '"' * 200), MAKING)
+            other = unit.add_entity(None, f"{place}{chr(34) * 198}", (),
+                                    Profile('"' * 200), MAKING)
             for one in (1, 3):
                 unit.add_relationship(one, other, RelationshipProfile(
                     '"' * 200), MAKING)
@@ -365,7 +371,7 @@ def test_the_largest_profile_there_may_be_is_given_whole(known, database,
     assert {name: row[name] for name in parts} == parts
     assert row["line"] == '"' * 200
     with database.reading(60, lambda: False) as unit:
-        had = unit.entity(whose[0]).profile.other_names
+        had = unit.entity(whose[0]).other_names
     given = row["other_names"]
     assert len(given) < 10 and given == [*had[10 - len(given):]] * (
         len(whose) == 1)
@@ -405,8 +411,7 @@ def test_a_profile_of_an_ordinary_size_has_all_ten_names_and_its_pairs(
 def test_of_more_names_than_ten_from_before_the_last_ten_are_given(known,
                                                                    database):
     """As every prompt gives them. Somebody is found by each all the same."""
-    _next(database, (4,), other_names=tuple(
-        f"Name {place}" for place in range(15)))
+    _rename(database, 4, "Joan", *(f"Name {place}" for place in range(15)))
     row = known.read_profile(["Name 0"])["profile"]
     assert row["other_names"] == [f"Name {place}" for place in range(5, 15)]
 

@@ -31,9 +31,8 @@ PETRA, TOMAS, GRETA, QUILL = 3, 4, 5, 6
 def _of(number, name, line, facts=(), state=(), essence=(), *, role=None,
         others=()):
     """Somebody with a whole profile, each part of it so many paragraphs."""
-    return Person(Entity(number, role, 1, Profile(
-        name, others, line, *map("\n\n".join, (facts, state, essence)))),
-        None)
+    return Person(Entity(number, role, name, others, 1, Profile(
+        line, *map("\n\n".join, (facts, state, essence)))), None)
 
 
 # Forty things of Tomas that are so, and six that are so no more.
