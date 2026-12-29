@@ -412,21 +412,28 @@ def test_an_event_that_comes_to_be_about_two_leaves_the_profile_of_one(runs):
 def test_what_has_left_a_profile_waits_for_the_other_all_the_same(runs,
                                                                   answer):
     """Whatever the one answers that it has left, which is asked first, since
-    it takes something else in."""
-    run = runs(mind(decides=[decision(), decision((None, 1, 2)), known])
-               ).start()
-    run.say("Mara: She paints.")
-    run.run()
-    run.say("Mara and Joan: They paint.", "Mara: She bakes.")
-    run.model.updates_otherwise = lambda asked: taken_in(asked) if \
-        asked.function == "update_relationship_profile" or \
-        answer is taken_in else answer
-    run.run()
-    calls = told_of(run)[1:]
+    it takes something else in; and though a stop comes between."""
+    first = runs(mind(decides=[decision(), decision((None, 1, 2)), known])
+                 ).start()
+    first.say("Mara: She paints.")
+    first.run()
+    first.say("Mara and Joan: They paint.", "Mara: She bakes.")
+    first.model.updates_otherwise = lambda asked: first.model.waits(asked) \
+        if asked.function == "update_relationship_profile" else \
+        answer(asked) if callable(answer) else answer
+    given, refused = first.ask(), answer is DECLINED
+    for _ in range(7 if refused else 3):
+        first.model.updating()
+    first.stop()
+    calls = told_of(first)[1:]
     assert calls[0] == ("Mara", ["episode:1", "event:1", "episode:3"])
     assert calls[-1] == ("Mara and Joan", ["event:1"])
-    assert waits(run) == ({} if answer is taken_in else {"episode:3": 1})
-    assert profile(run, "Mara", "Joan")["facts"] == "Known of 1 2."
+    assert waits(first) == {"event:1": 0, **(
+        {"episode:3": 1} if refused else {})}
+    second = runs(mind()).start()
+    assert second.ended(given)["state"] == "completed"
+    assert told_of(second) == [("Mara and Joan", ["event:1"])]
+    assert profile(second, "Mara", "Joan")["facts"] == "Known of 1 2."
 
 
 def test_an_update_that_changes_nothing_writes_no_version(runs):
@@ -484,6 +491,28 @@ def test_a_plan_whose_day_has_passed_is_told_of_once_and_beside_others(runs):
         assert lines == ["[episode:1] its day has passed: I sail on the "
                          "ninth."] * passed
         assert len(run.model.updated[-1].part("new_records")) == 1
+
+
+def test_what_tells_of_the_day_it_was_said_on_is_no_plan(runs):
+    """Though that is over since an update last made the profile."""
+    today = [7]
+    run = runs(mind(), clock=lambda: MADE.replace(day=today[0])).start()
+    _planned(run, "I was at the dentist at ten.", "2026-12-07T10:00")
+    today[0] = 11
+    run.say("I row.")
+    run.run(**_on(11))
+    assert told_of(run)[1:] == [("Ines", ["episode:2"])]
+
+
+def test_a_plan_that_was_never_taken_in_is_told_of_as_new(runs):
+    """Though it marks the profile, and its day has passed by then."""
+    run = runs(mind(*[DECLINED] * 3)).start()
+    _planned(run, "I sail on the ninth.", "2026-12-09")
+    assert profile(run, "Ines")["stale"] is True
+    run.run(**_on(11))
+    asked = run.model.updated[-1]
+    assert asked.part("changed_records") == []
+    assert len(asked.part("new_records")) == 1
 
 
 def test_a_plan_that_was_told_again_is_one_whose_day_passes_all_the_same(
@@ -1204,6 +1233,27 @@ def test_a_marked_profile_that_also_takes_something_in_is_made_once(
         ("Person 03", 2), ("Person 02", 1), ("Person 01", 1)]
     assert run.model.updated[0].part("changed_records") == [
         "[event:3] was: 4 sang.", "[event:3] is now: 4 sings now."]
+
+
+def test_a_profile_with_nothing_but_what_no_model_took_is_made_again(runs):
+    """What waits for it is not due, so that it takes nothing in: it is one of
+    the twenty, and is told of what has changed alone."""
+    run = runs(mind()).start()
+    run.say("I came!")
+    run.run()
+    [number] = _marked(run, 1)
+    waiting = told(run.database, "They bake.", about=(number,), lasting=True)
+    with run.database.writing() as unit:
+        unit.begin_to_wait(episodes=[5])
+        for _ in range(2):
+            unit.refuse_waiting(1, episodes=[5])
+        unit.mark((number,), Source(episode=5), 1)
+    assert run.run()["left_stale"] == 1
+    [(_, step)] = steps(run)
+    assert waiting == "episode:5" and waits(run) == {waiting: 2}
+    assert (step["remade"], step["changed"], step["new"]) == (
+        True, ["event:1"], [])
+    assert nothing_is_due(run)
 
 
 def test_a_marked_profile_that_is_refused_is_asked_about_as_all_else_is(runs):
