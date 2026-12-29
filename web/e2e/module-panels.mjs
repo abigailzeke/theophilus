@@ -39,6 +39,19 @@
 //    as its panels are hidden, sized and put in order, with the service there and
 //    down; the day after; and of a service that was never reached, whose one tile
 //    leaves nothing of what was chosen for it to the panels that take its place.
+// 9. On the real server alone, with a second page of the App open: a thing that is
+//    added is on the tile of each, and one that is moved while the panel is open on
+//    one of them is in it and on the other's tile, and is heard once, in that panel.
+// 10. The same of a service that goes, by which the day stays and says how old it
+//    is and why, and that is back, with the day as it is by then.
+// 11. On the real server alone, a store that the service cannot use, which one
+//    panel says and the one beside it does not, and then can, as that panel is
+//    open.
+// 12. On the real server alone, the server begun again while the service is down:
+//    the panels stand in the user's order and size, with their icons, and say why
+//    they are empty, and have their day once the service is there.
+//
+// How long after a change each page of the App had it is said, and not held.
 //
 // Each new state is measured and its picture kept as dashboard.mjs has them. A
 // journey that draws nothing new runs once, on a phone in light. Run after
@@ -48,12 +61,12 @@
 //
 // runs the journeys that are named, or all of them.
 
-import { DASHBOARD, DIALOG, MODES, PATH, SETTLED, appOver, arrangingOf, outOfReach, sleep, tileOf } from './dashboard-app.mjs'
+import { DASHBOARD, DIALOG, MODES, PATH, SETTLED, appOver, arrangingOf, outOfReach, restarted, sleep, tileOf } from './dashboard-app.mjs'
 import { fromNoon } from './noon.mjs'
 import { NAMES } from './servers.mjs'
 
 const setClock = fromNoon()
-const { record, journey, run } = await appOver('theophilus-module-panels', {
+const { chrome, record, openedIn, journey, run } = await appOver('theophilus-module-panels', {
   readied: async (page) => {
     await setClock(page)
   },
@@ -547,6 +560,130 @@ async function alike(server) {
   for (const [index, [what, answer]] of real.entries()) record(`the stub says of a service what the server says: ${what}`, stub[index][1] === answer, `${stub[index][1]} | ${answer}`)
 }
 
+// ----- With the server that follows the service.
+
+// The dashboard on a second device too, while `walk` is taken. Both are marked, so
+// that a reload of either is seen.
+async function onTwo(app, server, mode, walk) {
+  const context = await chrome.browser.createBrowserContext()
+  try {
+    const other = await openedIn(context, app.served, server, mode)
+    await other.dashboard()
+    for (const { page } of [app, other]) await page.evaluate(() => (window.__same = true))
+    await walk({ ...other, ...sayingOf(other) })
+  } finally {
+    await context.close()
+  }
+}
+// Holds that each device comes to say what is meant of it, with nothing pressed and
+// no reload, each given with what reads that of it; and says how long after now each
+// did, which is no matter of what is held.
+async function reaches(what, ...devices) {
+  const from = performance.now()
+  const took = await Promise.all(devices.map(async ([device, read, meant], index) => {
+    await device.comes(`${what}${index ? ', on a second device' : ''}`, async () => [await read(device).catch(() => null), await device.page.evaluate(() => window.__same === true)], [meant, true], PATIENCE)
+    return Math.round(performance.now() - from)
+  }))
+  console.log(`${devices[0][0].where}: ${what}: ${took.join(' ms, and on a second device ')} ms after`)
+}
+const SIZED = ['wide', 'small', 'tall'].map((size) => panelOf(size, `Tides, ${size}`, size, DAYS.twelve))
+const onEachSize = async ({ says }) => Object.fromEntries(await Promise.all(SIZES.map(async (size) => [size, await says(`almanac.${size}`)])))
+const { opened: _, ...TWELVE } = SAYS.twelve
+const AS_OF = 'As of today at 08:16'
+const TODAY = 'Today, Wednesday 9 December'
+
+// 9. A change, followed.
+async function follows(server, mode) {
+  const panels = (hours) => [panelOf('tides', 'Tides', 'wide', dayOf(hours)), panelOf('sails', 'Sails', 'small', dayOf([PONTOON]))]
+  await standing(server, mode, panels([HIGH, KEY, PONTOON]), (app) => onTwo(app, server, mode, async (other) => {
+    const { page, served, holds, opens, opened, rereads, looks } = app
+    await served.offers(panels([HIGH, KEY, TOW, PONTOON]))
+    const added = [({ says }) => says('almanac.tides'), ['08:00 High tide Now', '09:30 Collect the spare key', '10:15 Tow the dinghy', '11:00 Repair the pontoon']]
+    await reaches('a thing that the agent adds is on the tile', [app, ...added], [other, ...added])
+    await looks('a day that followed a change')
+    await opened('almanac.tides')
+    for (const each of [app, other]) await listens(each.page)
+    await served.offers(panels([HIGH, KEY, PONTOON, MOVED]))
+    const MOVES = '12:45 Tow the dinghy'
+    await reaches('one that it moves while the panel is open here is in that panel, and on the tile of the other', [app, async () => (await opens()).at(-1), MOVES], [other, async ({ says }) => (await says('almanac.tides')).at(-1), MOVES])
+    // The same day once more, which is read again and says nothing.
+    await rereads(panels([HIGH, KEY, PONTOON, MOVED]))
+    await holds('it is spoken once, in the open panel, and on the page not at all', [await heardSince(page), await heardSince(other.page)], [['Changed: Tow the dinghy, 12:45.'], []])
+    await looks('a day that followed a change, opened')
+  }))
+}
+
+// 10. The service gone, and back.
+async function goneAndBack(server, mode) {
+  await standing(server, mode, SIZED, (app) => onTwo(app, server, mode, async (other) => {
+    const { served, holds, opens, opened, closed, looks, age } = app
+    await holds('a day stands on a tile of each size', await onEachSize(app), TWELVE)
+    await served.serviceMissed('no_answer')
+    await reaches('as the service goes the day stays on a tile of each size, with nothing said to be under way', [app, onEachSize, keptOf(mode)], [other, onEachSize, keptOf(mode)])
+    await holds('and says how old it is', (await Promise.all(SIZES.map((size) => age(`almanac.${size}`)))).every(Boolean), true)
+    await looks('a service that went while the page was open')
+    await opened('almanac.tall')
+    await holds('and opened it says why, and how old it is', (await opens()).slice(0, 2), [`${REASONS.no_answer[0]} ${AS_OF}`, TODAY])
+    await looks('a service that went while the page was open, opened')
+    await closed()
+    // What has changed by the time that it is back is told by nobody.
+    await served.offers(SIZED.map((panel) => ({ ...panel, ...DAYS.two })))
+    await served.serviceMissed(null)
+    const { opened: _, ...two } = SAYS.two
+    await reaches('and once it is back each has the day as it is by then', [app, onEachSize, two], [other, onEachSize, two])
+    await holds('with no age', await Promise.all(SIZES.map((size) => age(`almanac.${size}`))), [null, null, null])
+  }))
+}
+
+// 11. A store that is lost, and found.
+async function storeLost(server, mode) {
+  const panels = [panelOf('tides', 'Tides', 'wide', DAYS.twelve), panelOf('sails', 'Sails', 'small', dayOf([PONTOON]))]
+  const both = async ({ says }) => [await says('almanac.tides'), await says('almanac.sails')]
+  const SAILS = ['11:00', 'Repair the pontoon']
+  await standing(server, mode, panels, async (app) => {
+    const { page, served, back, dashboard, comes, holds, opens, opened, looks } = app
+    // Nobody is told of it, so it is found as a device next reads the dashboard.
+    await back()
+    await served.panelFails('tides', down('store_unavailable', { why: LOCKED }))
+    await dashboard()
+    await comes('where its store cannot be used the day stays on the tile, with nothing said to be under way, and the panel beside it is as it was', () => both(app), [keptOf(mode).wide, SAILS])
+    await opened('almanac.tides')
+    await holds('and opened it says why, how old it is and, in the service\'s own words, what to do', (await opens()).slice(0, 3), [`${REASONS.store_unavailable[0]} ${AS_OF}`, LOCKED, TODAY])
+    await looks('a store that cannot be used, opened over the day')
+    await page.evaluate(() => (window.__same = true))
+    await served.panelFails('tides', null)
+    await reaches('and once it can the panel that is open has the day again, and says neither', [app, opens, SAYS.twelve.opened])
+  })
+}
+
+// 12. Theophilus begun again while the service is down.
+async function begunAgain(server, mode) {
+  const ID = 'almanac.tides'
+  await standing(server, mode, [panelOf('sails', 'Sails', 'small', dayOf([PONTOON])), panelOf('tides', 'Tides', 'wide', DAYS.twelve)], async (app) => {
+    const { page, served, it, comes, holds, opens, opened, closed, says, looks } = app
+    await it.turn()
+    await it.pick(ID)
+    await it.act('tall')
+    await it.act('first')
+    await it.settled()
+    await it.turn()
+    const put = [`${ID}, tall`, 'almanac.sails, small']
+    await holds('the user has made one tall, and put it first', await it.stands(), put)
+    await served.serviceMissed('no_answer')
+    await restarted(served, page)
+    await it.reload()
+    await comes('after a restart with the service down each stands in its place, at its size and with its icon, and says that it could not load, and why', async () => [await it.stands(), await says(ID).catch(() => null), await says('almanac.sails').catch(() => null), await page.$$eval(`${DASHBOARD} [data-testid=panel-mark]`, (marks) => marks.map((mark) => mark.dataset.mark))], [put, ...Array(2).fill(['Could not load.', REASONS.no_answer[0]]), ['icon', 'icon']], PATIENCE)
+    await looks('after a restart with the service down')
+    await opened(ID)
+    await holds('and opened it says what to do', await opens(), REASONS.no_answer)
+    await closed()
+    await page.evaluate(() => (window.__same = true))
+    await served.serviceMissed(null)
+    await reaches('and once the service is back it has the day', [app, async () => [await it.stands(), await says(ID)], [put, SAYS.twelve.tall]])
+  })
+}
+
+const FOLLOWS = 'the stub tells no App of a change, and is not begun again'
 const JOURNEYS = [
   { run: alike, once: true },
   { run: eachDay },
@@ -556,6 +693,10 @@ const JOURNEYS = [
   { run: atMidnight, once: true },
   { run: eachReason, stubAlone: 'a service is missed for one reason at a time, and here five stand side by side; that the server says each as the stub does is held by alike' },
   { run: strangeIcons, once: true, stubAlone: 'the server gives on no such icon' },
+  { run: follows, realAlone: FOLLOWS },
+  { run: goneAndBack, realAlone: FOLLOWS },
+  { run: storeLost, realAlone: FOLLOWS },
+  { run: begunAgain, realAlone: FOLLOWS },
 ]
 
 await run(JOURNEYS)
