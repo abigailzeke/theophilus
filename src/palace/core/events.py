@@ -3,9 +3,9 @@ the row by which it is given.
 
 What an event is, is read from its episodes, and is stored nowhere again: it
 is lasting when one of them is, names whatever they name, is about whom the
-first that was told is about, and belongs to every day on which one of them was
-said. A version holds, beside them, what is now known of the one thing, and the
-time that this tells of."""
+first that was told and that lasts is about, and belongs to every day on which
+one of them was said. A version holds, beside them, what is now known of the
+one thing, and the time that this tells of."""
 
 from collections.abc import Collection
 from typing import Any

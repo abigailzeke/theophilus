@@ -1181,8 +1181,9 @@ _VERSION_7 = (
         FOREIGN KEY (event, first_version)
             REFERENCES event_versions (event, version)
     ) STRICT""",
-    # What lasts, is no request and is about somebody. The decision of a step
-    # that writes events is known as version 6 knows it.
+    # What lasts, is no request and is about somebody, an event by what of it
+    # lasts. The decision of a step that writes events is known as version 6
+    # knows it.
     f"""INSERT INTO to_take_in (episode)
     SELECT id FROM (SELECT DISTINCT asked.value AS decided
             FROM steps, json_each(answer, '$.episodes') AS asked
@@ -1215,7 +1216,7 @@ _VERSION_7 = (
             AND event_episodes.version = events.version
         CROSS JOIN episodes ON episodes.id = event_episodes.episode
         LEFT JOIN episode_entities AS about
-            ON about.episode = episodes.id AND subject
+            ON about.episode = episodes.id AND subject AND lasting
     GROUP BY held.event
     HAVING max(lasting) AND NOT max(lasting AND kind = 'asked')
         AND count(entity)""",

@@ -1231,14 +1231,16 @@ class SqliteUnit(Unit):
             f"JOIN entity_profiles ON entity_profiles.id = entity "
             f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
             this).fetchall()
-        # An episode's number says when the memory was told it, and the log
-        # when it was said, which for one that was read late is another.
+        # By those that last alone. An episode's number says when the memory
+        # was told it, and the log when it was said, which for one that was
+        # read late is another.
         about = tuple(entity for entity, in self._execute(
             """SELECT entity FROM episode_entities
             WHERE subject AND episode = (
                 SELECT episode FROM event_episodes AS held
+                    JOIN episodes ON episodes.id = episode
                     JOIN episode_entities AS named USING (episode)
-                WHERE event = ? AND version = ? AND subject
+                WHERE event = ? AND version = ? AND lasting AND subject
                 ORDER BY EXISTS (SELECT 1 FROM event_episodes AS made
                     WHERE (made.event, made.version, made.episode)
                         = (held.event, 1, held.episode)) DESC, episode

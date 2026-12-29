@@ -363,37 +363,44 @@ def test_an_event_is_lasting_when_one_of_its_episodes_is(memory, database):
     assert _held(database).lasting is True
 
 
-def test_an_event_is_about_whom_its_first_telling_is(memory, database):
-    """And not whom that only names. Whatever joins it since changes nothing of
+def test_an_event_is_about_whom_its_first_telling_that_lasts_is(memory,
+                                                                database):
+    """And not whom that only names, nor whom one of a day alone is about,
+    though this was told before it. Whatever joins it since changes nothing of
     that, though it was said before all the others, or was known before them
     and was in no event."""
     _on_days(memory, 7, 8, 9)
     mara, joan = person(database, "Mara"), person(database, "Joan")
-    ids = [told(database, messages=(message,), about=about, names=names)
-           for message, about, names in (
-               (2, (1, joan), ()), (3, (joan,), (mara,)),
+    ids = [told(database, messages=(message,), about=about, names=names,
+                lasting=lasting)
+           for message, about, names, lasting in (
+               (2, (1, joan), (), True), (2, (mara,), (), False),
+               (3, (joan,), (mara,), True),
                # Of a message that was read late.
-               (1, (mara, joan), ()), (3, (1,), ()))]
-    event = joined(database, ids[1], ids[2])
-    assert _held(database).episodes == (3, 2)
-    for joins in ((), (ids[3],), (ids[0],)):
+               (1, (mara, joan), (), True), (3, (1,), (), True))]
+    event = joined(database, *ids[1:4])
+    assert _held(database).episodes == (4, 2, 3)
+    for joins in ((), (ids[4],), (ids[0],)):
         joined(database, *joins, event=event)
         assert _held(database).about == (joan,)
-    assert _held(database).episodes == (3, 1, 2, 4)
+    assert _held(database).episodes == (4, 1, 2, 3, 5)
 
 
 def test_an_event_about_things_alone_comes_to_be_about_the_first_that_is_named(
         memory, database):
+    """By a telling that lasts, as before. One of a day alone gives nobody."""
     record(memory, "a")
     mara, joan = person(database, "Mara"), person(database, "Joan")
-    of_things = [told(database, about=(), names=(mara,), mentions=("Oslo",))
-                 for _ in range(2)]
-    event = joined(database, *of_things)
-    assert _held(database).about == ()
-    for about in ((mara, 1), (joan,)):
-        joined(database, told(database, about=about), event=event)
-        assert _held(database).about == (1, mara)
-    assert _held(database, 1, 1).about == ()
+    event = joined(database, told(database, about=(joan,)), *(
+        told(database, about=(), names=(mara,), mentions=("Oslo",),
+             lasting=True) for _ in range(2)))
+    for about, lasting, now in (((joan,), False, ()),
+                                ((mara, 1), True, (1, mara)),
+                                ((joan,), True, (1, mara))):
+        assert _held(database, 1, 1).about == ()
+        joined(database, told(database, about=about, lasting=lasting),
+               event=event)
+        assert _held(database).about == now
 
 
 @pytest.mark.parametrize("kinds, asks, happened", [

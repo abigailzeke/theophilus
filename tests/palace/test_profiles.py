@@ -595,7 +595,7 @@ def test_an_event_stays_with_whom_it_was_first_told_of(people):
 
     assert goes_to() == (MARA,)
     for about in ((JOAN, MARA), (1,)):
-        joined(people, told(people, messages=(4,), about=about),
+        joined(people, told(people, messages=(4,), about=about, lasting=True),
                event="event:1")
         assert goes_to() == (MARA,)
     _write(people, "name_pair", 6, JOAN, 2)
@@ -708,8 +708,12 @@ def test_an_event_waits_in_the_place_of_its_episodes(people):
                    lasting=True) for _ in range(2)]
     assert _joined_and_flagged(people, *things, event=None) == 1
     assert "event:2" not in _waits(people)
-    _joined_and_flagged(people, told(people, messages=(3,), about=(1,)),
+    # What is told of a day alone gives it to nobody.
+    _joined_and_flagged(people, told(people, messages=(3,), about=(JOAN,)),
                         event="event:2")
+    assert "event:2" not in _waits(people)
+    _joined_and_flagged(people, told(people, messages=(3,), about=(1,),
+                                     lasting=True), event="event:2")
     assert _waits(people)["event:2"] == (1,)
     _joined_and_flagged(people, told(people, messages=(3,), about=(1,),
                                      kind="asked", lasting=True),

@@ -576,10 +576,11 @@ class Event(NewEvent):
     though the episode that gave it be in no event. asks is whether one of its
     episodes is a lasting request, and happened whether one is a happening.
 
-    about has the numbers of the people whom its first telling is about, in
-    their order: that of the episodes of its first version which the memory was
-    told first, whomever one that has joined them since is about. Where none of
-    these is about a person, it is the first of the others that is."""
+    about has the numbers of the people whom its first telling that lasts is
+    about, in their order: of the episodes of its first version that last, the
+    one which the memory was told first, whomever one that has joined them
+    since is about. Where none of these is about a person, it is the first of
+    the others that last which is. One that does not last gives nobody."""
 
     number: int
     version: int

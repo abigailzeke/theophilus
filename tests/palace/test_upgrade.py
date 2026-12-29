@@ -1043,7 +1043,7 @@ VERSION_7 = (
             AND event_episodes.version = events.version
         CROSS JOIN episodes ON episodes.id = event_episodes.episode
         LEFT JOIN episode_entities AS about
-            ON about.episode = episodes.id AND subject
+            ON about.episode = episodes.id AND subject AND lasting
     GROUP BY held.event
     HAVING max(lasting) AND NOT max(lasting AND kind = 'asked')
         AND count(entity)""",

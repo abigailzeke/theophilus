@@ -416,6 +416,22 @@ def test_what_is_put_right_of_one_person_is_put_right_in_their_profile(
     assert waits(run) == {} and rows(run, "SELECT * FROM relationships") == []
 
 
+def test_what_a_day_alone_told_of_others_takes_nothing_from_a_profile(runs):
+    """Though it was told first. The profile has the thing by the first
+    telling that lasts, and what puts it right reaches it."""
+    run = runs(mind(decides=[decision(), decision(), decision((None, 1, 2, 3)),
+                             known])).start()
+    for text in ("Joan and Mara: They were on the stairs!",
+                 "Mara: She fell on the seventeenth.",
+                 "Mara: It was on the fourteenth."):
+        run.say(text)
+        assert run.run()["left_stale"] == 0
+    assert told_of(run) == [("Mara", ["episode:2"]),
+                            ("Mara", ["episode:2", "event:1"])]
+    assert profile(run, "Mara")["facts"] == "Known of 1 2 3."
+    assert waits(run) == {} and rows(run, "SELECT * FROM relationships") == []
+
+
 def test_an_event_that_comes_to_be_of_two_leaves_the_profile_of_one(runs):
     """By the pair that a decision names. The two take it in, and the one is
     made again, which has nothing to take in: it is told what holds now, and

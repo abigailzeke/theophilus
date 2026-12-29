@@ -682,8 +682,9 @@ def _of_6(state):
         *_episode_of_6(15, 2, 3, kind="asked"),
         *_episode_of_6(16, 2, 3, lasting=0),
         *_episode_of_6(17, 2, 3, lasting=0),
-        *_episode_of_6(18, 2, thing="Rex"), *_episode_of_6(19, 2, thing="Rex"),
-        *_episode_of_6(20, 2, 3), *_episode_of_6(21, 2, 3)]
+        *_episode_of_6(18, 2, thing="Rex"),
+        *_episode_of_6(19, 2, 3, lasting=0), *_episode_of_6(20, 2, 3),
+        *_episode_of_6(21, 2, 3)]
     return [
         "INSERT INTO day_start VALUES (1, 4, 'file')",
         "INSERT INTO entities (id) VALUES (3)",
@@ -702,8 +703,9 @@ def _of_6(state):
         _written_of_6(2, 1, 1, {1: True}), _written_of_6(3, 1, 1, {2: None}),
         # By the second: that join is written, and of its own one joins the
         # event there was, two are not one thing, of two the event was
-        # refused, and an event with a request, one of a day alone and one of
-        # a thing alone are written. A batch of one was refused.
+        # refused, and an event with a request, one of a day alone and one that
+        # is of a thing alone by what of it lasts are written. A batch of one
+        # was refused.
         *_event_of_6(2, 1, 3, 4), *_event_of_6(1, 2, 1, 2, 5),
         *_event_of_6(3, 1, 14, 15), *_event_of_6(4, 1, 16, 17),
         *_event_of_6(5, 1, 18, 19),
