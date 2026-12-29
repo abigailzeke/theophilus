@@ -17,7 +17,7 @@ An event is one happening told more than once, or a thing and its correction. An
 
 A lasting thing told before, and an episode which says that it came about otherwise than it was told, or no longer holds, are one thing too. A plan done as it was told is still two, the plan and its doing.
 
-These are two things: a happening and what followed from it, a request and its doing, a quarrel and its mending, and two happenings of one kind, such as two repairs of one car. So are what one of {{user}} and {{agent}} said and what the other said to it: a request and the promise of it, a question and its answer, a statement and an opinion or a doubt of it. Only a statement is one thing with what the other said to it, and only where the other states the same, or says how it is instead, which is a correction like any other.
+These are two things: a happening and what followed from it, a request and its doing, what one of {{user}} and {{agent}} said and what the other said to it, such as a request and the promise of it, a question and its answer, or a statement and an opinion of it, a quarrel and its mending, and two happenings of one kind. Only where the other says the same thing are the two one.
 
 # The event
 
