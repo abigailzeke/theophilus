@@ -26,6 +26,7 @@ from palace.ports.provider import (
 from runs import (
     Gate,
     Model,
+    Units,
     answered,
     decision,
     known,
@@ -259,6 +260,21 @@ def test_what_is_left_of_what_has_changed_marks_the_version_between(
         "Known of 1 4.\n\nKnown of 2 5.\n\nKnown of 3 6.")
 
 
+def test_what_has_changed_comes_first_though_it_was_said_later(runs,
+                                                               monkeypatch):
+    """So that what one call has no room for is what the next is told of."""
+    run = runs(mind(decides=[decision(), decision((None, 1, 3)), known])
+               ).start()
+    run.say("I row.")
+    run.run()
+    _narrow(monkeypatch, 1)
+    run.say("I bake.", "I row still.")
+    run.run()
+    assert told_of(run)[1:] == [("Ines", ["episode:1", "event:1"]),
+                                ("Ines", ["episode:2"])]
+    assert profile(run, "Ines")["facts"] == "Known of 1 3.\n\nI bake."
+
+
 def test_what_a_failed_run_left_is_taken_in_once_with_the_rest(runs):
     gone = ModelUnavailable("Gone.")
     run = runs(mind(taken_in, gone)).start()
@@ -347,6 +363,24 @@ def test_all_that_a_profile_says_by_an_event_is_given_together(runs):
     assert run.model.updated[-1].part("changed_records")[2:] == [
         "[event:1] was: Known of 1 4.",
         "[event:1] is now: Known of 1 2 3 4 5 6."]
+
+
+def test_of_many_episodes_that_one_event_joined_the_newest_ten_are_given(
+        runs):
+    """As they were, so that what is given of one event fits into a call. All
+    of them are answered for by it."""
+    run = runs(mind(decides=[decision(), decision((None, *range(1, 14))),
+                             known])).start()
+    run.say(*(f"I row {number}." for number in range(1, 13)))
+    run.run()
+    run.model.updates.append(updated)
+    run.say("I row still.")
+    run.run()
+    lines = run.model.updated[-1].part("changed_records")
+    assert [number_of(line.replace("episode:", "")) for line in lines[:-1]
+            ] == [*range(3, 13)]
+    assert lines[-1].startswith("[event:1] said on 2026-12-07: Known of 1 2")
+    assert waits(run) == {} and nothing_is_due(run)
 
 
 def test_an_event_that_comes_to_be_about_two_leaves_the_profile_of_one(runs):
@@ -452,6 +486,86 @@ def test_a_plan_whose_day_has_passed_is_told_of_once_and_beside_others(runs):
         assert len(run.model.updated[-1].part("new_records")) == 1
 
 
+def test_a_plan_that_was_told_again_is_one_whose_day_passes_all_the_same(
+        runs):
+    """Though the profile said it already, so that it rests on the first
+    telling alone, and the day is that of the last."""
+    today = [7]
+    run = runs(mind(decides=[
+        decision(), decision((None, 1, 2)),
+        lambda asked: known(asked, **{"from": "2026-12-10"})]),
+        clock=lambda: MADE.replace(day=today[0])).start()
+    _planned(run, "I sail on the ninth.", "2026-12-09")
+    run.model.updates.append(updated)
+    for day, text in ((8, "I sail on the tenth."), (10, "I row."),
+                      (11, "I bake."), (12, "I sing.")):
+        today[0] = day
+        run.say(text)
+        run.run(**_on(day))
+    assert [each.part("changed_records") for each in run.model.updated[2:]
+            ] == [[], ["[event:1] its day has passed: Known of 1 2."], []]
+
+
+def test_a_plan_that_has_left_a_profile_is_no_more_a_plan_of_its(runs):
+    """Though the profile rests on it still, by the edit that took it out."""
+    today = [7]
+    run = runs(mind(decides=[
+        decision(), decision((None, 1, 2)),
+        lambda asked: known(asked, **{"from": "2026-12-09"})]),
+        clock=lambda: MADE.replace(day=today[0])).start()
+    _planned(run, "Mara: She sails on the ninth.", "2026-12-09")
+    for day, text in ((8, "Mara and Joan: They sail on the ninth."),
+                      (11, "Mara: She rows.")):
+        today[0] = day
+        run.say(text)
+        run.run(**_on(day))
+    assert told_of(run)[-2:] == [("Mara", ["episode:1", "event:1"]),
+                                 ("Mara", ["episode:3"])]
+
+
+def test_a_plan_that_is_told_otherwise_by_now_is_no_plan_whose_day_passed(
+        runs):
+    """An event has joined it since, which tells of no day."""
+    today = [7]
+    run = runs(mind(decides=[decision(), decision((None, 1, 2)), known]),
+               clock=lambda: MADE.replace(day=today[0])).start()
+    _planned(run, "I sail on the ninth.", "2026-12-09")
+    for day, text in ((8, "I sail some day."), (11, "I row.")):
+        today[0] = day
+        run.say(text)
+        run.run(**_on(day))
+    assert told_of(run)[1:] == [("Ines", ["episode:1", "event:1"]),
+                                ("Ines", ["episode:3"])]
+
+
+@pytest.mark.parametrize("day, told_of_it", [("2026-12-08", True),
+                                             ("2026-12-20", False)])
+def test_a_plan_marks_a_profile_that_has_still_to_be_told_of_it(
+        runs, day, told_of_it):
+    """An event that is as the profile took it in. Where its day is still to
+    come there is nothing to tell, and the profile is written as it stands."""
+    run = runs(mind()).start()
+    run.say("I came!")
+    run.run()
+    ids = [told(run.database, "Ines sails.", about=(1,), kind="said",
+                lasting=True) for _ in range(2)]
+    joined(run.database, *ids, text="Ines sails soon.", told_from=day)
+    with run.database.writing() as unit:
+        unit.wait_no_more(episodes=[1, 2])
+        unit.add_profile(1, 2, Profile("Ines", (), "The user.",
+                                       "Ines sails soon."), replace(
+            MAKING, by="update_entity_profile", source=1,
+            time=MADE.replace(day=3)))
+        unit.add_sources((1,), 2, [Source(1, 1)])
+        unit.mark((1,), Source(1, 1), "restore")
+    assert run.run(**_on(9))["left_stale"] == 0
+    assert [each.part("changed_records") for each in run.model.updated] == [
+        ["[event:1] its day has passed: Ines sails soon."]] * told_of_it
+    row = profile(run, "Ines")
+    assert (row["version"], row["facts"]) == (
+        3, "" if told_of_it else "Ines sails soon.")
+
+
 def test_a_plan_that_has_no_room_is_told_of_in_the_next_call(runs,
                                                              monkeypatch):
     """Though the version between was made after its day, and a stop comes
@@ -491,6 +605,23 @@ def test_a_plan_is_told_of_once_where_a_profile_has_two_calls(runs):
     run.run(**_on(11))
     assert told_of(run)[-2:] == [("Ines", ["episode:1", "episode:3"]),
                                  ("Ines", ["episode:2"])]
+
+
+def test_a_plan_that_was_refused_is_told_of_once_as_it_is_asked_again(runs):
+    """Though no version was made since its day."""
+    today = [7]
+    run = runs(mind(), clock=lambda: MADE.replace(day=today[0])).start()
+    _planned(run, "I sail on the ninth.", "2026-12-09")
+    today[0] = 11
+    run.say("I row.")
+    run.model.updates.extend([DECLINED] * 5)
+    run.run(**_on(11))
+    assert waits(run) == {"episode:2": 1}
+    run.run(**_on(11))
+    assert run.model.updated[-1].part("changed_records") == [
+        "[episode:1] its day has passed: I sail on the ninth."]
+    assert profile(run, "Ines")["facts"] == "I row."
+    assert nothing_is_due(run)
 
 
 # What is refused.
@@ -585,6 +716,18 @@ def test_two_without_a_profile_that_is_refused_have_none_and_wait(runs):
         1, "Mara and Joan: They sing.", True)
 
 
+def test_what_was_refused_marks_each_version_that_comes_after_it(runs):
+    """In the same run too, where the other half of it is taken in."""
+    run = runs(mind(updates_otherwise=unless(WORD, DECLINED, taken_in))
+               ).start()
+    run.say(f"I met a {WORD}.", "I row.", "I bake.", "I sing.")
+    assert run.run()["left_stale"] == 1
+    row = profile(run, "Ines")
+    assert (row["version"], row["facts"], row["stale"]) == (
+        3, "I row.\n\nI bake.\n\nI sing.", True)
+    assert waits(run) == {"episode:1": 1}
+
+
 def test_what_two_without_a_profile_were_refused_gives_a_run_to_do(runs):
     """Though nothing is new, and nothing marks a profile that is not
     there."""
@@ -657,6 +800,22 @@ def test_an_end_just_after_one_profile_too_many_does_not_lose_that(
     second = runs(mind()).start()
     assert second.ended(given)["failure"]["kind"] == "output_refused"
     assert second.model.calls == []
+
+
+def test_what_is_asked_about_again_is_none_of_those_a_run_may_fail_by(runs):
+    """Neither of the refused nor of all: ninety that wait make no model of
+    one that is refused all that is new."""
+    names = [f"Person {number}" for number in range(100, 195)]
+    run = runs(mind(ModelUnavailable("Gone."), updates_otherwise=DECLINED)
+               ).start()
+    run.say(*(f"{name}: They sing." for name in names[:90]))
+    run.run()
+    with run.database.writing() as unit:
+        unit.refuse_waiting(1, episodes=range(1, 91))
+    run.say(*(f"{name}: They sing." for name in names[90:]))
+    state = run.run()
+    assert state["failure"]["kind"] == "output_refused"
+    assert "4 of 5" in state["failure"]["message"]
 
 
 def test_four_in_eighty_profiles_that_are_refused_fail_no_run(runs,
@@ -971,6 +1130,65 @@ def test_the_twenty_are_counted_over_a_stop(runs, monkeypatch):
     assert [each[0] for each in told_of(second)] == ["Person 03"]
 
 
+def test_a_profile_that_is_made_again_in_two_calls_goes_on_after_a_stop(
+        runs, monkeypatch):
+    """In the same run, of which it is one of those that it may make
+    again."""
+    monkeypatch.setattr(limits, "MADE_AGAIN", 1)
+    first = runs(mind(decides=[decision(), decision(
+        (None, 1, 3), (None, 2, 4)), known])).start()
+    first.say("Mara: She paints.", "Mara: She bakes.")
+    first.run()
+    _narrow(monkeypatch, 1)
+    first.say("Mara and Joan: They paint.", "Mara and Joan: They bake.")
+    first.model.updates.extend([taken_in] * 2)
+    first.model.updates_otherwise = first.model.waits
+    given = first.ask()
+    for _ in range(4):
+        first.model.updating()
+    first.stop()
+    assert profile(first, "Mara")["facts"] == "Mara: She bakes."
+    second = runs(mind()).start()
+    assert second.ended(given)["left_stale"] == 0
+    assert told_of(first)[2:] + told_of(second) == [
+        ("Mara", ["episode:1", "event:1"]),
+        *[("Mara", ["episode:2", "event:2"])] * 2]
+    assert profile(second, "Mara")["facts"] == ""
+
+
+def test_a_marked_profile_is_refused_once_in_a_run_however_it_is_cut(runs):
+    """So that the next run asks about it once more, all of it together."""
+    run = runs(mind(decides=[decision(), decision(
+        (None, 1, 3), (None, 2, 4)), known])).start()
+    run.say("Mara: She paints.", "Mara: She bakes.")
+    run.run()
+    run.say("Mara and Joan: They paint.", "Mara and Joan: They bake.")
+    run.model.updates_otherwise = lambda asked: DECLINED if \
+        asked.function == "update_entity_profile" else taken_in(asked)
+    for tries, calls in ((1, [2, 2, 2, 1, 1]), (2, [2, 2, 2, 1, 1])):
+        del run.model.updated[:]
+        assert run.run()["left_stale"] == 1
+        assert rows(run, "SELECT tries FROM refused_profiles") == [(tries,)]
+        assert [len(each.part("changed_records")) // 2 for each in
+                run.model.updated if each.function ==
+                "update_entity_profile"] == calls
+    assert nothing_is_due(run)
+
+
+def test_marked_profiles_that_are_refused_end_a_run_as_others_do(runs):
+    """At the fourth, and not as they are asked about again."""
+    run = runs(mind(updates_otherwise=DECLINED)).start()
+    run.say("I came!")
+    run.run()
+    _marked(run, 5)
+    state = run.run()
+    assert (state["failure"]["kind"], state["left_stale"], len(
+        run.model.updated)) == ("output_refused", 5, 12)
+    state = run.run()
+    assert (state["state"], state["left_stale"], len(
+        run.model.updated)) == ("completed", 5, 12 + 15)
+
+
 def test_a_marked_profile_that_also_takes_something_in_is_made_once(
         runs, monkeypatch):
     """And is none of those that a run may make again."""
@@ -1011,8 +1229,13 @@ def test_a_marked_profile_that_is_refused_is_asked_about_as_all_else_is(runs):
     with run.database.writing() as unit:
         flag_stale(unit, 1, 2, "restore")
     run.model.updates_otherwise = taken_in
+    assert rows(run, "SELECT * FROM refused_profiles") == []
+    run.model.updates.extend([DECLINED] * 3)
+    assert run.run()["left_stale"] == 1
+    assert len(rows(run, "SELECT * FROM refused_profiles")) == 1
     assert run.run()["left_stale"] == 0
     assert "sings now" in profile(run, "Person 01")["facts"]
+    assert rows(run, "SELECT * FROM refused_profiles") == []
 
 
 def test_what_marked_a_profile_and_went_elsewhere_leaves_it_as_it_stands(
@@ -1029,6 +1252,24 @@ def test_what_marked_a_profile_and_went_elsewhere_leaves_it_as_it_stands(
     assert told_of(run)[6:] == [("Mara and Joan", ["event:1"])]
     row = profile(run, "Mara")
     assert (row["version"], row["facts"], row["stale"]) == (2, "", False)
+
+
+def test_a_profile_that_nothing_marks_any_longer_gives_a_run_to_do(
+        runs, monkeypatch):
+    """Where the run that saw to what marked it could make none again."""
+    run = runs(mind(*[DECLINED] * 6, updates_otherwise=DECLINED, decides=[
+        decision((None, 1, 2)), known, decision((1, 3)), known])).start()
+    run.say("Mara: She paints.", "Mara: She paints well.")
+    run.run(), run.run()
+    monkeypatch.setattr(limits, "MADE_AGAIN", 0)
+    run.say("Mara and Joan: They paint.")
+    run.run()
+    assert run.run()["left_stale"] == 1
+    assert waits(run) == {"event:1": 2}
+    monkeypatch.setattr(limits, "MADE_AGAIN", 20)
+    asked = len(run.model.updated)
+    assert run.run()["left_stale"] == 0 and nothing_is_due(run)
+    assert len(run.model.updated) == asked
 
 
 def test_a_host_is_told_which_update_works_and_how_many_are_known(runs):
@@ -1052,3 +1293,27 @@ def test_a_host_is_told_which_update_works_and_how_many_are_known(runs):
                          ("update_relationship_profile", 3, 4, 0),
                          ("update_entity_profile", 4, 5, 0)]
     assert run.ended(given)["done"] == 5
+
+
+def test_a_run_may_be_read_beside_while_the_profiles_are_looked_at(
+        runs, monkeypatch):
+    """What waits is asked for a few at once, whatever is asked of one profile
+    in a unit of its own, and none is open while a model is asked."""
+    monkeypatch.setattr(limits, "RUN_EPISODES", 2)
+    run = runs(mind())
+    units = Units(run, monkeypatch)
+    run.model.updates_otherwise = lambda asked: taken_in(asked) \
+        if not units.open else pytest.fail("a unit is open")
+    run.start()
+    run.say("I row.", "I bake.", "Mara: She paints.", "Joan: She sings.",
+            "Rolf: He rows.")
+    assert run.run()["state"] == "completed"
+    assert len(run.model.updated) == 4
+    given = [each for each in units.asked if "waiting" in each]
+    assert given == [["refused_joins", "waiting"]] * 2
+    few = [each.count("episode") for each in units.asked
+           if "pair_named" in each and "decided_about" not in each]
+    assert few == [2, 2, 1]
+    assert all(each == ["people"] for each in units.asked if "people" in each)
+    assert [each.count("rests_on") for each in units.asked
+            if "rests_on" in each] == [1] * 4

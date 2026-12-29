@@ -210,11 +210,9 @@ def _strings(source):
             and isinstance(node.value, str)]
 
 
-# What the functions of a run call their steps, and those that have a prompt
-# and are in no run yet.
-FUNCTIONS = re.compile("|".join(rf"\b{name}\b" for name in {
-    *(name for each in functions(1, None) for name in each.names),
-    *(path.stem for path in (SOURCE / "palace/core/prompts").glob("*.md"))}))
+# What the functions of a run call their steps.
+NAMES = {name for each in functions(1, None) for name in each.names}
+FUNCTIONS = re.compile("|".join(rf"\b{name}\b" for name in NAMES))
 
 
 def names_a_function(source):
@@ -233,6 +231,11 @@ def test_no_adapter_names_a_function_of_a_run():
     ("def a():\n    'What extract does.'", False)])
 def test_a_function_that_is_named_in_a_statement_is_found(source, names):
     assert names_a_function(source) is names
+
+
+def test_each_step_of_a_run_has_a_prompt_and_no_prompt_is_of_any_other():
+    assert {path.stem for path in (SOURCE / "palace/core/prompts").glob(
+        "*.md")} == NAMES
 
 
 def test_the_name_of_each_function_of_a_run_comes_from_one_constant():

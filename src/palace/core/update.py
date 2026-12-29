@@ -200,9 +200,8 @@ class _Updates:
         # A stop may have come just after the last that was refused.
         self._see_whether_to_go_on()
         self._make_all()
-        if not self._takes_none:
-            self._left.extend(self._to_make_again())
-            self._make_all()
+        self._left.extend(self._to_make_again())
+        self._make_all()
         self._see_to_unanswered()
 
     def take_up(self) -> None:
@@ -232,16 +231,20 @@ class _Updates:
 
     def _to_make_again(self) -> list[Piece]:
         """What has changed under the profiles that take nothing in, of as
-        many as a run makes again. One that nothing is left to be told of is
-        written as it stands, since something marks it still."""
+        many as a run makes again, those among them that a stop left half
+        done. One that nothing is left to be told of is written as it stands,
+        since something marks it still."""
         waits, pieces = what_waits(self._read), []
+        room = limits.MADE_AGAIN - len(self._remade)
         for of in self._read(lambda unit: unit.marked()):
-            if len(self._remade) + len(pieces) >= limits.MADE_AGAIN:
-                break
+            begun = of in self._remade
+            if not (room or begun):
+                continue
             told, passed = self._owed(of, waits.get(of, ()))
-            if told.is_due and not told.takes_in and of not in self._remade:
+            if told.is_due and not told.takes_in:
                 pieces.append(_piece(of, passed, told.unasked or told.again,
                                      again=bool(told.again), is_remade=True))
+                room -= not begun
         return pieces
 
     def _owed(self, of: Whose, waits: Sequence[Thing]
