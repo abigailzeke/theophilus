@@ -231,6 +231,61 @@ def test_what_is_told_twice_is_once_there_however_the_service_ended(
         2, ["2026-12-07", "2026-12-08"], "All that is known of the harbour.")
 
 
+@pytest.mark.parametrize("how", ["killed", "stopped"])
+@pytest.mark.parametrize("where", ["of a person", "of two", "made again"])
+def test_a_profile_is_brought_up_to_date_once_however_the_service_ended(
+        service, how, where):
+    """In the call that updates that of the user, or that of the two parties;
+    or in that by which the user's is made again, once what it says is of the
+    two. The call is made again, and no other, and the agent is given what the
+    profile then says."""
+    again = where == "made again"
+    plan = {"extracts": True, "joins": again,
+            "lasts": "both" if where == "of two" else True}
+    service.program.does(**plan)
+    service.start()
+    service.say("The boat", "The pier")
+    assert service.host.call("record_message", **said(
+        "agent", "Aye", sender="agent", name="Leo")).held["created"]
+    if again:
+        assert service.ended(service.ask(3))["state"] == "completed"
+        assert service.agent.call("read_profile", names=["Ines"]).held[
+            "profile"]["facts"] == "All that is known of the harbour."
+        service.host.call("record_message", **said(
+            "again", "The harbour", time="2026-12-08T09:00:00+08:00"))
+        plan["lasts"] = "both"
+    waits = f"update_{'relationship' if where == 'of two' else 'entity'}" \
+            f"_profile"
+    service.program.does(**plan, waits=waits)
+    given = service.ask(3 + again)
+    until = time.monotonic() + 30
+    while not service.program.waits():
+        assert time.monotonic() < until
+        time.sleep(0.005)
+    state = service.status(given)
+    assert (state["step"], state["left_stale"]) == (waits, 0)
+    if how == "killed":
+        service.kill()
+    else:
+        assert service.end() == (0, "")
+    service.program.does(**plan)
+    starts = service.program.starts()
+    service.start()
+    state = service.ended(given)
+    assert (state["state"], state["left_stale"],
+            service.program.starts() - starts) == ("completed", 0, 1)
+    row = service.agent.call("read_profile", names=[
+        "Ines", "Leo"][:1 + (where != "of a person")]).held["profile"]
+    assert (row["version"], row["stale"]) == (2, False)
+    assert row["facts"] == ("All that is known of the harbour." if again else
+                            "\n\n".join(f"Message {number} told of the "
+                                        f"harbour." for number in (1, 2, 3)))
+    if again:
+        row = service.agent.call("read_profile", names=["Ines"]).held[
+            "profile"]
+        assert (row["version"], row["stale"]) == (3, False)
+
+
 def _of_a_release(service, folder, version):
     """Have the service be of this release, as an installed one is."""
     held = folder / version / "theophilus-0.dist-info"

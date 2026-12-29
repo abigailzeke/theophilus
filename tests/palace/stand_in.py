@@ -34,14 +34,17 @@ class StandIn:
     litter   whether it leaves files in its folder
     extracts whether it answers what a run asks, in place of the events:
              extract with an episode for each message that it is given, which
-             says its number; decide with nothing that is one thing; and
-             decide_event with every join as one
+             says its number; decide with nothing that is one thing;
+             decide_event with every join as one; and an update of a profile
+             with a paragraph of the facts for each new record, which is its
+             line, and with what has changed left out
+    lasts    whether those episodes last, so that a profile takes them in: true
+             for the user's, or "both" where they are about the agent too
     joins    whether it answers decide with all that it is given as one
              thing
     pairs    whether it answers decide with each two of the new episodes as
              one thing, from the first two on
-    waits    the one function of the three that it answers by waiting for
-             ever
+    waits    the one function that it answers by waiting for ever
     hangs    the numbers of messages: extract that is given any of these is
              answered so too
     answers  how many calls it answers, of all that were made of it: each
@@ -167,14 +170,19 @@ def _lines(prompt, tag):
 
 def _function(prompt):
     """What a run of the consolidation asks by this prompt."""
-    return "decide_event" if "<joins>\n" in prompt else \
-        "decide" if "<episodes>\n" in prompt else "extract"
+    return next((function for tag, function in (
+        ("profile_names", "update_entity_profile"),
+        ("profile_line", "update_relationship_profile"),
+        ("joins", "decide_event"), ("episodes", "decide"))
+        if f"<{tag}>\n" in prompt), "extract")
 
 
-def _answered(prompt, joins, pairs):
+def _answered(prompt, joins, pairs, lasts):
     """The events of a run of Claude Code that answers it."""
     function = _function(prompt)
-    if function == "decide_event":
+    if function.startswith("update"):
+        output = _updated(prompt, function)
+    elif function == "decide_event":
         held = prompt.rsplit("<joins>\n", 1)[1].split("\n</joins>")[0]
         output = {"events": [{
             "join": int(line[5:]), "one_thing": True,
@@ -194,22 +202,38 @@ def _answered(prompt, joins, pairs):
                     "episodes": episodes}] * joins,
                   "relationships": [], "moments": [], "pending": []}
     else:
-        output = _extracted(prompt)
+        output = _extracted(prompt, lasts)
     return [{"type": "system", "subtype": "init", "model": "small"},
             {"type": "result", "subtype": "success", "is_error": False,
              "num_turns": 2, "structured_output": output,
              "usage": {"input_tokens": 10, "output_tokens": 4}}]
 
 
-def _extracted(prompt):
+def _updated(prompt, function):
+    """What it answers an update with."""
+    changed, new = ([line for line in prompt.rsplit(f"<{tag}>\n", 1)[1].split(
+        f"\n</{tag}>")[0].splitlines() if line.startswith("[")]
+        for tag in ("changed_records", "new_records"))
+    named = {"name": None, "other_names": None} if \
+        function == "update_entity_profile" else {}
+    return {"edits": [{"part": "facts", "find": "",
+                       "replace": line.split(": ", 1)[1],
+                       "because": [line[1:line.index("]")]]} for line in new],
+            **named, "line": None if named else "The two of them.",
+            "left_out": sorted({line[1:line.index("]")]
+                                for line in changed})}
+
+
+def _extracted(prompt, lasts):
     """An episode for each message of the prompt."""
-    entity, _ = _lines(prompt, "entities")[0]
+    about = [number for number, _ in _lines(prompt, "entities")][
+        :2 if lasts == "both" else 1]
     return {"new_entities": [], "episodes": [{
         "text": f"Message {number} told of the harbour.",
-        "other_phrasings": [], "kind": "said", "lasting": False,
+        "other_phrasings": [], "kind": "said", "lasting": bool(lasts),
         "said_by": line.split(", ")[1], "from": None, "to": None,
-        "entities": [entity], "new_entities": [],
-        "mentions": ["the harbour"], "things": [], "subjects": [entity],
+        "entities": about, "new_entities": [],
+        "mentions": ["the harbour"], "things": [], "subjects": about,
         "named_subjects": [], "messages": [number]}
         for number, line in _lines(prompt, "messages")]}
 
@@ -253,8 +277,8 @@ def _run(folder, arguments):
     events = plan["events"]
     if plan.get("extracts") and not waits:
         events = NOT_VALID if refuses else \
-            _answered(given, plan.get("joins", False),
-                      plan.get("pairs", False))
+            _answered(given, *(plan.get(each, False)
+                               for each in ("joins", "pairs", "lasts")))
     for event in events:
         print(event if isinstance(event, str) else json.dumps(event),
               flush=True)
