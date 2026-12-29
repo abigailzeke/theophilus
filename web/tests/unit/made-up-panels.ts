@@ -133,6 +133,13 @@ function thingsOf({ day, groups, total }: Given) {
   const [done, count] = [things.filter((each) => each.done).length, Math.max(things.length, (total as number) ?? 0)]
   return { things, count, done, left: count - done, on: dayOf(day) === dayOf(NOW.toISOString()) ? 'Today' : dayOf(day) }
 }
+// The one of them that leads: of those under way the one that began last, or the
+// first that is not past, or the first, of those not done; or none.
+function nextOf(things: ReturnType<typeof thingsOf>['things']) {
+  const undone = things.filter((each) => !each.done)
+  const latest = Math.max(...undone.map(({ isNow, begins }) => (isNow ? begins!.getTime() : -Infinity)))
+  return undone.find(({ isNow, begins }) => isNow && begins!.getTime() === latest) ?? undone.find(({ isPast }) => !isPast) ?? undone[0]
+}
 const more = (many: number) => `${many} more item${many === 1 ? '' : 's'}`
 const items = (many: number) => `${many} item${many === 1 ? '' : 's'}`
 
@@ -173,9 +180,7 @@ export function rule(panel: Given): Given {
   if (first.kind === 'pairs') return { kind: 'pair', name: (first.pairs as Given[])[0].name }
   if (first.kind === 'schedule') {
     const { things, count, done, left } = thingsOf(first)
-    const undone = things.filter((each) => !each.done)
-    const latest = Math.max(...undone.map(({ isNow, begins }) => (isNow ? begins!.getTime() : -Infinity)))
-    const next = undone.find(({ isNow, begins }) => isNow && begins!.getTime() === latest) ?? undone.find(({ isPast }) => !isPast) ?? undone[0]
+    const next = nextOf(things)
     if (!next) return { kind: 'turn', when: null, title: left ? more(left) : 'All done', note: left ? `${items(done)} done` : items(count) }
     if (next.isNow && !panel.failure) return { kind: 'turn', when: 'Now', title: next.title }
     return { kind: 'turn', when: next.when, title: next.title, note: next.when === null ? next.group : null }
@@ -209,9 +214,10 @@ export function rowsOf(panel: Given): { rows: string[]; rest: string; most: numb
     // Those that go before the others, in the order of the day: what is not past;
     // or, where all of it is, what there is from the first that is not done on.
     // Those that are past are left out from the first on, and only once those are
-    // all out are any of the rest, from the last back.
+    // all out are any of the rest, from the last back; and what leads never is.
     const isFirst = things.some(({ isPast }) => !isPast) ? things.map(({ isPast }) => !isPast) : things.map((_, at) => things.slice(0, at + 1).some(({ done }) => !done))
-    const places = [...things.keys()]
+    const next = nextOf(things)
+    const places = [...things.keys()].filter((at) => things[at] !== next)
     const out = [...places.filter((at) => !isFirst[at]), ...places.filter((at) => isFirst[at]).reverse()].slice(0, Math.max(0, things.length - room))
     const over = things.filter((_, at) => !out.includes(at))
     const under = things.filter((each) => !over.includes(each))

@@ -77,13 +77,13 @@ export function countsOf(block: ScheduleBlock): { left: number; done: number } {
 }
 
 // The part of a day for a place with room for `lines` things, or for one fewer
-// over a line that counts the rest: all of it where that fits; and else those
-// whose time was not past at `asked`, or, where every one's was, those from the
-// first that is not done on, as many as fit; and, where they are too few, the last
-// of the others. Each stands in its own place among them. So one that is done
-// before its time is past is there still, and one that lies over the whole day
-// keeps none of what comes after it away. And how many of the rest are left, and
-// how many are done.
+// over a line that counts the rest: all of it where that fits; and else what led
+// it at `asked`, and then those whose time was not past, or, where every one's
+// was, those from the first that is not done on, as many as fit; and, where they
+// are too few, the last of the others. Each stands in its own place among them. So
+// what leads is there however many lie over it, one that is done before its time is
+// past is there still, and one that lies over the whole day keeps none of what
+// comes after it away. And how many of the rest are left, and how many are done.
 export function partOf(block: ScheduleBlock, lines: number, asked: Date): { shown: Scheduled[]; left: number; done: number } {
   const items = itemsOf(block)
   if (block.total === items.length && items.length <= lines) return { shown: items, left: 0, done: 0 }
@@ -91,7 +91,8 @@ export function partOf(block: ScheduleBlock, lines: number, asked: Date): { show
   const due = items.filter((item) => !isPast(block, item, asked))
   const undone = items.findIndex(({ done }) => !done)
   const ahead = due.length || undone === -1 ? due : items.slice(undone)
-  const wanted = [...ahead, ...items.filter((item) => !ahead.includes(item)).reverse()].slice(0, most)
+  const inTurn = new Set([...turnsAt(block, asked).slice(0, 1), ...ahead, ...[...items].reverse()])
+  const wanted = [...inTurn].slice(0, most)
   const shown = items.filter((item) => wanted.includes(item))
   const all = countsOf(block)
   const done = all.done - doneAmong(shown)

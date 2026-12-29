@@ -143,6 +143,16 @@ describe('the part of a day for so many lines', () => {
     expect(part(hours(3, [], 5), 6, at(9, 50))).toEqual([[1, 2, 3], 2, 0])
   })
 
+  it('has what leads always, in its own place, however many lie over it, and where all that is not past is done', () => {
+    // So many from 08:00 to 19:00, and twelve after them as above.
+    const under = (many: number) => day(...Array.from({ length: many }, (_, index) => from(index + 1, [8], [19])), ...Array.from({ length: 12 }, (_, index) => from(many + index + 1, [8 + index, 30], [9 + index, 15])))
+    expect([part(under(2), 3, at(13, 40)), part(under(5), 6, at(13, 40)), part(under(8), 6, at(13, 40))]).toEqual([[[1, 8], 12, 0], [[1, 2, 3, 4, 11], 12, 0], [[1, 2, 3, 4, 14], 15, 0]])
+    // Between two of those the first of the long ones leads.
+    expect(part(under(5), 6, at(13, 20))).toEqual([[1, 2, 3, 4, 5], 12, 0])
+    const late = day(from(1, [8], [9]), ...Array.from({ length: 6 }, (_, index) => from(index + 2, [10 + index], [11 + index], { done: true })))
+    expect([numbers(turnsAt(late, at(9, 30))), part(late, 6, at(9, 30))]).toEqual([[1], [[1, 2, 3, 4, 5], 0, 2]])
+  })
+
   it('counts the rest, those done apart, and leaves one that is done before its time is past in its place', () => {
     expect(part(hours(12, [1, 2]), 6, at(10))).toEqual([[3, 4, 5, 6, 7], 5, 2])
     expect(part(hours(12, [1, 2, 4, 12]), 6, at(10))).toEqual([[3, 4, 5, 6, 7], 4, 3])
