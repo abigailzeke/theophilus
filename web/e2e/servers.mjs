@@ -94,13 +94,17 @@
 // - shows(id, shown), a panel shown or hidden, resizes(id, size), one given
 //   another size, and arranges(order), the panels put in an order, by their
 //   IDs, each as another device's dashboard does it;
-// - offers(panels), the panels of the service as they are from now on, each said
-//   to have changed; panelFails(id, fails), why it cannot give one of them, or
-//   null, of which nobody is told, as of a store that is lost and found; and
-//   serviceMissed(reason), why the server is to miss the service, or null: it is
-//   stopped, `no_answer`, its key is gone, `key_missing`, or refused,
-//   `key_refused`, or it is started again as one that the server cannot read,
-//   `not_understood`;
+// - offers(panels), the panels of the service as it has them from now on, each said
+//   to have changed. What each holds is on the dashboard from then on; but the server
+//   lists the panels as it begins to follow the service, so that another title or
+//   another size, and one that is new or is gone, are there only once the service has
+//   been stopped and has begun again, by serviceMissed(): until then one that is new
+//   is nowhere, and one that is gone says that it failed. panelFails(id, fails), why
+//   it cannot give one of them, or null, which it tells nobody of, as of a store that
+//   is lost and found; and serviceMissed(reason), why the server is to miss the
+//   service, or null: it is stopped, `no_answer`, its key is gone, `key_missing`, or
+//   refused, `key_refused`, or it is started again as one that the server cannot
+//   read, `not_understood`;
 // - clock(moment), the day of the service's panels asked for by that moment, in
 //   UTC, as noon.mjs puts the drive's own clock, which the stub goes by;
 // - asking(), a message sent by another device that asks for a command to
@@ -362,7 +366,10 @@ export const stubServer = {
     stub.state.earlierSessions = Object.fromEntries(earlier.map((message) => [message.session, { consolidation: 'done', wrapped_up_at: null, wrapped_up_by: 'user' }]))
     if (takingIn) stub.state.earlierSessions[earlier[0].session] = { consolidation: 'pending', wrapped_up_at: new Date().toISOString(), wrapped_up_by: 'schedule' }
     stub.state.outputs = structuredClone(outputs)
-    if (service) stub.state.services = [{ missed: null, ...structuredClone(service), listed: !service.missed }]
+    // Whether the server follows the service: it lists the panels as it begins to,
+    // and goes on while the service does, whatever its key is meanwhile.
+    let isFollowed = !service?.missed
+    if (service) stub.state.services = [{ missed: null, ...structuredClone(service), listed: isFollowed ? structuredClone(service.panels) : null }]
     if (updates) Object.assign(stub.state.memory, updatesAfter(earlier, takingIn, stub.state.memory.day_start_hour))
     const url = await stub.start()
     let lastAsked = 0
@@ -495,7 +502,11 @@ export const stubServer = {
       },
       serviceMissed: async (reason) => {
         const [service] = stub.state.services
-        Object.assign(service, { missed: reason, listed: service.listed || !reason })
+        service.missed = reason
+        isFollowed &&= reason !== 'no_answer' && reason !== 'not_understood'
+        if (reason || isFollowed) return
+        isFollowed = true
+        service.listed = structuredClone(service.panels)
       },
       // The stub goes by the drive's own.
       clock: async () => {},

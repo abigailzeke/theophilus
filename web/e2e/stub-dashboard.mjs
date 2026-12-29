@@ -24,10 +24,12 @@
 // it was changed, with a note and a detail where it has them.
 //
 // state.services holds the services, each {id, title, panels, missed, listed}: its
-// panels as it offers them, as servers.mjs has one; why the server misses it, or
-// null; and whether it was ever reached, since one that was not has one panel, of
-// its own title, which says why. What a panel holds is of the day that it is by the
-// drive's clock, in UTC. A service is held to nothing here, so that a journey may
+// panels as it has them now, as servers.mjs has one, by which each is filled; why
+// the server misses it, or null; and the panels as the server last listed them, by
+// which each is what it is, or null while it never did, since a service that was
+// never reached has one panel, of its own title, which says why. What a panel holds
+// is of the day that it is by the drive's clock, in UTC. A service is held to
+// nothing here, so that a journey may
 // give what the server would refuse, or a reason for one panel alone that is a
 // whole service's.
 
@@ -168,10 +170,12 @@ function ofService({ id, title, panels, missed, listed }, { names }) {
   const why = missed && { failure: 'service_unavailable', reason: missed }
   const today = new Date().toISOString().slice(0, 10)
   if (!listed) return [[{ id: tool.id, title, mark: 'tool', size: 'small', shown: true, says: { service: title } }, tool, async () => why]]
-  return panels.map(({ icon, empty, days, fails, ...panel }) => [
+  // What the service has of one by now, which refuses to read one that it has no more.
+  const holds = (now) => (now ? (now.fails ?? { blocks: now.days[today] ?? [] }) : { failure: 'failed' })
+  return listed.map(({ icon, empty, days: _, fails: __, ...panel }) => [
     { ...panel, id: `${id}.${panel.id}`, mark: 'tool', says: { service: title, icon, empty: empty.map((line) => line.replaceAll('{agent}', names.agent)) } },
     tool,
-    async () => why ?? fails ?? { blocks: days[today] ?? [] },
+    async () => why ?? holds(panels.find((each) => each.id === panel.id)),
   ])
 }
 

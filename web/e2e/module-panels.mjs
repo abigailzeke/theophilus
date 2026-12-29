@@ -37,8 +37,9 @@
 //    service and of the order of every panel: a day in one panel and nothing in
 //    another; for each reason that the service or one panel of it cannot be read;
 //    as its panels are hidden, sized and put in order, with the service there and
-//    down; the day after; and of a service that was never reached, whose one tile
-//    leaves nothing of what was chosen for it to the panels that take its place.
+//    down; the day after; as it has other panels, before it has begun again and
+//    after; and of a service that was never reached, whose one tile leaves nothing of
+//    what was chosen for it to the panels that take its place.
 // 9. On the real server alone, with a second page of the App open: a thing that is
 //    added is on the tile of each, and one that is moved while the panel is open on
 //    one of them is in it and on the other's tile, and is heard once, in that panel.
@@ -382,7 +383,7 @@ async function eachReason(server, mode) {
   const why = (reason) => ({ fails: down(reason, reason === 'store_unavailable' ? { why: LOCKED } : {}) })
   const panels = (given) => Object.keys(REASONS).flatMap((reason, index) => ['wide', 'small', 'tall'].map((size) => panelOf(`${reason}-${size}`, `Tides ${index + 1}`, size, given(reason))))
   // Beside it a service of its title that was never reached.
-  const never = almanac([], { id: 'quays', missed: 'no_answer', listed: false })
+  const never = almanac([], { id: 'quays', missed: 'no_answer', listed: null })
   await standing(server, mode, panels(why), async ({ page, served, looks, holds, comes, says, opens, opened, closed, dashboard, back, press, age, goesTo }) => {
     const onEach = async () => Object.fromEntries(await Promise.all(Object.keys(REASONS).map(async (reason) => [reason, await Promise.all(SIZES.map((size) => says(`almanac.${reason}-${size}`)))])))
     const all = (saying) => Object.fromEntries(Object.entries(REASONS).map(([reason, [because]]) => [reason, SIZES.map(() => [saying, because])]))
@@ -542,6 +543,18 @@ async function alike(server) {
     await served.clock(MORNING + 86400000)
     await answered(served, 'the day after', TIDES)
     await setClock.to(MORNING)
+  })
+  await over(almanac(panels), async (served) => {
+    await served.offers([{ ...panels[0], ...DAYS.two, title: 'High water', size: 'small' }, panelOf('stars', 'Stars', 'wide', DAYS.two)])
+    await answered(served, 'other panels of it, while it goes on: one of another title and size, one gone and one new', TIDES)
+    await served.serviceMissed('key_missing')
+    await answered(served, 'other panels of it, without its key', TIDES, 'key_missing')
+    await served.serviceMissed(null)
+    await answered(served, 'other panels of it, with its key put back', TIDES)
+    await served.serviceMissed('no_answer')
+    await answered(served, 'other panels of it, while it is down', TIDES, 'no_answer')
+    await served.serviceMissed(null)
+    await answered(served, 'other panels of it, once it has begun again', 'almanac.stars')
   })
   await over(almanac(panels, { missed: 'no_answer' }), async (served) => {
     const [ships] = await answered(served, 'never reached', NEVER, 'no_answer')
