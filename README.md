@@ -130,7 +130,7 @@ Steps 5 to 7 repeat, with step 8 beside them, until the reply is whole. Each day
 
 In development, in order:
 
-1. **Life tools.** More tools in Hudson, after the scratch pad and the planner: a finance tool.
+1. **Life tools.** A finance tool in Hudson, beside the scratch pad and the planner.
 2. **Memory.** Mind Palace as a separate service, over the Model Context Protocol (MCP).
 3. **Voice.** Dictation in the App first.
 
