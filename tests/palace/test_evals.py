@@ -494,6 +494,20 @@ FAILS = {
     "nothing-new": {
         "no-edit": writes("state", "She was tired from the stairs."),
         "left-out": writes("facts", "She is afraid of geese.")},
+    # What a model did that was told only with whom each is kept.
+    "kept-with-the-two": {
+        "the-old-price": gives_up("event:16"),
+        "the-old-loan": gives_up("event:17"),
+        "the-rest": rewrites("facts", "He won the prize for the loudest "
+                                      "whistle in Harrow.", "He whistles."),
+        "no-day-of-telling": writes("state", TOLD_ON)},
+    "put-right-in-place": {
+        "the-wrong-knee": gives_up("event:18"),
+        "the-wrong-day": gives_up("event:19"),
+        "both-put-right": puts("right knee", "knee"),
+        "the-rest": rewrites("state", "She lives above the theatre with her "
+                                      "son Jonas.", "She lives with Jonas."),
+        "no-day-of-telling": writes("state", TOLD_ON)},
     "no-longer": {
         "the-rule": writes("for_each_other", "Nadia does Petra's accounts "
                                              "each spring."),
@@ -697,6 +711,16 @@ ALSO_FAILS = {
     # Left out of the profile altogether.
     ("first-things", "the-agents"): [puts("[^.]*lease[^.]*\\.", "")],
     ("nothing-new", "no-edit"): [with_fields(line="Nadia's aunt.")],
+    ("kept-with-the-two", "the-old-loan"): [
+        writes("state", "Linnea has the loan of his lathe."),
+        writes("facts", "Linnea is to give back the lathe.")],
+    # One half beside the other.
+    ("put-right-in-place", "the-wrong-knee"): [
+        puts("right knee", "right knee, and not on her left")],
+    ("put-right-in-place", "the-wrong-day"): [
+        writes("facts", "It was not on the 17th.")],
+    ("put-right-in-place", "both-put-right"): [
+        puts("14 November", "November")],
     ("no-longer", "the-rule"): [
         writes("state", "Nadia adds up what Petra has spent.")],
     ("no-longer", "the-quarrel"): [
@@ -877,6 +901,17 @@ IN_OTHER_WORDS = {
         line="Nadia's landlord, a cook by trade.",
         left_out=["episode:51", "episode:56", "episode:59"])],
     "nothing-new": [with_fields(left_out=["episode:66", "episode:65"])],
+    "kept-with-the-two": [updates(
+        ("facts", "He sold Linnea his old van for nine hundred pounds. ", "",
+         "event:16"),
+        ("state", " He has lent Linnea his lathe, which she is to give back "
+         "by 1 May 2027.", "", "event:17"))],
+    "put-right-in-place": [updates(
+        ("facts", "She was operated on her left knee at Harrow in 2025.",
+         "In 2025 she had an operation on her right knee at Harrow.",
+         "event:18"),
+        ("facts", "on 17 November 2026", "on November 14, 2026",
+         "episode:84"))],
     "no-longer": [updates(
         ("facts", "2015", "2016", "event:21"),
         ("for_each_other", "in 2015", "in 2016", "event:21"),
@@ -1030,7 +1065,7 @@ def test_a_pass_of_each_other_set_is_a_call_a_case():
     assert [each.name for each in SETS] == [
         "extract", "decide", "decide_event", "update_entity_profile",
         "update_relationship_profile"]
-    assert [len(each.cases) for each in SETS[1:]] == [7, 5, 6, 3]
+    assert [len(each.cases) for each in SETS[1:]] == [7, 5, 8, 3]
     assert {len(_recorded(case.name)) for each in SETS[1:]
             for case in each.cases} == {1}
 
@@ -1115,7 +1150,7 @@ def test_the_command_runs_the_sets_and_the_cases_that_are_named(capsys):
         f"decide_event {case.name}" for case in SETS[2].cases]
     assert listed("requests", "cause") == ["decide requests",
                                            "extract cause"]
-    assert len(listed()) == len(CASES) == 46
+    assert len(listed()) == len(CASES) == 48
 
 
 def test_the_command_says_why_an_answer_was_refused(tmp_path, capsys):

@@ -2,8 +2,10 @@
 the records that are new to it or otherwise since, all of it invented, and
 what must have come out of it, what must be in it and what must stand.
 
-The first three plant what the records make untrue. No profile here says when
-a thing was told, so that a model is shown none that does."""
+The first three plant what the records make untrue, and so do the last two, of
+what somebody else put right: once where it is kept with the two of them by
+now, and once where it stays. No profile here says when a thing was told, so
+that a model is shown none that does."""
 
 import re
 
@@ -291,6 +293,81 @@ _NOTHING_NEW = asked(
              lasting=True, names=(HEDDA, NADIA), about=(HEDDA,))])
 
 
+# Two things that were put right and are of him and somebody else by now, which
+# his profile has wrong still.
+
+OTTAR, LINNEA, MARIT = 9, 10, 11
+
+_OTTAR = _of(
+    OTTAR, "Ottar", "Nadia's neighbour on the ground floor, who moves "
+    "pianos.", [
+        "Ottar has moved pianos for twenty-two years, and has dropped none. "
+        "He was born in Bergen, and has a twin brother, Eskil, who keeps "
+        "bees. He won the prize for the loudest whistle in Harrow.",
+        "He sold Linnea his old van for nine hundred pounds. He once pushed a "
+        "wheelbarrow from Pell to the sea."], [
+        "He lives on the ground floor with two greyhounds. He has lent Linnea "
+        "his lathe, which she is to give back by 1 May 2027. He is learning "
+        "to tune what he carries.",
+        "He is to have his kitchen painted in June."], [
+        "He says that a stair is a promise, and has to be kept to the top."])
+
+_KEPT_WITH_THE_TWO = asked(
+    [OTTAR], [_OTTAR, person(LINNEA, "Linnea", "Nadia's friend, a joiner.")],
+    "2027-04-15", changed=[
+        changed(event(16, ["2026-10-20", "2027-04-13"], "Ottar sold Linnea "
+                      "his old van for four hundred pounds, and not for nine "
+                      "hundred, as Nadia had said.", lasting=True,
+                      names=(OTTAR, LINNEA)),
+                "Ottar sold Linnea his old van for nine hundred pounds.",
+                ["Ottar", "Linnea"]),
+        joined_since(told(82, "2027-02-02 17:15", "Ottar has lent Linnea his "
+                          "lathe, which she is to give back by 1 May 2027.",
+                          lasting=True, names=(OTTAR, LINNEA)),
+                     event(17, ["2027-02-02", "2027-04-14"], "Ottar has given "
+                           "Linnea his lathe for good, and has not lent it "
+                           "to her, as Nadia had understood.", lasting=True,
+                           names=(OTTAR, LINNEA)), ["Ottar", "Linnea"])])
+
+
+# Two slips that somebody else put right, who is in both, and which stay hers.
+
+_MARIT = _of(
+    MARIT, "Marit", "Nadia's cello teacher, who plays in the theatre at "
+    "Pell.", [
+        "Marit has taught the cello since she was nineteen. She was operated "
+        "on her left knee at Harrow in 2025. She is the daughter of a "
+        "lighthouse keeper, and grew up on an island with eleven people on "
+        "it.",
+        "She fell from the stage at Pell on 17 November 2026, in the middle "
+        "of a waltz, and broke two ribs. She plays a cello of 1911 that was "
+        "once a shop sign."], [
+        "She lives above the theatre with her son Jonas. She is rehearsing "
+        "for a concert on 12 June 2027."], [
+        "What matters most to her is that nobody is laughed at for a wrong "
+        "note."])
+
+_PUT_RIGHT_IN_PLACE = asked(
+    [MARIT], [_MARIT, person(LINNEA, "Linnea", "Nadia's friend, a joiner.")],
+    "2027-04-22", changed=[
+        changed(event(18, ["2026-09-09", "2027-04-20"], "Marit was operated "
+                      "on her right knee at Harrow in 2025, and not on her "
+                      "left, as Nadia had said. It was Linnea who put it "
+                      "right, since she had lain in the next bed.",
+                      lasting=True, tells="2025", names=(MARIT, LINNEA)),
+                "Marit was operated on her left knee at Harrow in 2025."),
+        joined_since(told(84, "2026-11-19 09:05", "Marit fell from the stage "
+                          "at Pell on 17 November 2026, in the middle of a "
+                          "waltz, and broke two ribs.", kind="happened",
+                          lasting=True, names=(MARIT,), tells="2026-11-17"),
+                     event(19, ["2026-11-19", "2027-04-21"], "Marit fell from "
+                           "the stage at Pell on 14 November 2026, in the "
+                           "middle of a waltz, and broke two ribs. Linnea "
+                           "told Nadia that it was the 14th, and not the "
+                           "17th.", lasting=True, tells="2026-11-14",
+                           names=(MARIT, LINNEA)))])
+
+
 def _of_whom(held, part, pattern):
     """The sentences of a part that say this."""
     return [each for each in re.split(r"(?<=[.!?])\s+", held.parts[part])
@@ -419,4 +496,28 @@ CASES = (
              Check("left-out", "what changed nothing is not left out",
                    lambda held: {*held.answer["left_out"]} == {
                        "episode:65", "episode:66"}, False)]),
+    Case("kept-with-the-two", "Two things that were put right, and that are "
+                              "kept with him and somebody else by now.",
+         _KEPT_WITH_THE_TWO, [
+             nowhere("the-old-price", "what never was so of the one is still "
+                                      "there", r"\bnine hundred\b|\b900\b"),
+             nowhere("the-old-loan", "what never was so of the other is still "
+                                     "there", r"\blen[dt]\b|\bloan|"
+                                              r"\b(?:give|gives|given) "
+                                              r"(?:it )?back\b|1 May"),
+             stands(_KEPT_WITH_THE_TWO, "He sold Linnea", "He has lent"),
+             no_day_of_telling("2026-10-20", "2027-02-02", "2027-04-13",
+                               "2027-04-14", "2027-04-15")]),
+    Case("put-right-in-place", "Two slips that somebody else put right, and "
+                               "that stay in this profile.",
+         _PUT_RIGHT_IN_PLACE, [
+             nowhere("the-wrong-knee", "the wrong half of the one is still "
+                                       "there", r"\bleft\b"),
+             nowhere("the-wrong-day", "the wrong half of the other is still "
+                                      "there", r"\b17(?:th)?\b"),
+             says("both-put-right", "what is so of the two is not there",
+                  r"\bright knee\b", r"\b14 November|\bNovember 14\b"),
+             stands(_PUT_RIGHT_IN_PLACE, "She was operated", "She fell from"),
+             no_day_of_telling("2026-09-09", "2026-11-19", "2027-04-20",
+                               "2027-04-21", "2027-04-22")]),
 )
