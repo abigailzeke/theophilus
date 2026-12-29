@@ -1531,8 +1531,9 @@ def test_neither_another_day_nor_another_panel_is_the_same_read(held):
     asyncio.run(side_by_side())
 
 
-def test_one_that_fails_three_callers_at_once_has_taken_one_wait(held):
-    """Since the module was asked once, and whoever asks counts as a step."""
+def test_one_that_fails_three_callers_at_once_was_asked_for_once(held):
+    """Each of them is told why by the one read, and the server then tries it
+    again by itself, once, at the first step."""
     panel = offered(Shown())
 
     async def at_once():
@@ -1542,6 +1543,7 @@ def test_one_that_fails_three_callers_at_once_has_taken_one_wait(held):
             await held.until_asked(panel)
             held.answer(panel, CANNOT)
             assert await asyncio.gather(*callers) == [CANNOT] * 3
+            assert held.asked == [panel.uri]
             [step] = held.clock.due
             assert (step.at, held.at) == (1, [])
     asyncio.run(at_once())
