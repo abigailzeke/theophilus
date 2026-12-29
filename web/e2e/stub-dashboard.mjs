@@ -1,10 +1,11 @@
 // The dashboard as the stub gives it (stub.mjs), joined from the stub's own
 // state as the server joins it from its own (theophilus/dashboard.py,
-// own_data.py and tool_sources.py), by the definitions that ship with it: the
-// server's own panels, and then one for each tool there is, by the generic
-// definition: the Tool server's, the user's servers, the account's connectors
-// that the latest run named, and Claude Code's own. dashboard.mjs holds it to
-// the real server's answer.
+// own_data.py, module_panels.py and tool_sources.py), by the definitions that ship
+// with it: the server's own panels; then those of the services that are installed
+// with it; and then one for each other tool there is, by the generic definition:
+// the Tool server's, the user's servers, the account's connectors that the latest
+// run named, and Claude Code's own. dashboard.mjs holds it to the real server's
+// answer, and module-panels.mjs what it says of a service's panels.
 //
 // A panel is shown by its definition, or as state.panelsShown has it, by its
 // ID, and has its definition's size, or the one that state.panelsSize has. Those
@@ -20,13 +21,15 @@
 // definition, under its own ID and title, and its items are as that one's. And
 // state.listing holds more, each {id, title, files}, which list files as the
 // server's own list of the newest does: each file there is by its path and when
-// it was changed, with a note and a detail where it has them. And state.offered
-// holds the panels of a service that is installed with the server, after the
-// server's own: each whole, as the server would answer it, its icon, what it says
-// while it holds nothing and why it could not be read among it, since what a
-// service gives, and how that is held, is no part of the stub. The user's choices
-// are kept of one as of any other, and one that is hidden holds nothing and has no
-// failure, whatever its service does.
+// it was changed, with a note and a detail where it has them.
+//
+// state.services holds the services, each {id, title, panels, missed, listed}: its
+// panels as it offers them, as servers.mjs has one; why the server misses it, or
+// null; and whether it was ever reached, since one that was not has one panel, of
+// its own title, which says why. What a panel holds is of the day that it is by the
+// drive's clock, in UTC. A service is held to nothing here, so that a journey may
+// give what the server would refuse, or a reason for one panel alone that is a
+// whole service's.
 
 import { readFileSync } from 'node:fs'
 import { toSecond } from './stub.mjs'
@@ -158,6 +161,20 @@ async function openedOf(file, found) {
   return { file, media_type, bytes, ...(isShown && { picture: file }), changed: exactly }
 }
 
+// The panels of a service, as the others are given below, each with what it says of
+// itself besides.
+function ofService({ id, title, panels, missed, listed }, { names }) {
+  const tool = { id: `module:${id}`, kind: 'module', state: null }
+  const why = missed && { failure: 'service_unavailable', reason: missed }
+  const today = new Date().toISOString().slice(0, 10)
+  if (!listed) return [[{ id: tool.id, title, mark: 'tool', size: 'small', shown: true, says: { service: title } }, tool, async () => why]]
+  return panels.map(({ icon, empty, days, fails, ...panel }) => [
+    { ...panel, id: `${id}.${panel.id}`, mark: 'tool', says: { service: title, icon, empty: empty.map((line) => line.replaceAll('{agent}', names.agent)) } },
+    tool,
+    async () => why ?? fails ?? { blocks: days[today] ?? [] },
+  ])
+}
+
 // Why a panel could not be filled, or null.
 function failureOf(id, { memoryDown, conversationShut, panelFailures }) {
   if (panelFailures[id]) return { failure: panelFailures[id] }
@@ -166,15 +183,15 @@ function failureOf(id, { memoryDown, conversationShut, panelFailures }) {
 }
 
 // Every panel there is, in the default order: its definition, the tool it shows,
-// or null, and what it holds, asked for as it is shown; but of one that is given
-// whole, that alone.
+// or null, and what it holds, or why that could not be read, asked for as it is
+// shown.
 function panelsOf(state, found) {
   const like = (given) => DEFINED.find(({ id }) => id === given)
   return [
     ...state.asking.map(({ id, title, items }) => [{ ...like('queue'), id, title }, null, () => OWN.queue({ queue: items }, found)]),
     ...state.listing.map(({ id, title, files }) => [{ ...like('files'), id, title }, null, async () => ({ blocks: [await listOf(files, found)] })]),
     ...DEFINED.map((definition) => [definition, null, () => OWN[definition.id](state, found)]),
-    ...state.offered.map((whole) => [whole]),
+    ...state.services.flatMap((service) => ofService(service, state)),
     ...toolsOf(state).map((tool) => [{ ...GENERIC, id: tool.id, title: tool.title }, tool, async () => ({ blocks: tool.count === null ? [] : text(tool.count === 1 ? '1 tool' : `${tool.count} tools`) })]),
   ]
 }
@@ -212,18 +229,12 @@ export function panelsArranged(state, body) {
   return null
 }
 
-// What is left out of a panel that is given whole while it is hidden.
-const HIDDEN = { failure: null, reason: undefined, why: undefined, as_of: null, blocks: [] }
-
 // What GET /api/dashboard answers, by the stub's state.
 export async function dashboardOf(state, found) {
-  const panel = async ([whole, tool, holds]) => {
-    const { id, title, mark, lead = null, size, rows = null, shown: byDefault } = whole
+  const panel = async ([{ id, title, mark, lead = null, size, rows = null, shown: byDefault, says }, tool, holds]) => {
     const shown = state.panelsShown[id] ?? byDefault
-    if (!holds) return { ...whole, shown, size: state.panelsSize[id] ?? size, ...(!shown && HIDDEN) }
-    const failure = shown ? failureOf(id, state) : null
-    const { blocks, count = 0, as_of = null } = shown && !failure ? await holds() : { blocks: [] }
-    return { id, title, mark, lead, size: state.panelsSize[id] ?? size, rows, tool: tool?.id ?? null, kind: tool?.kind ?? null, state: tool?.state ?? null, shown, failure: null, ...failure, count: count || null, as_of, blocks }
+    const { blocks = [], count = 0, as_of = null, ...failure } = shown ? (failureOf(id, state) ?? (await holds())) : {}
+    return { id, title, mark, lead, size: state.panelsSize[id] ?? size, rows, tool: tool?.id ?? null, kind: tool?.kind ?? null, state: tool?.state ?? null, shown, ...says, failure: null, ...failure, count: count || null, as_of, blocks }
   }
   const { panelsOrder: order } = state
   const placeOf = ([{ id }]) => (order.includes(id) ? order.indexOf(id) : order.length)
