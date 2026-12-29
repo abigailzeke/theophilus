@@ -46,9 +46,10 @@
 //    one of them is in it and on the other's tile, and is heard once, in that panel.
 // 10. The same of a service that goes, by which the day stays and says how old it
 //    is and why, and that is back, with the day as it is by then.
-// 11. On the real server alone, a store that the service cannot use, which one
-//    panel says and the one beside it does not, and then can, as that panel is
-//    open.
+// 11. The same of a store that the service cannot use, which it tells nobody of: the
+//    one page finds it as it reads the dashboard, and the other is told of it, once.
+//    One panel says it and the one beside it does not; and then the store can be
+//    used, as that panel is open.
 // 12. On the real server alone, the server begun again while the service is down:
 //    the panels stand in the user's order and size, with their icons, and say why
 //    they are empty, and have their day once the service is there.
@@ -661,20 +662,25 @@ async function storeLost(server, mode) {
   const panels = [panelOf('tides', 'Tides', 'wide', DAYS.twelve), panelOf('sails', 'Sails', 'small', dayOf([PONTOON]))]
   const both = async ({ says }) => [await says('almanac.tides'), await says('almanac.sails')]
   const SAILS = ['11:00', 'Repair the pontoon']
-  await standing(server, mode, panels, async (app) => {
-    const { page, served, back, dashboard, comes, holds, opens, opened, looks } = app
-    // Nobody is told of it, so it is found as a device next reads the dashboard.
+  await standing(server, mode, panels, (app) => onTwo(app, server, mode, async (other) => {
+    const { served, back, dashboard, holds, opens, opened, looks } = app
+    // The service tells nobody of it, so it is found as a device next reads the
+    // dashboard; and each other hears of it from the server, a second later.
     await back()
     await served.panelFails('tides', down('store_unavailable', { why: LOCKED }))
+    const before = other.reads()
     await dashboard()
-    await comes('where its store cannot be used the day stays on the tile, with nothing said to be under way, and the panel beside it is as it was', () => both(app), [keptOf(mode).wide, SAILS])
+    const LOST = [both, [keptOf(mode).wide, SAILS]]
+    await reaches('where its store cannot be used the day stays on the tile, with nothing said to be under way, and the panel beside it is as it was', [app, ...LOST], [other, ...LOST])
+    // Past the server's next try, which finds the same.
+    await sleep(3000)
+    await holds('of which the other device was told once', other.reads() - before, 1)
     await opened('almanac.tides')
     await holds('and opened it says why, how old it is and, in the service\'s own words, what to do', (await opens()).slice(0, 3), [`${REASONS.store_unavailable[0]} ${AS_OF}`, LOCKED, TODAY])
     await looks('a store that cannot be used, opened over the day')
-    await page.evaluate(() => (window.__same = true))
     await served.panelFails('tides', null)
-    await reaches('and once it can the panel that is open has the day again, and says neither', [app, opens, SAYS.twelve.opened])
-  })
+    await reaches('and once it can the panel that is open has the day again, and says neither, and so has the tile of the other', [app, opens, SAYS.twelve.opened], [other, both, [TWELVE.wide, SAILS]])
+  }))
 }
 
 // 12. Theophilus begun again while the service is down.
