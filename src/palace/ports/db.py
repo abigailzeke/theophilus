@@ -344,8 +344,8 @@ class Run(NewRun):
     what a run before it set aside, and leaves that for the next, and waited
     whether a request that was not valid has been waited for, and made again.
     last_model and usage are what its last call that told of each told.
-    left_stale is how many profiles were marked in their current version as it
-    ended, and 0 until then."""
+    left_stale is how many profiles were out of date as it ended, as end_run
+    has them, and 0 until then."""
 
     number: int
     state: str
@@ -1032,10 +1032,12 @@ class Unit(Protocol):
         ...
 
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
-                count: int) -> None:
+                count: int, not_there: int = 0) -> None:
         """End a run that is working, as one that has completed or for this
-        failure, with how many profiles are marked then. count is that of the
-        step it failed at, and 0 for one that has completed."""
+        failure, with how many profiles are out of date then: those that are
+        marked, and as many more as not_there says, which no mark can be of.
+        count is that of the step it failed at, and 0 for one that has
+        completed."""
         ...
 
     def day_start(self) -> DayStart | None:

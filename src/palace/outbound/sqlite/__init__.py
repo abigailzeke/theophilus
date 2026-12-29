@@ -1028,7 +1028,7 @@ class SqliteUnit(Unit):
                     WHERE state = 'completed' ORDER BY id LIMIT 1)""")
 
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
-                count: int) -> None:
+                count: int, not_there: int = 0) -> None:
         until = (None, None) if failure is None or failure.until is None \
             else _columns(failure.until)
         if failure is None:
@@ -1040,11 +1040,11 @@ class SqliteUnit(Unit):
             f"UPDATE runs SET state = ?, ended_at = ?, ended_offset = ?, "
             f"failure = ?, failure_message = ?, failure_until = ?, "
             f"failure_until_offset = ?, count = ?, "
-            f"left_stale = (SELECT count(*) FROM ("
+            f"left_stale = ? + (SELECT count(*) FROM ("
             f"{' UNION ALL '.join(_MARKED.values())})) WHERE id = ?",
             ("failed" if failure else "completed", *_columns(ended),
              failure and failure.kind, failure and failure.message, *until,
-             count, run))
+             count, not_there, run))
 
     def day_start(self) -> DayStart | None:
         row = self._execute("SELECT hour, set_by FROM day_start").fetchone()

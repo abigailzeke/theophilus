@@ -166,6 +166,15 @@ def is_due(unit: Unit, provider: str, model: str | None) -> bool:
     return False
 
 
+def refused_and_not_there(unit: Unit) -> int:
+    """How many pairs were refused what waits for them, and have no profile
+    yet that this could mark."""
+    refused = [each for each in unit.waiting() if each.refusal]
+    goes_to = {whose(unit, each.record.source)
+               for each in _things(unit, refused)}
+    return sum(of is not None and not _is_there(unit, of) for of in goes_to)
+
+
 def what_waits(read: Read) -> dict[Whose, list[Thing]]:
     """What waits to be taken in, as what is new, in the order of the log, by
     whose profile it goes to: people by their numbers, and then pairs. A few

@@ -482,7 +482,11 @@ class Chain:
                 unit.event(each.event) if each.event else
                 unit.episode(each.place.episode)).text
                 for each in unit.waiting())
-            assert state["left_stale"] == len(unit.marked())
+            assert state["left_stale"] == len(unit.marked()) + len({
+                of for each in unit.waiting() if len(of := whose(
+                    unit, unit.event(each.event) if each.event else
+                    unit.episode(each.place.episode))) > 1 and
+                not unit.pair_of(*of)})
         return state
 
     def ends_well(self):

@@ -762,16 +762,18 @@ def test_what_waits_is_cut_down_to_one_however_much_it_is(runs):
 
 def test_two_without_a_profile_that_is_refused_have_none_and_wait(runs):
     """A person's is as it was, and is marked by what it was refused. That of
-    the two is made by what comes later, and is marked from then on."""
+    the two is made by what comes later, and is marked from then on. A host is
+    told of it as of one that is out of date before that too."""
     run = runs(mind(updates_otherwise=unless(WORD, DECLINED, taken_in))
                ).start()
     run.say(f"Mara: She keeps a {WORD}.",
             f"Mara and Joan: They keep a {WORD}.")
-    assert run.run()["left_stale"] == 1
+    assert run.run()["left_stale"] == 2
     assert (profile(run, "Mara")["version"], profile(run, "Mara")["stale"]
             ) == (1, True)
     assert rows(run, "SELECT * FROM relationships") == []
-    assert run.run()["state"] == "completed"
+    state = run.run()
+    assert (state["state"], state["left_stale"]) == ("completed", 2)
     assert waits(run) == {"episode:1": 2, "episode:2": 2}
     assert nothing_is_due(run)
     run.say("Mara and Joan: They sing.")
@@ -796,11 +798,12 @@ def test_what_was_refused_marks_each_version_that_comes_after_it(runs):
 def test_what_two_without_a_profile_were_refused_gives_a_run_to_do(runs):
     """Though nothing is new, and nothing marks a profile that is not
     there."""
-    run = runs(mind(*[DECLINED] * 3)).start()
-    run.say("Mara and Joan: They met.")
-    run.run()
+    run = runs(mind(*[DECLINED] * 5)).start()
+    run.say("Mara and Joan: They met.", "Mara and Joan: They sing.")
+    assert run.run()["left_stale"] == 1
     state = run.run()
-    assert (state["state"], state["messages"]) == ("completed", 0)
+    assert (state["state"], state["messages"], state["left_stale"]) == (
+        "completed", 0, 0)
     assert waits(run) == {} and nothing_is_due(run)
     assert profile(run, "Mara", "Joan")["version"] == 1
 
@@ -1294,7 +1297,7 @@ def test_an_end_at_any_statement_of_an_update_loses_and_doubles_nothing(
     if each.status(given)["state"] == "working":
         assert after.ended(given)["state"] == "completed"
         assert after.model.updated == []
-    assert after.status(given)["left_stale"] == (refused and of == (1,))
+    assert after.status(given)["left_stale"] == refused
 
 
 def test_an_update_that_ends_the_service_three_times_is_begun_no_more(
@@ -1547,7 +1550,8 @@ def test_what_marked_a_profile_and_went_elsewhere_leaves_it_as_it_stands(
 
 def test_a_profile_that_nothing_marks_any_longer_gives_a_run_to_do(
         runs, monkeypatch):
-    """Where the run that saw to what marked it could make none again."""
+    """Where the run that saw to what marked it could make none again. The
+    other that is out of date is that of the two, which is not there."""
     run = runs(mind(*[DECLINED] * 6, updates_otherwise=DECLINED, decides=[
         decision((None, 1, 2)), known, theirs((1, 3), by=[3]), known])
         ).start()
@@ -1556,11 +1560,11 @@ def test_a_profile_that_nothing_marks_any_longer_gives_a_run_to_do(
     monkeypatch.setattr(limits, "MADE_AGAIN", 0)
     run.say("Mara and Joan: They paint.")
     run.run()
-    assert run.run()["left_stale"] == 1
+    assert run.run()["left_stale"] == 2
     assert waits(run) == {"event:1": 2}
     monkeypatch.setattr(limits, "MADE_AGAIN", 20)
     asked = len(run.model.updated)
-    assert run.run()["left_stale"] == 0 and nothing_is_due(run)
+    assert run.run()["left_stale"] == 1 and nothing_is_due(run)
     assert len(run.model.updated) == asked
 
 
@@ -1602,7 +1606,8 @@ def test_a_run_may_be_read_beside_while_the_profiles_are_looked_at(
     assert run.run()["state"] == "completed"
     assert len(run.model.updated) == 4
     given = [each for each in units.asked if "waiting" in each]
-    assert given == [["refused_joins", "waiting"]] * 3
+    assert given[:-1] == [["refused_joins", "waiting"]] * 3
+    assert given[-1][:2] == ["end_run", "waiting"]
     few = [each.count("episode") for each in units.asked
            if "pair_named" in each and "decided_about" not in each]
     assert few == [2, 2, 1]

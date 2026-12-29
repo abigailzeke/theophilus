@@ -297,8 +297,9 @@ Such a step has no message, and its answer holds what the profile was told of
 by the IDs of the records, those that were changed and those that were new; the
 model's answer, or null where every one was refused; and whether it was asked
 about again, and whether the profile was made again with nothing to take in.
-runs gains left_stale, how many profiles were marked in their current version
-as the run ended, and 0 until then.
+runs gains left_stale, how many profiles were out of date as the run ended,
+and 0 until then: those that were marked in their current version, and those
+of two who had none yet and were refused what waits for them.
 
 A part of a profile is paragraphs of one line each, with one empty line
 between two, and holds nothing else that controls a text. A version that has

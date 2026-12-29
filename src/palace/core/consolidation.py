@@ -65,6 +65,7 @@ from palace.core.failures import (
     invalid,
 )
 from palace.core.ids import MESSAGE, number_of, shown_id
+from palace.core.owed import refused_and_not_there
 from palace.core.running import (
     SERVICE_FAULT,
     SETTINGS_UNREADABLE,
@@ -436,7 +437,8 @@ class Consolidation:
 def _written(unit: Unit, end: _End) -> tuple[Run, int]:
     """Write the end of a run, and return the run as it then is, and how many
     messages it set aside."""
-    unit.end_run(end.run.number, end.ended, end.failure, end.count)
+    unit.end_run(end.run.number, end.ended, end.failure, end.count,
+                 refused_and_not_there(unit))
     run = unit.last_run()
     return run, set_aside(unit, run)
 
