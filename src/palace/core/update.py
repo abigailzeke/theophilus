@@ -288,9 +288,11 @@ class _Updates:
         self._running.begin(piece, 1 + sum(map(len, self._unanswered.values())
                                            ) + sum(not each.again
                                                    for each in self._left))
+        if not piece.things:
+            self._store(piece, asked, _NOTHING)
+            return
         try:
-            answer = self._ask(asked, piece.attempts) if piece.things else \
-                _NOTHING
+            answer = self._ask(asked, piece.attempts)
         except Refused as error:
             if why := self._had_no_answer(error):
                 self._unanswered.setdefault(piece.of, []).append((piece, why))
