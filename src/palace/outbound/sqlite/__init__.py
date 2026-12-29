@@ -700,22 +700,26 @@ class SqliteUnit(Unit):
         return None if row is None else _time(*row)
 
     def told_until(self, whose: Whose, first: date,
-                   last: date) -> list[Source]:
-        entity, relationship = self._record_of(whose)
-        return [Source(*source) for source in self._execute(f"""
-            WITH RECURSIVE {_line_of(_kind(whose), 'SELECT :record AS record')}
-            SELECT sources.event, event_version, sources.episode
-            FROM line CROSS JOIN sources USING (version)
-                LEFT JOIN episodes ON episodes.id = sources.episode
-                LEFT JOIN event_versions AS told ON told.event = sources.event
-                    AND told.version = event_version
-            WHERE entity IS :entity AND relationship IS :relationship
-                AND ifnull(episodes.told_last_day, told.told_last_day)
-                    BETWEEN :first AND :last
-            GROUP BY 1, 2, 3 ORDER BY min(sources.id)""", {
+                   last: date) -> list[Event | Episode]:
+        kind, (entity, relationship) = _kind(whose), self._record_of(whose)
+        return [self.episode(episode) if event is None else self.event(event)
+                for event, episode in self._execute(f"""
+            WITH RECURSIVE {_line_of(kind, 'SELECT :record AS record')},
+            rests (event, episode) AS MATERIALIZED (
+                SELECT DISTINCT ifnull(event, held_by),
+                    iif(held_by IS NULL, episode, NULL)
+                FROM (SELECT event, episode, (SELECT event FROM joined
+                        WHERE episode = sources.episode) AS held_by
+                    FROM line CROSS JOIN sources USING (version)
+                    WHERE entity IS :entity AND relationship IS :relationship))
+            SELECT event, NULL FROM rests CROSS JOIN events ON id = event
+                WHERE told_last_day BETWEEN :first AND :last
+            UNION ALL
+            SELECT NULL, episode FROM rests CROSS JOIN episodes ON id = episode
+                WHERE told_last_day BETWEEN :first AND :last""", {
                     "record": entity or relationship, "entity": entity,
                     "relationship": relationship, "first": _day(first),
-                    "last": _day(last)})]
+                    "last": _day(last)}).fetchall()]
 
     def resting_on(self, event: int, version: int) -> list[Whose]:
         found: list[Whose] = []

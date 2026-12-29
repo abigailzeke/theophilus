@@ -885,9 +885,13 @@ def test_what_a_profile_rests_on_and_what_waits_is_found_by_its_indexes(
             (lambda unit: unit.told_until((1, 2), date(2026, 12, 9),
                                           date(2026, 12, 9)),
              [sources, line("relationship"),
-              "told USING INDEX sqlite_autoindex_event_versions_1 (event=? "
-              "AND version=?)", "episodes USING INTEGER PRIMARY KEY"],
-             {"line"}),
+              "event_versions USING INDEX sqlite_autoindex_event_versions_1 "
+              "(event=? AND version=?)",
+              "episodes USING INTEGER PRIMARY KEY",
+              "event_episodes USING COVERING INDEX event_episodes_by_episode "
+              "(episode=?)"],
+             # The last reads the JSON of the event that is given.
+             {"line", "rests", "json_each"}),
             (lambda unit: unit.is_marked((1,), 1), [marks], set()),
             (lambda unit: unit.marks((1, 2)), [
                 "stale_marks USING INDEX stale_marks_of_a_version (entity=? "

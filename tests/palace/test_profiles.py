@@ -10,6 +10,7 @@ from datetime import date
 
 import pytest
 
+from palace.core.lines import id_of
 from palace.core.stale import flag_stale
 from palace.core.whose import begins_to_wait, whose
 from palace.outbound.sqlite import driver
@@ -368,31 +369,36 @@ def test_when_a_profile_was_made_is_that_of_the_last_version_by_these(
 
 def test_what_a_profile_rests_on_is_found_by_the_day_that_it_tells_of_last(
         people):
-    """An episode and an event, each by its version, and once however many
-    versions rest on it. What tells of no time is never among them."""
+    """Each once, however many versions rest on it, and by what it tells by
+    now, an episode by the event that holds it. What tells of no time is never
+    among them."""
     ids = [told(people, messages=(4,), about=(MARA,), **given) for given in (
         {"told_from": "2026-12-09"}, {"told_from": "2026-12-08",
                                       "told_to": "2026-12-11"},
         {"told_to": "2026-12-10"})]
     joined(people, "episode:3", "episode:4", told_from="2026-12-10")
-    episodes = [Source(episode=int(id.split(":")[1])) for id in ids]
-    event = Source(event=2, version=1)
-    _next(people, (MARA,), *episodes[:2], Source(event=1, version=1))
-    _next(people, (MARA,), episodes[0], event)
-    _next(people, (MARA, JOAN), episodes[2], event)
+    _next(people, (MARA,), Source(episode=5), Source(episode=6),
+          Source(event=1, version=1))
+    _next(people, (MARA,), Source(episode=5), Source(event=2, version=1))
+    _next(people, (MARA, JOAN), Source(episode=7), Source(episode=3))
 
     def until(first, last, whose=(MARA,)):
-        return _asked(people, "told_until", whose, *(
-            date(2026, 12, day) for day in (first, last)))
+        return [id_of(each) for each in _asked(
+            people, "told_until", whose, *(
+                date(2026, 12, day) for day in (first, last)))]
 
-    assert until(9, 11) == [*episodes[:2], event]
-    assert until(9, 9) == [episodes[0]] and until(10, 10) == [event]
-    assert until(11, 20) == [episodes[1]]
+    assert ids == ["episode:5", "episode:6", "episode:7"]
+    assert until(9, 11) == ["event:2", "episode:5", "episode:6"]
+    assert until(9, 9) == ["episode:5"] and until(10, 10) == ["event:2"]
+    assert until(11, 20) == ["episode:6"]
     assert until(1, 8) == until(12, 30) == until(10, 9) == []
-    assert until(1, 30, (MARA, JOAN)) == [episodes[2], event]
+    assert until(1, 30, (MARA, JOAN)) == ["event:2", "episode:7"]
+    # Another version of an event may tell of another day.
+    joined(people, "episode:5", event="event:2", told_from="2026-12-20")
+    assert until(9, 11) == ["episode:6"] and until(20, 20) == ["event:2"]
     # What another took the place of is no longer on the line.
-    _next(people, (MARA,), source=2, by="restore")
-    assert until(9, 11) == episodes[:2]
+    _next(people, (MARA,), source=1, by="restore")
+    assert until(1, 30) == []
 
 
 def test_what_rests_on_an_event_is_found_by_it_and_by_its_episodes(people):

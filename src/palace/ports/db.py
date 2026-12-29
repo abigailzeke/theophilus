@@ -814,10 +814,11 @@ class Unit(Protocol):
         ...
 
     def told_until(self, whose: Whose, first: date,
-                   last: date) -> list[Source]:
-        """Those of the records that the current version of a profile rests on
-        that tell of a time whose last day is one of these, from the first to
-        the last, each once."""
+                   last: date) -> list[Event | Episode]:
+        """Of the records that the current version of a profile rests on, each
+        once and as it is by now, an episode that an event holds as that
+        event: those that tell of a time whose last day is one of these, from
+        the first to the last."""
         ...
 
     def resting_on(self, event: int, version: int) -> list[Whose]:

@@ -211,17 +211,17 @@ def owed(unit: Unit, of: Whose, waits: Iterable[Thing], by: By) -> Owed:
 
 def plans_passed(unit: Unit, of: Whose, by: By,
                  besides: Iterable[Thing]) -> tuple[Thing, ...]:
-    """The plans that a profile rests on whose day has passed since an update
-    last made it, but for those that it is told of besides."""
+    """The plans that a profile rests on, each as it is told by now, whose day
+    has passed since an update last made it, but for those that it is told of
+    besides and those that are kept with somebody else."""
     made = unit.last_made(of, NAMES) if _is_there(unit, of) else None
     if made is None:
         return ()
     day, told = day_of(made, by.start_hour), {each.id for each in besides}
-    things = [_read(unit, each) for each in unit.told_until(
-        of, day, by.today - timedelta(days=1))]
     return tuple(sorted((
         Thing(day_passed(each), _place_of(unit, each), True, False, None)
-        for each in things if each is not None and id_of(each) not in told and
+        for each in unit.told_until(of, day, by.today - timedelta(days=1))
+        if id_of(each) not in told and whose(unit, each) == of and
         is_past(each, day, by.today, by.start_hour)), key=in_order))
 
 
@@ -245,11 +245,9 @@ def _otherwise(unit: Unit, of: Whose, by: By) -> Iterator[Record]:
         loose, number = id
         event = None if loose else unit.event(number)
         record = event and _changed(unit, of, line, event)
-        if record is None and (rests := next(
-                (each for each in line if _id_of(each) == id), None)):
-            plan = _read(unit, rests)
-            if plan is not None and is_past(plan, date.min, by.today,
-                                            by.start_hour):
+        if record is None and id in map(_id_of, line):
+            plan = event or unit.episode(number)
+            if is_past(plan, date.min, by.today, by.start_hour):
                 record = day_passed(plan)
         if record is not None:
             yield record
@@ -284,15 +282,6 @@ def _as_one(records: Sequence[Record]) -> Record:
         *(each.lines[0] for each in newest), *newest[-1].lines[1:]),
         tuple(dict.fromkeys(chain.from_iterable(
             each.ids for each in records))))
-
-
-def _read(unit: Unit, source: Source) -> Event | Episode | None:
-    """The record of a source, or None where that is otherwise by now."""
-    if source.event is None:
-        episode = unit.episode(source.episode)
-        return episode if episode.event is None else None
-    event = unit.event(source.event)
-    return event if event.version == source.version else None
 
 
 def _place_of(unit: Unit, thing: Event | Episode) -> Place:
