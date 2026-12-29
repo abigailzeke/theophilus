@@ -905,8 +905,14 @@ class SqliteUnit(Unit):
         version, text, told_from, told_to, *told = row
         this = number, version
         episodes = self._execute(
-            f"SELECT episodes.id, lasting, day FROM {_OF_AN_EVENT} "
+            f"SELECT episodes.id, lasting, day, kind FROM {_OF_AN_EVENT} "
             f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}",
+            this).fetchall()
+        people = self._execute(
+            f"SELECT entity, name, subject FROM {_OF_AN_EVENT} "
+            f"JOIN episode_entities AS named ON named.episode = episodes.id "
+            f"JOIN entity_profiles ON entity_profiles.id = entity "
+            f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
             this).fetchall()
         mentions = tuple(in_turn(name for name, in self._execute(
             f"SELECT name FROM {_OF_AN_EVENT} "
@@ -917,20 +923,20 @@ class SqliteUnit(Unit):
         return Event(
             text, told_from, told_to,
             tuple(map(date.fromisoformat, told)) if told[0] else None,
-            tuple(episode for episode, _, _ in episodes), number, version,
-            any(lasting for _, lasting, _ in episodes),
+            tuple(episode for episode, *_ in episodes), number, version,
+            any(lasting for _, lasting, _, _ in episodes),
             tuple(map(date.fromisoformat, _last_had(
-                (day, day) for _, _, day in episodes))),
-            _last_had(self._execute(
-                f"SELECT entity, name FROM {_OF_AN_EVENT} "
-                f"JOIN episode_entities AS named "
-                f"ON named.episode = episodes.id "
-                f"JOIN entity_profiles ON entity_profiles.id = entity "
-                f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
-                this)), mentions, _said(self._execute(
-                    f"SELECT value ->> 0, "
-                    f"({_said_to_be('value ->> 1')}) FROM json_each(?)",
-                    (_json([(name, alike(name)) for name in mentions]),))))
+                (day, day) for _, _, day, _ in episodes))),
+            _last_had((entity, name) for entity, name, _ in people),
+            mentions, _said(self._execute(
+                f"SELECT value ->> 0, "
+                f"({_said_to_be('value ->> 1')}) FROM json_each(?)",
+                (_json([(name, alike(name)) for name in mentions]),))),
+            tuple(sorted({entity for entity, _, subject in people
+                          if subject})),
+            any(lasting and kind == "asked"
+                for _, lasting, _, kind in episodes),
+            any(kind == "happened" for *_, kind in episodes))
 
     def search_events(self, words: Sequence[str], *, newest: int, skip: int,
                       most: int, first: date | None = None,

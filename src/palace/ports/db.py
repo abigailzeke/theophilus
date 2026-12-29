@@ -206,6 +206,33 @@ class Relationship:
 
 
 @dataclass(frozen=True)
+class RelationshipProfile:
+    """What a version of the profile of a relationship holds: the line that
+    says what the two are to each other; the three parts that an entity's has
+    too; and what each of the two does for the other. Each is as Profile has
+    its own."""
+
+    line: str
+    facts: str = ""
+    state: str = ""
+    essence: str = ""
+    for_each_other: str = ""
+
+
+@dataclass(frozen=True)
+class Pair:
+    """A relationship whole, as Entity is a person: its two entities, by their
+    numbers, the lower first, with the version of its profile that is the
+    current one."""
+
+    number: int
+    first: int
+    second: int
+    version: int
+    profile: RelationshipProfile
+
+
+@dataclass(frozen=True)
 class Mentioned:
     """A name that episodes mention, as the last of them by the order of the
     log has it, with that episode and its text. what says what the thing is,
@@ -510,7 +537,10 @@ class Event(NewEvent):
     these is there once, in the order in which an episode last had it, and as
     that one has it: the last is the newest, and the last day is that of the
     last episode. what has what each of the mentions is, as Episode has it,
-    though the episode that gave it be in no event."""
+    though the episode that gave it be in no event. about has the numbers of
+    the people whom one of its episodes is about, in their order; asks is
+    whether one of these is a lasting request, and happened whether one is a
+    happening."""
 
     number: int
     version: int
@@ -519,6 +549,9 @@ class Event(NewEvent):
     names: Mapping[int, str]
     mentions: tuple[str, ...]
     what: Mapping[str, str] = field(default_factory=dict)
+    about: tuple[int, ...] = ()
+    asks: bool = False
+    happened: bool = False
 
 
 class Unit(Protocol):
