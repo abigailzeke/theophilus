@@ -1,6 +1,7 @@
-"""What a model may answer extract, decide and decide_event with: the schema
-of each, which the provider is given and which holds here again, and what no
-schema can say, each thing that is wrong with a sentence for the model.
+"""What a model may answer extract, decide, decide_event and the updates of a
+profile with: the schema of each, which the provider is given and which holds
+here again, and what no schema can say, each thing that is wrong with a
+sentence for the model.
 
 What it wrote is refused here for whatever the database would refuse it for,
 so that a slip of the model's is asked for again and is never a fault of the
@@ -8,18 +9,27 @@ service's."""
 
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import (
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from datetime import datetime
+from itertools import chain
 from typing import Any, NamedTuple
 
 from palace.core import limits
 from palace.core.ids import EPISODE, number_of, shown_id
+from palace.core.json_text import size as size_written
 from palace.core.lines import entity_line
-from palace.core.quoting import on_one_line
+from palace.core.passages import edited, out_of_form
+from palace.core.quoting import on_one_line, unquoted
 from palace.core.reasons import Reason
 from palace.core.schemas import faults
 from palace.core.times import as_told, is_told
-from palace.ports.db import Message, Person
+from palace.ports.db import Entity, Message, Person
 from palace.ports.names import alike
 
 
@@ -34,7 +44,7 @@ def _each(item: dict[str, Any]) -> dict[str, Any]:
 
 _TEXT = {"type": "string"}
 _NUMBER = {"type": "integer"}
-_TIME = {"type": ["string", "null"]}
+_OR_NONE = {"type": ["string", "null"]}
 
 # Every field is required and no other is allowed, and nothing more is said,
 # since a provider that holds a model to its schema takes no more.
@@ -46,7 +56,7 @@ EXTRACT = _record(
         kind={"type": "string", "enum": ["happened", "said", "asked"]},
         lasting={"type": "boolean"},
         said_by={"type": "string", "enum": ["user", "agent"]},
-        **{"from": _TIME}, to=_TIME, entities=_each(_NUMBER),
+        **{"from": _OR_NONE}, to=_OR_NONE, entities=_each(_NUMBER),
         new_entities=_each(_TEXT), mentions=_each(_TEXT),
         things=_each(_record(name=_TEXT, what=_TEXT)),
         subjects=_each(_NUMBER), named_subjects=_each(_TEXT),
@@ -61,8 +71,23 @@ DECIDE = _record(
     pending=_each(_NUMBER))
 
 DECIDE_EVENT = _record(events=_each(_record(
-    join=_NUMBER, one_thing={"type": "boolean"},
-    text={"type": ["string", "null"]}, **{"from": _TIME}, to=_TIME)))
+    join=_NUMBER, one_thing={"type": "boolean"}, text=_OR_NONE,
+    **{"from": _OR_NONE}, to=_OR_NONE)))
+
+
+def _edits_of(*parts: str) -> dict[str, Any]:
+    return _each(_record(part={"type": "string", "enum": [*parts]},
+                         find=_TEXT, replace=_TEXT, because=_each(_TEXT)))
+
+
+UPDATE_ENTITY_PROFILE = _record(
+    edits=_edits_of("facts", "state", "essence"), name=_OR_NONE,
+    other_names={"type": ["array", "null"], "items": _TEXT}, line=_OR_NONE,
+    left_out=_each(_TEXT))
+
+UPDATE_RELATIONSHIP_PROFILE = _record(
+    edits=_edits_of("facts", "state", "essence", "for_each_other"),
+    line=_OR_NONE, left_out=_each(_TEXT))
 
 
 # How much of an episode's text says which it is, and how many of the numbers
@@ -138,6 +163,35 @@ def wrong_with_events(answer: Any, asked: Mapping[int, datetime],
     return list(map(Reason, wrong))
 
 
+class Given(NamedTuple):
+    """What a prompt of an update gave, and what an answer is held to: the
+    line of the profile, or None where a relationship has no profile yet; its
+    parts, by their names; how many tokens the two may be together; the IDs
+    that each record may be named by, one of them at the least; and of the
+    profile of one person that person, with everybody whom the memory
+    knows."""
+
+    line: str | None
+    parts: Mapping[str, str]
+    limit: int
+    records: Sequence[Sequence[str]]
+    entity: Entity | None = None
+    people: Sequence[Entity] = ()
+
+
+def wrong_with_update(answer: Any, given: Given) -> list[Reason]:
+    """All that is wrong with an answer of an update, none for one by which
+    the profile can be brought up to date."""
+    if slips := _of_its_form(answer, UPDATE_ENTITY_PROFILE if given.entity
+                             else UPDATE_RELATIONSHIP_PROFILE):
+        return slips
+    return [*map(Reason, (*_of_the_edits(answer, given),
+                          *_of_the_records(answer, given.records),
+                          *_of_the_line(answer["line"], given.line))),
+            *(_of_the_names(answer, given.entity, given.people)
+              if given.entity else ())]
+
+
 def _of_its_form(answer: Any, schema: Mapping[str, Any]) -> list[Reason]:
     return [Reason(on_one_line(each))
             for each in faults(answer, schema, "The answer")]
@@ -203,9 +257,7 @@ def _of_the_people(new: Sequence[Mapping[str, Any]], named: Collection[str],
                    people: Sequence[Person]) -> Iterator[Reason]:
     """What is wrong with the new entities. Two may share a name where one is
     a party, which is named by its messages alone."""
-    held = {alike(name): each.entity for each in reversed(people)
-            if each.entity.role is None for name in (
-                *each.entity.profile.other_names, each.entity.profile.name)}
+    held = _names_held(each.entity for each in people)
     before: set[str] = set()
     for place, person in enumerate(new, 1):
         name = person["name"]
@@ -322,6 +374,130 @@ def _of_its_time(told: Mapping[str, Any], said: datetime | None,
     if to[:fineness] < begins[:fineness]:
         yield (f"ends before it starts: its to is {to}, and it starts at "
                f"{begins}.")
+
+
+def _of_the_edits(answer: Mapping[str, Any], given: Given) -> Iterator[str]:
+    """What is wrong with the edits, each by itself, and with the profile that
+    they make, which is looked at where all of them can be made."""
+    edits, ids = answer["edits"], {*chain.from_iterable(given.records)}
+    parts, wrong = edited(given.parts, edits)
+    line = given.line or "" if answer["line"] is None else \
+        unquoted(answer["line"])[0]
+    with_reasons, _ = edited(given.parts, [each for each in edits
+                                           if each["because"]])
+    lacks_room = _too_long(line, with_reasons, given.limit) is not None
+    for number, edit in enumerate(edits, 1):
+        which = (f"Edit {number}, of {edit['part']}, "
+                 f"{_shown(edit['find'] or edit['replace'])},")
+        if number in wrong:
+            yield f"{which} {wrong[number]}."
+        for source in edit["because"]:
+            if source not in ids:
+                yield f"{which} has the because {_no_record(source)}."
+        if not edit["because"] and not (
+                lacks_room and len(edit["replace"]) < len(edit["find"])):
+            yield (f"{which} has no because. It names the records that make "
+                   f"it so. Only an edit that makes room has none, where the "
+                   f"profile would be too long without it, and it puts less "
+                   f"than it finds.")
+    if wrong:
+        return
+    for name, text in parts.items():
+        if slip := out_of_form(text):
+            yield (f"With these edits {name} {slip}. It is prose, whole "
+                   f"sentences in paragraphs of one line each, with one empty "
+                   f"line between two paragraphs, and no list.")
+    if slip := _too_long(line, parts, given.limit):
+        yield (f"With these edits the profile {slip}. Make room in it: "
+               f"shorten or take out what matters least of the state first, "
+               f"and of the facts last.")
+
+
+def _too_long(line: str, parts: Mapping[str, str], limit: int) -> str | None:
+    """By how much a profile is over its limit, or over what a reader can be
+    given of it, or None where it is over neither."""
+    most = limit * limits.TOKEN
+    if (length := len(line) + sum(map(len, parts.values()))) > most:
+        return (f"has {length:,} characters, its line among them, which is "
+                f"{length - most:,} more than it may have")
+    over = size_written([line, *parts.values()]) - limits.PROFILE_WRITTEN
+    return None if over <= 0 else (
+        f"is {over:,} characters too long to be read whole, since each "
+        f"quotation mark and each line break counts as two")
+
+
+def _of_the_records(answer: Mapping[str, Any],
+                    records: Sequence[Sequence[str]]) -> Iterator[str]:
+    """That each record is answered for once: what an edit rests on, or what
+    changed nothing."""
+    out = answer["left_out"]
+    because = {source for edit in answer["edits"]
+               for source in edit["because"]}
+    for source in dict.fromkeys(out):
+        if source not in chain.from_iterable(records):
+            yield f"left_out has {_no_record(source)}."
+        elif source in because:
+            yield (f"The record {source} is in left_out and in the because of "
+                   f"an edit. It is in one of the two.")
+    for ids in records:
+        if because.isdisjoint(ids) and set(ids).isdisjoint(out):
+            yield (f"The record {ids[0]} is in no because and not in "
+                   f"left_out. Name it in the because of each edit that it is "
+                   f"a reason for, or in left_out where it changes nothing.")
+
+
+def _no_record(source: str) -> str:
+    return (f"{_shown(source)}, which is the ID of no record that was given, "
+            f"written as in {shown_id(EPISODE, 31)}")
+
+
+def _of_the_line(line: str | None, stood: str | None) -> Iterator[str]:
+    if line is None:
+        if stood is None:
+            yield ("line is null, and there is none yet. Say in it what the "
+                   "two are to each other.")
+    elif slip := _not_a_line(unquoted(line)[0], limits.LINE):
+        yield f"The line {slip}."
+
+
+def _of_the_names(answer: Mapping[str, Any], entity: Entity,
+                  people: Sequence[Entity]) -> Iterator[Reason]:
+    """What is wrong with the names that an update gives a person. Those of a
+    party are its messages' to give, and nobody has one of another's but of a
+    party's."""
+    name, others = answer["name"], answer["other_names"]
+    if entity.role:
+        if name is not None or others is not None:
+            yield Reason(f"This is the profile of the {entity.role}, whose "
+                         f"names are given by their messages alone: name and "
+                         f"other_names are null.")
+        return
+    held = _names_held(each for each in people
+                       if each.number != entity.number)
+    for each, what in ((name, "The name"), *(
+            (other, "The other name") for other in others or ())):
+        if each is None:
+            continue
+        each, _ = unquoted(each)
+        if slip := _not_a_line(each, limits.NAME):
+            yield Reason(f"{what} {_shown(each)} {slip}.")
+        if there := held.get(alike(each)):
+            yield Reason(
+                f"{what} {_shown(each)} is that of somebody else: "
+                f"{entity_line(there.number, there.profile)} Give a fuller "
+                f"one, or none.", there.number)
+    if others and len(others) > limits.OTHER_NAMES:
+        yield Reason(f"other_names has {len(others)}, and may have "
+                     f"{limits.OTHER_NAMES} at most.")
+
+
+def _names_held(people: Iterable[Entity]) -> dict[str, Entity]:
+    """Who has each name, among the others or as the one they go by, which
+    comes first where two have it. A name of a party is held by nobody, since
+    two may share one where one of them is a party."""
+    return {alike(name): each for each in reversed([*people])
+            if each.role is None for name in (
+                *each.profile.other_names, each.profile.name)}
 
 
 def _not_a_line(text: str, most: int) -> str | None:
