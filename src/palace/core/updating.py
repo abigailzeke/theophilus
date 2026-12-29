@@ -8,9 +8,10 @@ has a room of its own, and the records what is then left, up to theirs. The
 first that does not fit ends them, and what is left of them is for another
 call, from the version that this one makes."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields, replace
 from datetime import date
+from functools import partial
 from typing import Any, NamedTuple
 
 from palace.core import limits
@@ -39,6 +40,7 @@ from palace.core.parties import ROLES
 from palace.core.passages import edited
 from palace.core.quoting import on_one_line, quoted, unquoted
 from palace.core.reasons import Reason
+from palace.core.references import Names, names_of, profile_shown
 from palace.core.templates import Template
 from palace.core.times import days_told_of
 from palace.ports.db import (
@@ -49,6 +51,7 @@ from palace.ports.db import (
     Person,
     Profile,
     RelationshipProfile,
+    Whose,
 )
 from palace.ports.names import in_turn
 
@@ -66,46 +69,53 @@ _PARTY = (", the {}, whose messages alone give their names: `name` and "
 
 class Record(NamedTuple):
     """What an update is given of one thing: the thing as it is now, which
-    whatever is made of it rests on; its lines; and the IDs that these begin
-    with, by any of which an answer names it."""
+    whatever is made of it rests on; its lines, each by the names of the day
+    that the call is made on; and the IDs that these begin with, by any of
+    which an answer names it."""
 
     source: Episode | Event
-    lines: tuple[str, ...]
+    lines: tuple[Callable[[Names], str], ...]
     ids: tuple[str, ...]
 
 
 def new(record: Episode | Event) -> Record:
     """Something that the profile has not taken in yet."""
-    return Record(record, (taken_in_line(record),), (id_of(record),))
+    return Record(record, (partial(taken_in_line, record),),
+                  (id_of(record),))
 
 
 def changed(event: Event, was: str,
-            kept_with: Sequence[str] | None = None) -> Record:
+            kept_with: Whose | None = None) -> Record:
     """An event that the profile rests on, and that has another version since
-    it said was, which the profile took in. kept_with are the names of those
-    in whose profile it is kept by now, where that is another, or none where
-    it is kept in no profile. What holds now is told then too, since the
-    profile may say of it what never was so."""
-    return Record(event, (was_line(event, was), is_now_line(event),
+    it said was, which the profile took in. kept_with are those in whose
+    profile it is kept by now, where that is another, or none where it is kept
+    in no profile. What holds now is told then too, since the profile may say
+    of it what never was so."""
+    return Record(event, (partial(was_line, event, was),
+                          partial(is_now_line, event),
                           *_kept(event, kept_with)), (id_of(event),))
 
 
 def joined_since(episode: Episode, event: Event,
-                 kept_with: Sequence[str] | None = None) -> Record:
+                 kept_with: Whose | None = None) -> Record:
     """A loose episode that the profile rests on, and the event that has
     joined it since, which stands in its place."""
-    return Record(event, (was_line(episode, episode.text),
-                          taken_in_line(event), *_kept(event, kept_with)),
+    return Record(event, (partial(was_line, episode, episode.text),
+                          partial(taken_in_line, event),
+                          *_kept(event, kept_with)),
                   (id_of(event), id_of(episode)))
 
 
-def _kept(event: Event, kept_with: Sequence[str] | None) -> tuple[str, ...]:
-    return () if kept_with is None else (kept_with_line(event, kept_with),)
+def _kept(event: Event, kept_with: Whose | None
+          ) -> tuple[Callable[[Names], str], ...]:
+    return () if kept_with is None else (
+        partial(kept_with_line, event, kept_with),)
 
 
 def day_passed(record: Episode | Event) -> Record:
     """A plan that the profile rests on, for a day that has passed since."""
-    return Record(record, (day_passed_line(record),), (id_of(record),))
+    return Record(record, (partial(day_passed_line, record),),
+                  (id_of(record),))
 
 
 def is_past(record: Episode | Event, made: date, today: date,
@@ -170,19 +180,19 @@ class ToUpdate:
     def prompt(self, reasons: str) -> str:
         """The prompt, with the reasons for which the answer before was
         refused, or nothing."""
-        most, has = self.limit * limits.TOKEN, _length(self.profile)
-        names = {} if len(self.of) > 1 else {
-            "names": names_line(*self.of)}
+        names = names_of(self.everybody)
+        given = profile_shown(self.profile, names)
+        most, has = self.limit * limits.TOKEN, _length(given)
+        called = {} if len(self.of) > 1 else {"names": names_line(*self.of)}
         return _TEMPLATES[self.function].filled(
-            **names_of_the_parties(self.everybody), **names,
+            **names_of_the_parties(self.everybody), **called,
             name=" and ".join(on_one_line(each.name) for each in self.of),
             role=_PARTY.format(self.of[0].role) if self.of[0].role else "",
             day=day_named(self.day), limit=f"{most:,}", size=f"{has:,}",
             room=f"{max(most - has, 0):,}",
-            line=on_one_line(self.profile.line),
-            **{name: quoted(text)
-               for name, text in parts_of(self.profile).items()},
-            changed=_lines(self.changed), new=_lines(self.new),
+            line=on_one_line(given.line),
+            **{name: quoted(text) for name, text in parts_of(given).items()},
+            changed=_lines(self.changed, names), new=_lines(self.new, names),
             people="\n".join(self.people), reasons=reasons)
 
     def wrong_with(self, answer: Any) -> list[Reason]:
@@ -219,14 +229,15 @@ def to_update(of: Sequence[int], pair: Pair | None, people: Sequence[Person],
     changed and new all that the profile has to take in, each in the order of
     the log."""
     known = {each.entity.number: each for each in people}
+    names = names_of(each.entity for each in people)
     entities = tuple(known[number].entity for number in of)
     if len(entities) == 1:
         profile = entities[0].profile
     else:
         profile = pair.profile if pair else RelationshipProfile("")
     records = [*changed, *new]
-    count = fitting_records(records, profile)
-    given = [person_line(each.entity)
+    count = fitting_records(records, profile_shown(profile, names), names)
+    given = [person_line(each.entity, names)
              for each in _named_in(records[:count], entities, known)]
     room = limits.NAMED - sum(map(size, _own_names(entities)))
     return ToUpdate(
@@ -236,13 +247,15 @@ def to_update(of: Sequence[int], pair: Pair | None, people: Sequence[Person],
 
 
 def fitting_records(records: Sequence[Record],
-                    profile: Profile | RelationshipProfile) -> int:
-    """How many of the records one call has room for beside a profile, up to
-    the first that does not fit."""
+                    profile: Profile | RelationshipProfile,
+                    names: Names) -> int:
+    """How many of the records one call has room for beside a profile as it is
+    given, up to the first that does not fit."""
     room = limits.PROMPT - limits.OWN_WORDS - limits.REASONS - limits.NAMED \
         - sum(size(quoted(text)) for text in (
             profile.line, *parts_of(profile).values()))
-    return fitting(map(_text, records), min(room, limits.RECORDS))
+    return fitting((_text(each, names) for each in records),
+                   min(room, limits.RECORDS))
 
 
 def parts_of(profile: Profile | RelationshipProfile) -> dict[str, str]:
@@ -295,10 +308,10 @@ def _own_names(of: Sequence[Entity]) -> list[str]:
     return [*map(names_line, of)] if len(of) == 1 else []
 
 
-def _lines(records: Sequence[Record]) -> str:
-    return "\n".join(map(_text, records))
+def _lines(records: Sequence[Record], names: Names) -> str:
+    return "\n".join(_text(each, names) for each in records)
 
 
-def _text(record: Record) -> str:
-    return "\n".join(record.lines)
+def _text(record: Record, names: Names) -> str:
+    return "\n".join(line(names) for line in record.lines)
 

@@ -138,7 +138,7 @@ _MOVED_AND_PUT_RIGHT = asked(
                       "for which Greta gives them the tables.", lasting=True,
                       names=(PETRA, TOMAS, GRETA)),
                 "Greta runs the stall for second-hand music at the autumn "
-                "market.", ["Petra", "Tomas"]),
+                "market.", (PETRA, TOMAS)),
         joined_since(told(48, "2026-12-01 12:20", "Greta started at the "
                           "workshop in 1998.", lasting=True, names=(GRETA,),
                           tells="1998"),
@@ -319,14 +319,14 @@ _KEPT_WITH_THE_TWO = asked(
                       "hundred, as Nadia had said.", lasting=True,
                       names=(OTTAR, LINNEA)),
                 "Ottar sold Linnea his old van for nine hundred pounds.",
-                ["Ottar", "Linnea"]),
+                (OTTAR, LINNEA)),
         joined_since(told(82, "2027-02-02 17:15", "Ottar has lent Linnea his "
                           "lathe, which she is to give back by 1 May 2027.",
                           lasting=True, names=(OTTAR, LINNEA)),
                      event(17, ["2027-02-02", "2027-04-14"], "Ottar has given "
                            "Linnea his lathe for good, and has not lent it "
                            "to her, as Nadia had understood.", lasting=True,
-                           names=(OTTAR, LINNEA)), ["Ottar", "Linnea"])])
+                           names=(OTTAR, LINNEA)), (OTTAR, LINNEA))])
 
 
 # Two slips that somebody else put right, who is in both, and which stay hers.

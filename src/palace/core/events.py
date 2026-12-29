@@ -15,6 +15,7 @@ from palace.core.episodes import episode_row, mention_rows, place_of
 from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
 from palace.core.ids import ENTITY, EPISODE, EVENT, number_of, shown_id
 from palace.core.json_text import size
+from palace.core.references import Names, shown
 from palace.core.times import days_told_of
 from palace.core.versions import Clock, made_now
 from palace.ports.db import Episode, Event, NewEvent, Unit
@@ -71,23 +72,26 @@ def stands_at(happened: Event | Episode) -> int:
         happened.number
 
 
-def happened_row(happened: Event | Episode, room: int) -> dict[str, Any]:
+def happened_row(happened: Event | Episode, names: Names,
+                 room: int) -> dict[str, Any]:
     """The row of either, that of an event no longer than room."""
-    return event_row_within(happened, room) if isinstance(happened, Event) \
-        else episode_row(happened)
+    return event_row_within(happened, names, room) \
+        if isinstance(happened, Event) else episode_row(happened, names)
 
 
-def event_row_within(event: Event, room: int) -> dict[str, Any]:
+def event_row_within(event: Event, names: Names, room: int
+                     ) -> dict[str, Any]:
     """An event, which gives fewer of each where its names are so long that
     its row would take more than room."""
     for most in range(limits.PAGE, 0, -1):
-        row = event_row(event, most)
+        row = event_row(event, names, most)
         if size(row) <= room:
             break
     return row
 
 
-def event_row(event: Event, most: int = limits.PAGE) -> dict[str, Any]:
+def event_row(event: Event, names: Names,
+              most: int = limits.PAGE) -> dict[str, Any]:
     """An event, with the newest of its days, its people, its mentions and
     its episodes, at most so many of each, in the order of the log: the last
     is the one that an episode had last. told says how many episodes it has,
@@ -97,10 +101,10 @@ def event_row(event: Event, most: int = limits.PAGE) -> dict[str, Any]:
         "id": shown_id(EVENT, event.number), "version": event.version,
         "days": [day.isoformat() for day in event.days[-most:]],
         "from": event.told_from, "to": event.told_to,
-        "lasting": event.lasting, "text": event.text,
+        "lasting": event.lasting, "text": shown(event.text, names),
         "entities": [{"id": shown_id(ENTITY, number), "name": name}
                      for number, name in [*event.names.items()][-most:]],
-        "mentions": mention_rows(event.mentions[-most:], event.what),
+        "mentions": mention_rows(event.mentions[-most:], event.what, names),
         "episodes": [shown_id(EPISODE, number)
                      for number in event.episodes[-most:]],
         "told": len(event.episodes)}

@@ -20,6 +20,10 @@ from palace.ports.db import (
 
 ZONE = timezone(timedelta(hours=8))
 
+# The names of the day that a line is made with, of the user and the agent. No
+# text here refers to anybody, unless a test has it so.
+NAMES = {1: "Ines", 2: "Leo"}
+
 # A text that has whatever a prompt stands by: its tags, a heading, the lines
 # of a record, of a join and of what is left out, and a place of a template.
 HOSTILE = "\n".join([

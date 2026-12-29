@@ -20,6 +20,7 @@ from palace.core.lines import (
 from palace.core.schemas import faults
 from records import (
     HOSTILE,
+    NAMES,
     assert_nothing_passes_for,
     episode,
     event,
@@ -79,7 +80,7 @@ def test_more_people_than_their_room_holds_are_left_out_and_every_pair():
     people = [somebody(n, line=line, last=(n, n)) for n in range(3, 63)]
     held = _beside(batch, people, [related(1, 2, "a")])
     count = 2 + (limits.PEOPLE - sum(map(size, held.people[:2]))) // size(
-        person_line(people[-1].entity))
+        person_line(people[-1].entity, NAMES))
     assert len(held.people) == len(held.numbers) == count < 62
     assert _numbers(held.people)[:7] == [2, 1, 51, 39, 27, 15, 3]
     assert held.relationships == ()
@@ -102,7 +103,7 @@ def test_the_moments_that_have_no_room_are_left_for_another_call(monkeypatch,
                                                                  more):
     moments = [moment(n, "x" * 300) for n in range(1, 5)]
     monkeypatch.setattr(limits, "MOMENTS_GIVEN", 3 * size(
-        moment_line(moments[0])) - more)
+        moment_line(moments[0], NAMES)) - more)
     held = _beside(moments=moments)
     assert (held.moments, held.left) == (tuple(moments[:3 - more]),
                                          tuple(moments[3 - more:]))
@@ -124,8 +125,9 @@ def test_the_day_is_given_whole_where_it_has_room():
     before = _before(100, lambda number: 5 if number == 7 else None)
     day = the_day(_beside(), before)
     assert day.given == tuple(before)
-    assert day.lines == tuple(day_line(each, False) for each in before)
-    assert the_day(_beside(), []).lines == ()
+    assert day.lines(NAMES) == tuple(day_line(each, False, NAMES)
+                                     for each in before)
+    assert the_day(_beside(), []).lines(NAMES) == ()
 
 
 def test_the_dates_are_given_where_a_batch_has_several_days():
@@ -133,9 +135,9 @@ def test_the_dates_are_given_where_a_batch_has_several_days():
     late = episode(901, said="2026-12-08 02:30")
     next_ = episode(902, said="2026-12-08 04:00")
     before = _before(1)
-    assert the_day(_beside([episode(900), late]), before).lines == (
+    assert the_day(_beside([episode(900), late]), before).lines(NAMES) == (
         "[1] 12:40: Ines spoke.",)
-    assert the_day(_beside([episode(900), next_]), before).lines == (
+    assert the_day(_beside([episode(900), next_]), before).lines(NAMES) == (
         "[1] 2026-12-07 12:40: Ines spoke.",)
 
 
@@ -145,7 +147,7 @@ def test_the_dates_are_given_where_a_batch_has_several_days():
 def test_what_is_left_out_of_a_day_is_its_middle(monkeypatch, fits, given):
     """Its lines are taken from its end and from its start in turn."""
     before, around = _before(7), _beside()
-    line = size(day_line(before[0], False))
+    line = size(day_line(before[0], False, NAMES))
     for more in (0, line - 1):
         monkeypatch.setattr(limits, "CANDIDATES_LEAST",
                             around.room - fits * line - more)
@@ -156,7 +158,7 @@ def test_the_first_line_that_does_not_fit_ends_the_day(monkeypatch):
     """Though one from the other end would."""
     before, around = _before(5), _beside()
     before[0] = episode(1, "x" * 400)
-    line = size(day_line(before[1], False))
+    line = size(day_line(before[1], False, NAMES))
     monkeypatch.setattr(limits, "CANDIDATES_LEAST", around.room - 4 * line)
     assert _given(the_day(around, before)) == [5]
 
@@ -181,10 +183,12 @@ def test_the_candidates_have_what_the_day_leaves_from_2000_to_8000():
     before = _before(3_000)
     some = the_day(around, before[:(around.room - 5_000) // 7])
     assert len(some.given) > 1_000
-    assert 4_000 < some.room == around.room - _sizes(some.lines) < 8_000
+    left = around.room - _sizes(some.lines(NAMES))
+    assert 4_000 < some.room == left < 8_000
     full = the_day(around, before)
     assert len(full.given) < 3_000
-    assert 2_000 <= full.room == around.room - _sizes(full.lines) < 2_010
+    left = around.room - _sizes(full.lines(NAMES))
+    assert 2_000 <= full.room == left < 2_010
 
 
 def _long(line, room):
@@ -209,14 +213,15 @@ def _full(over=None):
         rooms[over] += 1
     people = [*PARTIES, *(somebody(n, line="x" * 200)
                           for n in range(1_000, 1_006))]
-    left = rooms["people"] - _sizes(person_line(each.entity)
+    left = rooms["people"] - _sizes(person_line(each.entity, NAMES)
                                     for each in people)
     people.append(somebody(1_006, line="x" + _long("[1006] Person 1006: x",
                                                    left)))
     moments = [moment(n, "x" * 300, "x" * 300) for n in range(1, 6)]
-    left = rooms["moments"] - _sizes(map(moment_line, moments))
-    moments.append(moment(6, _long(moment_line(moment(6, "", "")), left),
-                          ""))
+    left = rooms["moments"] - _sizes(moment_line(each, NAMES)
+                                     for each in moments)
+    moments.append(moment(6, _long(moment_line(moment(6, "", ""), NAMES),
+                                   left), ""))
     return beside(FULL, people, [], moments,
                   "x" * (rooms["instructions"] * limits.TOKEN))
 
@@ -227,15 +232,18 @@ def _whole(around):
     day = the_day(around, _before(3_000, text="x" * 100))
     given = chosen([Found([], [episode(20_000 + 7 * n + m, "x" * 100)
                                for m in range(7)]) for n in range(30)],
-                   day.room)
+                   day.room, NAMES)
     assert len(day.given) < 3_000 and len(given) < 210
     return {"own words": limits.OWN_WORDS, "reasons": limits.REASONS,
-            "episodes": _sizes(map(new_episode_line, around.batch)),
+            "episodes": _sizes(new_episode_line(each, NAMES)
+                               for each in around.batch),
             "people": _sizes(around.people),
-            "moments": _sizes(map(moment_line, around.moments)),
+            "moments": _sizes(moment_line(each, NAMES)
+                              for each in around.moments),
             "instructions": tokens(around.instructions),
-            "day": _sizes(day.lines),
-            "candidates": _sizes(map(candidate_line, given))}
+            "day": _sizes(day.lines(NAMES)),
+            "candidates": _sizes(candidate_line(each, NAMES)
+                                 for each in given)}
 
 
 # No line of the day or of a candidate is longer than this.
@@ -272,7 +280,7 @@ def test_a_batch_beside_which_nothing_has_room_has_no_day():
     assert around.room < 0
     day = the_day(around, _before(9))
     assert day.given == ()
-    assert chosen([Found([], [episode(1)])], day.room) == ()
+    assert chosen([Found([], [episode(1)])], day.room, NAMES) == ()
 
 
 def test_all_that_stands_beside_a_batch_is_taken_from_the_room():
@@ -282,7 +290,7 @@ def test_all_that_stands_beside_a_batch_is_taken_from_the_room():
     assert _beside(pairs=[pair]).room == bare - size(
         "1 and 2: They row together.")
     assert _beside(moments=[moment(7)]).room == bare - size(
-        moment_line(moment(7)))
+        moment_line(moment(7), NAMES))
     plain, broken = "x a\n" * 100, "# a\n" * 100
     assert _beside(instructions=plain).room == bare - 100
     assert _beside(instructions=broken).room == bare - 125
@@ -303,20 +311,20 @@ def _to_decide(**more):
                      [moment(7)], **more)
     day = the_day(around, [episode(21), episode(22, event=6)])
     return ToDecide(around, day, chosen([
-        Found([EVENT], [episode(12), episode(11)])], day.room))
+        Found([EVENT], [episode(12), episode(11)])], day.room, NAMES))
 
 
 def test_each_part_of_the_prompt_is_in_its_place():
     asked = _to_decide(instructions="Write dates out.\nBe brief.")
     prompt = asked.prompt("REASONS")
     assert "The user is Ines. The agent is Leo." in prompt
-    assert part(prompt, "episodes") == list(
-        map(new_episode_line, asked.around.batch))
+    assert part(prompt, "episodes") == [
+        new_episode_line(each, NAMES) for each in asked.around.batch]
     assert part(prompt, "same_day") == [
         "[21] 12:40: Ines spoke.", "[22] 12:40, event 6: Ines spoke."]
-    assert part(prompt, "earlier_events") == [event_line(EVENT)]
+    assert part(prompt, "earlier_events") == [event_line(EVENT, NAMES)]
     assert part(prompt, "earlier_episodes") == [
-        episode_line(episode(11)), episode_line(episode(12))]
+        episode_line(episode(11), NAMES), episode_line(episode(12), NAMES)]
     assert part(prompt, "entities") == [
         "[2] Ines: The user.", "[1] Leo: The agent.", "[3] Mara: Someone."]
     assert part(prompt, "relationships") == ["2 and 3: They row together."]

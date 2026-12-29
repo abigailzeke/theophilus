@@ -27,6 +27,7 @@ from palace.core.lines import entity_line
 from palace.core.passages import edited, out_of_form
 from palace.core.quoting import on_one_line, unquoted
 from palace.core.reasons import Reason
+from palace.core.references import names_of
 from palace.core.schemas import faults
 from palace.core.texts import not_to_be_written
 from palace.core.times import as_told, is_told
@@ -276,7 +277,8 @@ def _of_the_people(new: Sequence[Mapping[str, Any]], named: Collection[str],
                    people: Sequence[Person]) -> Iterator[Reason]:
     """What is wrong with the new entities. Two may share a name where one is
     a party, which is named by its messages alone."""
-    held = _names_held(each.entity for each in people)
+    known = [each.entity for each in people]
+    held, names = _names_held(known), names_of(known)
     before: set[str] = set()
     for place, person in enumerate(new, 1):
         name = person["name"]
@@ -290,7 +292,7 @@ def _of_the_people(new: Sequence[Mapping[str, Any]], named: Collection[str],
         if there := held.get(alike(name)):
             yield Reason(
                 f"{which} has the name of one that is known already: "
-                f"{entity_line(there)} Give it by its "
+                f"{entity_line(there, names)} Give it by its "
                 f"number in entities, or, where it is somebody else, give a "
                 f"fuller name.", there.number)
         if alike(name) in before:
@@ -503,7 +505,7 @@ def _of_the_names(answer: Mapping[str, Any], entity: Entity,
         if there := held.get(alike(each)):
             yield Reason(
                 f"{what} {_shown(each)} is that of somebody else: "
-                f"{entity_line(there)} Give a fuller "
+                f"{entity_line(there, names_of(people))} Give a fuller "
                 f"one, or none.", there.number)
     if others and len(others) > limits.OTHER_NAMES:
         yield Reason(f"other_names has {len(others)}, and may have "

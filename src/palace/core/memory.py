@@ -76,6 +76,7 @@ from palace.core.moments import (
 )
 from palace.core.parties import named
 from palace.core.people import meant
+from palace.core.references import names_of, shown
 from palace.core.requests import no_request, request_number, request_row
 from palace.core.storage import read, stored, waiting
 from palace.core.texts import kept_text, seen_text, with_line_feeds
@@ -303,13 +304,14 @@ class Memory:
         with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
             people = {each.number: each for each in unit.entities()}
+            called = names_of(people.values())
             current = profiles.asked_for(unit, people, names)
             held = profiles.as_of(unit, current, version)
             whose = profiles.whose_is(held)
             result = {"profile": None, "relationships": _EMPTY}
             if before is None:
                 result["profile"] = profiles.profile_row(
-                    held, people, unit.is_marked(whose, held.version),
+                    held, called, unit.is_marked(whose, held.version),
                     _room(profiles.KINDS, result))
             if len(whose) > 1:
                 return result
@@ -322,7 +324,7 @@ class Memory:
                 held.number, newest=newest, newest_episode=newest_episode,
                 skip=given, most=limits.PAGE + 1)
             found = [profiles.pair_row(
-                each, held.number, people, unit.is_marked(
+                each, held.number, called, unit.is_marked(
                     profiles.whose_is(each), each.version))
                 for each in pairs[:limits.PAGE]]
         rows = _fitting(found, profiles.KINDS, result)
@@ -357,13 +359,13 @@ class Memory:
             places_of(asked, (EPISODE,), cursor)[EPISODE]
         with read(_KEPT_LATE), self._database.reading(limits.READING,
                                                        gone) as unit:
-            people = unit.entities() if about else []
+            people, names = unit.entities() if about else [], unit.names()
             newest, after = before or (unit.newest_episode(), None)
             found = lists(unit)(
                 newest=newest, after=after, most=limits.PAGE + 1,
                 about=[meant(people, each, f"about[{place}]")
                        for place, each in enumerate(about)], **which)
-        rows = _fitting([happened_row(each, _room((EPISODE,)) - 1)
+        rows = _fitting([happened_row(each, names, _room((EPISODE,)) - 1)
                          for each in found[:limits.PAGE]], (EPISODE,))
         return {"rows": rows, "next": cursor_of(asked, {
             EPISODE: (newest, stands_at(found[len(rows) - 1]))})
@@ -394,9 +396,10 @@ class Memory:
                 event = unit.event(number, shown)
             episodes = [unit.episode(each) for each in
                         event.episodes[given:given + limits.PAGE]]
-        beside = [episode_row(each) for each in episodes]
+            names = unit.names()
+        beside = [episode_row(each, names) for each in episodes]
         # The first of them has room beside it, so that every page goes on.
-        row = event_row_within(event, _room((EVENT,), {
+        row = event_row_within(event, names, _room((EVENT,), {
             "event": {}, "episodes": {**_EMPTY, "rows": beside[:1]}}))
         rows = _fitting(beside, (EVENT,), {"event": row, "episodes": _EMPTY})
         given += len(rows)
@@ -422,8 +425,9 @@ class Memory:
             newest, given = before or (episode.messages[-1], 0)
             messages = [unit.message(each) for each in
                         episode.messages[given:given + limits.PAGE]]
+            names = unit.names()
         for most in range(limits.WHAT, 0, -1):
-            row = episode_row(episode, most)
+            row = episode_row(episode, names, most)
             rows = _quoted(messages, _room((MESSAGE,), {
                 "episode": row, "messages": _EMPTY}))
             if rows or not messages:
@@ -454,10 +458,12 @@ class Memory:
             newest, after = before or (unit.newest_episode(), None)
             requests = unit.requests(newest=newest, after=after,
                                      most=limits.PAGE + 1)
-            given = [request_row(unit, each)
+            names = unit.names()
+            given = [request_row(unit, each, names)
                      for each in requests[:limits.PAGE]]
         result = {"instructions": {"version": held.version,
-                                   "text": held.text}, "pending": _EMPTY}
+                                   "text": shown(held.text, names)},
+                  "pending": _EMPTY}
         rows = _fitting(given, (EPISODE,), result)
         return {**result, "pending": {"rows": rows, "next": cursor_of(asked, {
             EPISODE: (newest, requests[len(rows) - 1].number)})
@@ -552,7 +558,8 @@ class Memory:
                 newest, given = before or (moment.version, 0)
                 found = unit.moment_versions(number, newest=newest,
                                              skip=given, most=limits.PAGE + 1)
-        rows = _fitting([row_of(moment) for moment in
+            names = unit.names()
+        rows = _fitting([row_of(moment, names) for moment in
                          found[:limits.PAGE]], (MOMENT,))
         return {"rows": rows, "next": cursor_of(asked, {
             MOMENT: (newest, given + len(rows))})
@@ -578,7 +585,7 @@ class Memory:
             written = held is None
             if held is None:
                 if replaced is None and len(current) >= limits.MOMENTS:
-                    raise no_room(current)
+                    raise no_room(current, unit.names())
                 making = made_now(unit, self._clock, "keep_moment",
                                   replaced.version if replaced else None)
                 held = Moment(

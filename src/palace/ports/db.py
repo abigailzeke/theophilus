@@ -739,6 +739,10 @@ class Unit(Protocol):
         place of what it was called. Nothing else of the memory changes."""
         ...
 
+    def names(self) -> dict[int, str]:
+        """The name that each entity has now, by its number."""
+        ...
+
     def add_profile(self, entity: int, version: int, profile: Profile,
                     making: Making) -> None:
         """Write the next version of the profile of an entity, which is the

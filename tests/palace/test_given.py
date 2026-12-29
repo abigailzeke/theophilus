@@ -42,6 +42,7 @@ from palace.ports.db import (
 )
 from palace.ports.names import alike
 from palace.ports.provider import RefusedByModel
+from records import NAMES
 from runs import NOTHING, Model, Units, answered, new, told_in
 from support import person, told
 
@@ -184,18 +185,20 @@ def test_the_line_of_each_record():
         f'{begins}, part 2 of 3 of a message that begins "Dear Ines,": two ',
         f'{begins}, part 3 of 3 of a message that begins "Dear Ines,": three '
         f"(a, b)"]
-    assert entity_line(_person(3, "Mara").entity) == "[3] Mara: x"
-    assert entity_line(_person(3, "Mara", "M.", "Dr M").entity) == \
+    assert entity_line(_person(3, "Mara").entity, NAMES) == "[3] Mara: x"
+    assert entity_line(_person(3, "Mara", "M.", "Dr M").entity, NAMES) == \
         "[3] Mara, also M., Dr M: x"
-    assert mention_line("the Petrel", "Ines's ferry", "The Petrel sank.") == \
+    assert mention_line("the Petrel", "Ines's ferry", "The Petrel sank.",
+                        NAMES) == \
         "the Petrel (Ines's ferry): The Petrel sank."
-    assert mention_line("the Petrel", None, "The Petrel, a ferry, sank.") == \
+    assert mention_line("the Petrel", None, "The Petrel, a ferry, sank.",
+                        NAMES) == \
         "the Petrel: The Petrel, a ferry, sank."
 
 
 def test_a_person_of_many_names_is_given_by_the_last_of_them():
     names = tuple(f"n{place}" for place in range(30))
-    assert entity_line(_person(1, "Ines", *names).entity) == \
+    assert entity_line(_person(1, "Ines", *names).entity, NAMES) == \
         f"[1] Ines, also {', '.join(names[-10:])}: x"
 
 

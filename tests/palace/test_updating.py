@@ -29,6 +29,7 @@ from palace.core.updating import (
 from palace.ports.db import Pair, Profile, RelationshipProfile
 from records import (
     HOSTILE,
+    NAMES,
     assert_nothing_passes_for,
     episode,
     event,
@@ -94,7 +95,7 @@ def test_each_part_of_the_prompt_of_a_person_is_in_its_place():
     assert part(prompt, "changed_records") == [
         "[event:5] was: Mara rents a flat.",
         "[event:5] is now: Mara bought the flat."]
-    assert part(prompt, "new_records") == [taken_in_line(WELL)]
+    assert part(prompt, "new_records") == [taken_in_line(WELL, NAMES)]
     assert prompt.endswith("</people_named>\n\nREASONS\n")
 
 
@@ -140,6 +141,10 @@ def test_the_profile_of_a_party_says_so_and_nobody_elses(person, role):
 
 # How a record stands, by what became of it.
 
+def _lines(record):
+    return [line(NAMES) for line in record.lines]
+
+
 def test_a_record_stands_by_what_became_of_it():
     ends = event(5, "Mara bought the flat.")
     rents = episode(31, "Mara rents a flat.")
@@ -149,11 +154,11 @@ def test_a_record_stands_by_what_became_of_it():
             (changed(ends, "Mara rents it."), [
                 "[event:5] was: Mara rents it.",
                 "[event:5] is now: Mara bought the flat."], ["event:5"]),
-            (changed(ends, "Mara rents it.", ["Ines", "Leo"]), [
+            (changed(ends, "Mara rents it.", (1, 2)), [
                 "[event:5] was: Mara rents it.",
                 "[event:5] is now: Mara bought the flat.",
                 "[event:5] is kept with Ines and Leo now"], ["event:5"]),
-            (changed(ends, "Mara rents it.", []), [
+            (changed(ends, "Mara rents it.", ()), [
                 "[event:5] was: Mara rents it.",
                 "[event:5] is now: Mara bought the flat.",
                 "[event:5] is kept in no profile now"], ["event:5"]),
@@ -161,7 +166,7 @@ def test_a_record_stands_by_what_became_of_it():
                 "[episode:31] was: Mara rents a flat.",
                 "[event:5] said on 2026-12-07: Mara bought the flat."],
              ["event:5", "episode:31"]),
-            (joined_since(rents, ends, ["Leo"]), [
+            (joined_since(rents, ends, (2,)), [
                 "[episode:31] was: Mara rents a flat.",
                 "[event:5] said on 2026-12-07: Mara bought the flat.",
                 "[event:5] is kept with Leo now"],
@@ -170,7 +175,7 @@ def test_a_record_stands_by_what_became_of_it():
                                  "rents a flat."], ["episode:31"]),
             (day_passed(ends), ["[event:5] its day has passed: Mara bought "
                                 "the flat."], ["event:5"])):
-        assert [[*record.lines], [*record.ids]] == [lines, ids]
+        assert [_lines(record), [*record.ids]] == [lines, ids]
         assert record.source is (rents if ids == ["episode:31"] else ends)
 
 
@@ -224,7 +229,7 @@ def test_records_are_given_as_far_as_their_room_goes(monkeypatch, more,
     """To its last token, and what is left is for another call."""
     taken = [episode(31, "x" * 100), episode(32, "x" * 100),
              episode(33, "a")]
-    whole = sum(size("\n".join(each.lines))
+    whole = sum(size("\n".join(_lines(each)))
                 for each in (FLAT, *map(new, taken[:2])))
     monkeypatch.setattr(limits, "RECORDS", whole + more)
     asked = _asked(taken=taken)
@@ -235,7 +240,7 @@ def test_records_are_given_as_far_as_their_room_goes(monkeypatch, more,
 def test_changed_records_can_fill_a_call_by_themselves(monkeypatch):
     before = [changed(event(n), "a") for n in (5, 6, 7)]
     monkeypatch.setattr(limits, "RECORDS", 2 * size(
-        "\n".join(before[0].lines)))
+        "\n".join(_lines(before[0]))))
     asked = _asked(before=before)
     assert (len(asked.changed), len(asked.new)) == (2, 0)
 
@@ -288,15 +293,17 @@ def test_what_is_broken_in_a_profile_takes_its_room_from_the_records():
     """And the longest record there may be still has room beside it, which is
     of an event that is kept with two others now."""
     records = [changed(replace(FULL_EVENT, number=n), "w" * limits.EVENT,
-                       [LONGEST, LONGEST]) for n in range(1, 9)]
+                       (1, 2)) for n in range(1, 9)]
+    names = dict.fromkeys(NAMES, LONGEST)
     plain = _long(limits.PROFILE * 4).entity.profile
     # The most backslashes that a profile which can be read whole may have.
     broken = replace(plain, facts="\n\n".join(
         ["="] * (limits.PROFILE_WRITTEN // 5 - 40)))
-    assert fitting_records(records, broken) >= 1
+    assert fitting_records(records, broken, names) >= 1
     tags = replace(plain, facts=("<joins>" * 9_000)[:len(plain.facts)])
     small = [new(episode(n, "x" * 40)) for n in range(1, 900)]
-    assert fitting_records(small, tags) < fitting_records(small, plain)
+    assert fitting_records(small, tags, names) < \
+        fitting_records(small, plain, names)
     asked = _asked(_with(MARA, facts=tags.facts), before=small, taken=(),
                    limit=limits.PROFILE)
     words = tokens(Template(ENTITY_PROFILE)._text)
@@ -333,7 +340,8 @@ def test_of_a_pair_its_two_come_first():
 def test_only_what_is_given_names_somebody(monkeypatch):
     """A record that is left for another call names nobody in this one."""
     taken = [episode(31, entities=(3, 1)), episode(32, entities=(3, 2))]
-    monkeypatch.setattr(limits, "RECORDS", size(taken_in_line(taken[0])))
+    monkeypatch.setattr(limits, "RECORDS",
+                        size(taken_in_line(taken[0], NAMES)))
     assert len(_asked(before=(), taken=taken).people) == 1
 
 
@@ -357,7 +365,7 @@ def test_nothing_that_is_stored_passes_for_the_prompt_round_it():
                    names={1: "a"})
     people = [somebody(1, flat, flat, role="user"),
               somebody(2, flat, role="agent")]
-    records = [changed(held, HOSTILE), changed(held, HOSTILE, [flat, flat]),
+    records = [changed(held, HOSTILE), changed(held, HOSTILE, (1, 2)),
                joined_since(episode(31, HOSTILE), held),
                day_passed(episode(32, HOSTILE)), new(held)]
     prompt = to_update([3], None, [*people, hostile], records[:4],

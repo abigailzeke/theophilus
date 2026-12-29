@@ -8,14 +8,14 @@ the segment; the mentions that do; and then the rest of both. Of those that
 are alike in this the ones that were named last come first, by the place in
 the log of the last episode that names them."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from typing import NamedTuple
 
 from palace.core import limits
 from palace.core.episodes import last_first
 from palace.core.lines import entity_line, fitting, mention_line
 from palace.core.parties import ROLES
-from palace.core.references import places_of
+from palace.core.references import Names, names_of, places_of
 from palace.ports.db import Mentioned, Message, Person
 from palace.ports.names import alike
 
@@ -28,7 +28,7 @@ class Known(NamedTuple):
     numbers: frozenset[int]
 
 
-def known(people: Iterable[Person], mentioned: Iterable[Mentioned],
+def known(people: Collection[Person], mentioned: Iterable[Mentioned],
           messages: Sequence[Message]) -> Known:
     """What is given beside these messages."""
     said = alike("\n".join(text for message in messages for text in (
@@ -37,19 +37,20 @@ def known(people: Iterable[Person], mentioned: Iterable[Mentioned],
                      *(((2 if stands_in(each.name, said) else 3,
                          *last_first(each.last), 0, each.name), each)
                        for each in mentioned)], key=lambda each: each[0])
+    names = names_of(each.entity for each in people)
     held = [each for _, each in ranked]
-    held = held[:fitting(map(_line_of, held), limits.KNOWN)]
+    held = held[:fitting((_line_of(each, names) for each in held),
+                         limits.KNOWN)]
     given = [each for each in held if isinstance(each, Person)]
-    return Known(tuple(map(_line_of, given)),
-                 tuple(_line_of(each) for each in held
+    return Known(tuple(_line_of(each, names) for each in given),
+                 tuple(_line_of(each, names) for each in held
                        if isinstance(each, Mentioned)),
                  frozenset(each.entity.number for each in given))
 
 
-def _line_of(each: Person | Mentioned) -> str:
-    return entity_line(each.entity) \
-        if isinstance(each, Person) else \
-        mention_line(each.name, each.what, each.text)
+def _line_of(each: Person | Mentioned, names: Names) -> str:
+    return entity_line(each.entity, names) if isinstance(each, Person) else \
+        mention_line(each.name, each.what, each.text, names)
 
 
 def _rank_of(person: Person, said: str) -> tuple[int, int, int, int, str]:

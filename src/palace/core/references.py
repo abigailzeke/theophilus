@@ -18,9 +18,12 @@ fills all of that area. U+E000 is none of them, since it divides what the
 search's indexes hold."""
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import fields, replace
+from typing import TypeVar
 
 from palace.core.ids import MOST
+from palace.ports.db import Entity, Profile, RelationshipProfile
 from palace.ports.words import is_mark, is_unspaced
 
 OPENS, CLOSES = "\ue2fb", "\ue2fc"
@@ -32,13 +35,23 @@ _REFERENCE = re.compile(f"{OPENS}([1-9][0-9]{{0,{len(str(MOST)) - 1}}})"
                         f"{CLOSES}")
 _KEPT = re.compile(f"[{OPENS}{CLOSES}]")
 
+_Profile = TypeVar("_Profile", Profile, RelationshipProfile)
+
 
 def shown(text: str, names: Names) -> str:
     """A stored text as it is given, with a name in the place of each
-    reference. What only looks like a reference, since nobody has its number,
-    stays as it is."""
+    reference: the one way by which anything gives one. What only looks like a
+    reference, since nobody has its number, stays as it is."""
     return _REFERENCE.sub(
         lambda found: names.get(int(found[1]), found[0]), text)
+
+
+def profile_shown(profile: _Profile, names: Names) -> _Profile:
+    """A profile as it is given: all that one holds, its line and its parts,
+    are stored texts."""
+    return replace(profile, **{
+        each.name: shown(getattr(profile, each.name), names)
+        for each in fields(profile)})
 
 
 def with_references(text: str, names: Names) -> str:
@@ -65,6 +78,11 @@ def kept_for_references(text: str) -> int | None:
     writes, or None where neither does."""
     found = _KEPT.search(text)
     return found and found.start()
+
+
+def names_of(entities: Iterable[Entity]) -> dict[int, str]:
+    """The names of the day of these entities."""
+    return {each.number: each.name for each in entities}
 
 
 def places_of(name: str, text: str) -> Iterator[int]:

@@ -66,6 +66,7 @@ from palace.core.deciding import ToDecide
 from palace.core.events import written
 from palace.core.ids import EPISODE, number_of
 from palace.core.joins import ToJoin, calls_of
+from palace.core.references import names_of
 from palace.core.running import (
     NOT_VALID,
     OUTPUT_REFUSED,
@@ -313,16 +314,16 @@ class _Deciding:
 
         while goes_on() and (joins := gathered.to_join(
                 self._running, self._decided.joins_left(decision, again))):
-            names = gathered.parties(self._running)
+            everybody = gathered.everybody(self._running)
             left = deque((call, limits.ATTEMPTS) for call in calls_of(
-                [join for join, _ in joins.values()]))
+                [join for join, _ in joins.values()], names_of(everybody)))
             while left and goes_on():
                 together, attempts = left.popleft()
                 step = self._decided.next_call(
                     decision, [each.number for each in together])
                 self._begin(step, len(left) + 1)
                 asked, answer = self._ask_of_joins(ToJoin(
-                    together, names, self._running.run.day_start.hour),
+                    together, everybody, self._running.run.day_start.hour),
                     attempts)
                 if answer is None and len(together) > 1:
                     left.extendleft(((each,), 1)

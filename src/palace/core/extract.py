@@ -340,7 +340,7 @@ def _less_and_less(running: Running, segment: Segment) -> Iterator[_Given]:
     if alone != given:
         yield alone
     named = alone._replace(known=known(
-        map(_by_name, alone.people), (), alone.messages))
+        [*map(_by_name, alone.people)], (), alone.messages))
     if named != alone:
         yield named
 

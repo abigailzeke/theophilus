@@ -572,6 +572,9 @@ class SqliteUnit(Unit):
         self._execute("UPDATE entities SET name = ?, other_names = ? "
                       "WHERE id = ?", (name, _json(other_names), entity))
 
+    def names(self) -> dict[int, str]:
+        return dict(self._execute("SELECT id, name FROM entities"))
+
     def add_profile(self, entity: int, version: int, profile: Profile,
                     making: Making) -> None:
         self._execute(

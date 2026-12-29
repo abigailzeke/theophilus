@@ -140,8 +140,8 @@ def test_a_new_name_changes_the_row_of_the_party_and_nothing_else(
     assert after == before
     # And whoever gives the name gives the new one.
     with database.reading(60, lambda: False) as unit:
-        assert unit.episode(1).names[whose[0]] == unit.party(role).name == \
-            "Zoe"
+        assert unit.names()[whose[0]] == unit.episode(1).names[whose[0]] == \
+            unit.party(role).name == "Zoe"
         assert unit.marked() == [whose]
     row = memory.read_profile([name])["profile"]
     assert (row["version"], row["name"], row["other_names"], row["stale"]

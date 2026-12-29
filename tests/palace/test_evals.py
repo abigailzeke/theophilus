@@ -1100,7 +1100,8 @@ def test_a_full_day_fills_its_rooms():
     have room."""
     asked = CASES["full-day"].asked
     assert len(asked.around.batch) == 30 and len(asked.day.given) == 100
-    lines = sum(size(candidate_line(each)) for each in asked.candidates)
+    lines = sum(size(candidate_line(each, asked.around.names))
+                for each in asked.candidates)
     assert limits.CANDIDATES_MOST - 50 < lines <= asked.day.room == \
         limits.CANDIDATES_MOST
 

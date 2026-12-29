@@ -44,7 +44,7 @@ def _asked(batch, *, day=(), found=None, people=(), related=(), moments=(),
     given = the_day(around, day)
     return ToDecide(around, given, chosen(
         [Found(*(found or {}).get(each.number, ())) for each in batch],
-        given.room))
+        given.room, around.names))
 
 
 # What a check asks.
