@@ -6,7 +6,8 @@ user_version is the schema's version. STEPS has for each version the
 statements that make it out of the version before, the first out of an empty
 file. A new file takes every step and an older one those it lacks, so that
 both end alike, and whatever it takes is one transaction. A step that a
-release has had is never edited: what changes is a step of its own. A file
+release has had is never edited, and neither is the seventh, by which a memory
+in use was made before one had it: what changes is a step of its own. A file
 of a later version, or of another program, is refused as it is.
 
 Version 1. messages is the session log, one row a message, in the order they
