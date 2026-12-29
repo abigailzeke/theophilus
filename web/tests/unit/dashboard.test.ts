@@ -807,10 +807,10 @@ describe('a day that has ended', () => {
     }
   }
 
-  it.each([['with a day in it', FILLED, panel('one', day('2027-04-16'))], ['of a service, with nothing in it', EMPTY, EMPTY]])('is asked for once at midnight, of a panel %s, and has lapsed no more once it is read', async (_, before, after) => {
+  it.each([['with a day in it', FILLED], ['of a service, with nothing in it', EMPTY]])('is asked for once at midnight, of a panel %s, and has lapsed no more once the new day is read', async (_, before) => {
     const one = await openedAt(at(15, 22), before)
     expect([one.had, one.turn(at(15, 23, 59)), one.turn(at(16, 0))]).toEqual([false, [false, 0], [true, 1]])
-    await one.read(ok(after))
+    await one.read(ok(panel('one', day('2027-04-16'))))
     expect([one.turn(at(16, 0, 1)), one.turn(at(16, 23, 59)), one.turn(at(17, 0))]).toEqual([[false, 0], [false, 0], [true, 1]])
   })
 
@@ -824,9 +824,9 @@ describe('a day that has ended', () => {
     }
   })
 
-  it('is asked for again where it is what comes back, as from a server whose clock is a little behind, at each turn of the clock for two minutes from midnight, and no more once the new day is there', async () => {
+  it.each([['with a day in it', FILLED], ['of a service, with nothing in it, whichever day that is of', EMPTY]])('is asked for again where it is what comes back, as from a server whose clock is a little behind, of a panel %s, at each turn of the clock for two minutes from midnight, and no more once the new day is there', async (_, before) => {
     const turned = async (...answers: Result<unknown>[]) => {
-      const one = await openedAt(at(15, 22), FILLED)
+      const one = await openedAt(at(15, 22), before)
       const turns = []
       for (const second of [0, 30, 60, 90, 120, 150, 3600]) {
         turns.push(one.turn(new Date(2027, 3, 16, 0, 0, second)))
@@ -835,10 +835,10 @@ describe('a day that has ended', () => {
       return turns
     }
     const [asks, rests] = [[true, 1], [false, 0]]
-    expect(await turned(ok(FILLED))).toEqual([asks, asks, asks, asks, rests, rests, rests])
-    expect(await turned(ok(FILLED), ok(panel('one', day('2027-04-16'))))).toEqual([asks, asks, rests, rests, rests, rests, rests])
+    expect(await turned(ok(before))).toEqual([asks, asks, asks, asks, rests, rests, rests])
+    expect(await turned(ok(before), ok(panel('one', day('2027-04-16'))))).toEqual([asks, asks, rests, rests, rests, rests, rests])
     // One that fails is the last, as it is where it is the first.
-    expect(await turned(ok(FILLED), UNREACHABLE)).toEqual([asks, asks, rests, rests, rests, rests, rests])
+    expect(await turned(ok(before), UNREACHABLE)).toEqual([asks, asks, rests, rests, rests, rests, rests])
   })
 
   it('is asked for of no panel but one that is shown with a day in it, or that is of a service and holds nothing, and not by a clock that is put back', async () => {
