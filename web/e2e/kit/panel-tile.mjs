@@ -470,6 +470,9 @@ async function daysHeld(kit, high) {
   }
   check('small, it has what is under way, or what is next, large, over what it is and, small, until when and how many more are left; tall, what follows too, as many as there is room for, each whole; and with nothing in it its own words, the second line where there is room for all of it', leads.length === 0, leads.join(' | '))
 
+  const turned = await page.evaluate(turnedTitles, [['day-twelve-wide', 'High tide'], ['day-twelve-small', 'High tide'], ['day-twelve-tall', 'High tide'], ['day-untimed-small', 'Paint the hull']].map(([each, title]) => [at(each), title]))
+  check('a title written from right to left begins at the left of its column, in a row and where it leads, and one longer than its room is there from its beginning', turned.length === 0, turned.join(' | '))
+
   // Its icon, from pixels: the middle of its stem, and a corner of its place,
   // where nothing is drawn. The stem is little more than a point wide and lies over
   // two, each of which is then drawn in its colour by more than a half.
@@ -500,6 +503,31 @@ async function daysHeld(kit, high) {
   const said = (node) => (node.role === 'button' ? [node.name] : node.role === 'listitem' ? [words(node).join(' ').replace(/\s+/g, ' ').trim()] : (node.children ?? []).flatMap(said))
   const lines = said(heard).map((line) => line.replace(/[\u2068\u2069]/g, ''))
   check('and wide it is heard by its title and how many are left and done, then each line by when it is, what it is and how it stands, and the row that counts the rest', JSON.stringify(lines) === JSON.stringify(['Sailing: 10 left, 2 done.', '08:00 to 08:50, High tide Now', '14 April to 16 April, Dry the sails Now', '09:40, Fill the water tank', '11:00 to 11:30, Meet the pilot at the outer quay', '12:15, Cast off', '5 more items · 2 done']), JSON.stringify(lines))
+}
+
+// Runs in the page, on a title of each of some tiles, by where the tile is and
+// what the title says: that title in another script for as long as it is measured,
+// short and then long, by where its words stand and where its first letter does.
+function turnedTitles(titles) {
+  const [short, long] = ['שלום', 'גאות ושפל בנמל הישן של יפו לפנות בוקר עם כל הצוות והסירות של המועדון הימי '.repeat(3)]
+  return titles.flatMap(([tile, says]) => {
+    const words = [...document.querySelectorAll(`${tile} :is([data-testid=tile-lead], [data-testid=tile-rows]) *`)].find((part) => !part.childElementCount && part.textContent.trim() === says)
+    const [column, text, problems] = [words.closest('div').getBoundingClientRect(), words.firstChild, []]
+    const was = text.data
+    const standing = (said, letters) => {
+      text.data = said
+      const range = document.createRange()
+      range.setStart(text, 0)
+      range.setEnd(text, letters)
+      return range.getBoundingClientRect()
+    }
+    const { left } = standing(short, short.length)
+    if (Math.abs(left - column.left) > 1) problems.push(`${tile}: from ${left - column.left}`)
+    const first = standing(long, 1)
+    if (first.left < column.left - 1 || first.right > column.right + 1) problems.push(`${tile}: its first letter from ${first.left - column.left} in a column of ${column.width}`)
+    text.data = was
+    return problems
+  })
 }
 
 // Runs in the page, on the state of a wide tile that shows a day: its rows, by

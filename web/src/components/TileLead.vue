@@ -24,7 +24,8 @@
 // - The turn of a day: when it is, large, as "Now" or its hour, over its title;
 //   or, of one with no hour, its title, large. Under that, in one line, or in one
 //   each on a tile too narrow for both, until when it is under way or its group's
-//   title, and how many more are left.
+//   title, and how many more are left. Its title goes on in its own direction from
+//   the left, as it does in a row (ui/block's BlockSchedule), and so is no bdi.
 // - That the panel is empty, in one sentence, as "No files yet.": under the
 //   tile's head, where the first of what the panel is to hold will stand. One
 //   that says so in its own words has under them what the user can do then,
@@ -134,7 +135,7 @@ const isAlone = computed(() => (lead.value.kind === 'status' ? lead.value.note =
 
       <template v-else-if="lead.kind === 'turn'">
         <div v-if="lead.when !== null" :class="['font-heading font-semibold tabular-nums', small ? 'text-lead' : 'text-figure', inks.words]">{{ lead.when }}</div>
-        <div :class="['wrap-anywhere', lead.when === null ? 'line-clamp-room-4/3 font-heading text-lg leading-6 font-semibold text-balance' : ['font-medium', small ? 'truncate text-sm' : 'line-clamp-room-10/3 text-base'], inks.words]"><bdi>{{ lead.title }}</bdi></div>
+        <div dir="auto" :class="['text-left wrap-anywhere', lead.when === null ? 'line-clamp-room-4/3 font-heading text-lg leading-6 font-semibold text-balance' : ['font-medium', small ? 'truncate text-sm' : 'line-clamp-room-10/3 text-base'], inks.words]">{{ lead.title }}</div>
         <div v-if="lead.note !== null || glance.more" :class="['flex flex-wrap gap-x-1 text-xs tabular-nums', inks.small]">
           <bdi v-if="lead.note !== null" class="max-w-full truncate @max-[7.25rem]:w-full">{{ lead.note }}</bdi>
           <span v-if="lead.note !== null && glance.more" class="@max-[7.25rem]:hidden">{{ D.between.trim() }}</span>

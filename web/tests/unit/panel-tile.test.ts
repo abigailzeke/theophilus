@@ -690,11 +690,17 @@ describe('a tile of a day', () => {
     expect([...root.querySelectorAll('[data-slot=block-scheduled], [data-slot=block-more]')].map((row) => drawnRuns(row).join(' '))).toEqual(['08:00 High tide Now', '09:30 Low tide', '12:00 Fill the tank', '14:00 Meet the pilot', '16:00 Cast off', '2 items done'])
   })
 
-  it('has each title in the direction that it is written in by itself, so that a long one is cut at its end', async () => {
-    const { root } = await tile(day([{ items: [HIGH, thing(2, 'לקרוא את התחזית', { time: at(15, 9) })] }]), 'wide')
+  it('has each title in the direction that it is written in by itself, so that a long one is cut at its end, and at the left of its column, in a row and where it leads', async () => {
+    const TITLE = 'לקרוא את התחזית'
+    const given = day([{ items: [thing(1, TITLE, { time: at(15, 9) }), LOW] }])
     // What stands in an element that is isolated by itself, as a bdi, counts for
     // nothing in the direction of one round it.
-    expect([...root.querySelectorAll('[data-slot=block-what]')].map((title) => [title.getAttribute('dir'), title.childElementCount])).toEqual([['auto', 0], ['auto', 0]])
+    const stands = (title: Element) => [title.getAttribute('dir'), title.childElementCount, title.classList.contains('text-left')]
+    expect([...(await tile(given, 'wide')).root.querySelectorAll('[data-slot=block-what]')].map(stands)).toEqual([['auto', 0, true], ['auto', 0, true]])
+    for (const [size, one] of [['small', given], ['tall', given], ['small', day([untimed(thing(1, TITLE))])]] as const) {
+      const { part } = await tile(one, size)
+      expect([...part('tile-lead')!.querySelectorAll('*')].filter((each) => each.textContent!.trim() === TITLE).map(stands)).toEqual([['auto', 0, true]])
+    }
   })
 
   it('has on a wall of one column half as many, each of two lines', async () => {
