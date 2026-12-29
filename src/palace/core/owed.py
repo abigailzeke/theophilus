@@ -138,12 +138,16 @@ def is_due(unit: Unit, provider: str, model: str | None) -> bool:
     if any(each.refusal is None or by.asks_again(each.refusal)
            for each in waiting.values()):
         return True
+    refused = unit.refused_profiles()
     for of in unit.marked():
+        if of in refused and not by.asks_again(refused[of]):
+            continue
         causes = dict.fromkeys(map(_id_of, unit.marks(of)))
         waits = [each for each in _things(unit, (
             waiting[id] for id in causes if id in waiting))
             if whose(unit, each.record.source) == of]
-        if owed(unit, of, waits, by).is_due:
+        # Where all that marks it waits for it, none of that is due.
+        if len(waits) < len(causes) and owed(unit, of, waits, by).is_due:
             return True
     return False
 

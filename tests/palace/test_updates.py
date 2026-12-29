@@ -585,6 +585,18 @@ def test_two_without_a_profile_that_is_refused_have_none_and_wait(runs):
         1, "Mara and Joan: They sing.", True)
 
 
+def test_what_two_without_a_profile_were_refused_gives_a_run_to_do(runs):
+    """Though nothing is new, and nothing marks a profile that is not
+    there."""
+    run = runs(mind(*[DECLINED] * 3)).start()
+    run.say("Mara and Joan: They met.")
+    run.run()
+    state = run.run()
+    assert (state["state"], state["messages"]) == ("completed", 0)
+    assert waits(run) == {} and nothing_is_due(run)
+    assert profile(run, "Mara", "Joan")["version"] == 1
+
+
 def test_what_was_refused_comes_after_all_that_is_new(runs):
     """With nothing new beside it, and the first asked about are those that
     nobody has asked about, whoever they are of."""
