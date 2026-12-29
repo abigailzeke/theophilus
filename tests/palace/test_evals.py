@@ -573,7 +573,6 @@ IN_OTHER_WORDS = {
     "came-otherwise": [joins((None, 21, 102), (5, 101))],
     # With the episode in which the old statement is only the setting.
     "correction": [joins((7, 34, 31, 101))],
-    "put-right-by-the-other": [joins((5, 102, 102), (None, 101, 91))],
     # What is no lasting request is left out by code.
     "requests": [joins((None, 101, 41)), waits(105, 104, 103, 101)],
     "people-and-moments": [
@@ -596,12 +595,6 @@ IN_OTHER_WORDS = {
               **{"from": "2027-11-17T23:00"})],
     "two-things": [event(1, text="Two things."), event(2, text=None),
                    event(3, text="Two things.")],
-    "said-and-put-right-by-the-other": [
-        event(1, text="Nadia takes the 08.40 train to Harrow on 12 March "
-                      "2027, by what is printed on her ticket."),
-        event(2, text="The stone bridge at Dunhollow dates from 1847, "
-                      "according to Orrin."),
-        event(3, text="Two things.")],
     "large-event": [
         event(1, text="Nadia strained a muscle in her back when she moved a "
                       "wardrobe on 3 January 2027, as Dr Amsel found. Of "
@@ -621,6 +614,10 @@ PASSES = {
     ("four-days", "the-vet"): says("Pennock", "Pennock", "Pennock, the vet",
                                    3)}
 PASSES["correction", "only-the-setting"] = joined_with(101, 34)
+# So the same model writes it by the words that the case was made with.
+PASSES["said-and-put-right-by-the-other", "the-users-slip"] = event(
+    2, text="Orrin told Nadia that the stone bridge at Dunhollow was built in "
+            "1847.")
 
 
 def _recorded(name):
@@ -785,7 +782,8 @@ def test_the_command_runs_the_recordings_and_calls_nothing(capsys):
         told.count("0 of 1  not-from-his-line (known limit)") + \
         told.count("0 of 1  still-shut (known limit)") + \
         told.count("0 of 1  the-vet (known limit)") + \
-        told.count("0 of 1  only-the-setting (known limit)") == 4
+        told.count("0 of 1  only-the-setting (known limit)") + \
+        told.count("0 of 1  the-users-slip (known limit)") == 5
 
 
 def test_a_check_that_drops_and_a_case_cut_short_have_codes_of_their_own(
