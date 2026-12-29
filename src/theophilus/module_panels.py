@@ -23,8 +23,10 @@ side, each for the day that it is by the clock as the read begins, and each
 with the whole time of a read, before any of them is waited for. So the read is
 held up by no more than that time, however many panels there are and however
 many modules, and one that hangs, or whose read raises whatever it may, costs
-no other anything. What a panel holds is given on, with how long it took as
-its server says that, and kept nowhere."""
+no other anything. That a panel which several reads of the dashboard ask for at
+once is read once for all of them is its server's to see to. What a panel holds
+is given on, with how long it took as its server says that, and kept
+nowhere."""
 
 import threading
 from collections.abc import Callable, Collection, Mapping

@@ -7,11 +7,13 @@ as GET /api/dashboard gives it, each change of one told as the notice that an
 open App reads it again at. Every ID, title, name and word is drawn at
 random."""
 
+import asyncio
 import json
 import shlex
 import socket
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -907,6 +909,41 @@ def test_two_that_hang_are_each_logged_with_the_whole_time_of_a_read(
             each.entry.fields["panel"] in theirs]
     eventually(lambda: len(took()) == 2)
     assert min(took()) >= 1000
+
+
+def test_ten_apps_that_read_at_once_are_one_read_of_each_panel(
+        house, almanac, monkeypatch):
+    """Whose answer each of them has: the module answers once all ten have
+    asked for both of its panels, and is asked anew after that."""
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    asked, all_have, read = [], threading.Event(), mcp_modules.McpPanels.read
+
+    def counted(server, panel, day):
+        given = read(server, panel, day)
+        asked.append(panel.name)
+        if len(asked) == 10 * len(almanac.panels):
+            all_have.set()
+        return given
+    monkeypatch.setattr(mcp_modules.McpPanels, "read", counted)
+
+    def held(read_it):
+        async def reading(uri):
+            while not all_have.is_set():
+                await asyncio.sleep(0.001)
+            return await read_it(uri)
+        return reading
+    for panel in almanac.panels:
+        panel.read = held(panel.read)
+    almanac.asked_by_host.clear()
+    with ThreadPoolExecutor(10) as apps:
+        found = list(apps.map(lambda _: how(theophilus, almanac), range(10)))
+    assert found == [filled(almanac)] * 10
+    assert almanac.asked_by_host == ["resources/read"] * 2
+    almanac.panels[0].holds(DAY, "Moved")
+    assert how(theophilus, almanac) == filled(almanac)
+    assert almanac.asked_by_host == ["resources/read"] * 4
 
 
 def test_a_read_of_the_hosts_key_is_not_said_beside_what_it_is_for(

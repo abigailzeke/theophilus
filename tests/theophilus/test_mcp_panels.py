@@ -4,8 +4,9 @@ a day, and by which word it says why that could not be read; and how it
 follows the module, over a stream that is held open: what it tells of a
 change, of a stream that ends, breaks or falls silent, and of a panel that
 could not be read and then can, each by how often it says that something has
-changed. Every pace is the test's own, and how long a read has, and how long
-one took, is by a clock of the test's."""
+changed; and how often it asks for a panel that several ask for at once. Every
+pace is the test's own, and how long a read has, and how long one took, is by
+a clock of the test's."""
 
 import asyncio
 import contextlib
@@ -17,6 +18,7 @@ import selectors
 import socket
 import threading
 import time
+from dataclasses import replace
 from datetime import date
 from functools import partial
 from types import SimpleNamespace
@@ -1288,6 +1290,159 @@ def test_a_key_that_is_put_back_is_found_with_nothing_asked(made, adapter):
     made.host_key_file.write_text(key)
     assert eventually(lambda: server.told.changed == 2)
     assert server.told.broke == []
+
+
+# Several who ask for one panel at once.
+
+
+@pytest.fixture
+def held(kept):
+    """What the panels of a module hold, by a clock of the test's, where a
+    read is held until the test has its panel answer, and answered at once
+    after that; and each panel that was asked for."""
+    held = SimpleNamespace(clock=kept.clock, reads=kept.reads, at=kept.at,
+                           asked=[], comes={})
+
+    def finds(panel):
+        held.asked.append(panel.uri)
+        return held.comes.setdefault(panel.uri, asyncio.Future())
+    kept.finds = finds
+
+    async def until_asked(*panels):
+        """By the turns of the loop, however long one takes: far more than
+        any read needs to begin."""
+        for _ in range(100):
+            if {panel.uri for panel in panels} <= set(held.asked):
+                return
+            await asyncio.sleep(0)
+        raise AssertionError("one of them was not asked for")
+    held.until_asked = until_asked
+
+    def answer(panel, found):
+        held.comes[panel.uri].set_result(found)
+    held.answer = answer
+    return held
+
+
+def test_ten_callers_at_once_are_one_read_of_each_panel(held):
+    """And whoever asks once it has ended has a new one."""
+    panels = [offered(Shown()) for _ in range(3)]
+
+    def all_ask(times):
+        return [asyncio.create_task(held.reads.read(panel, DAY))
+                for _ in range(times) for panel in panels]
+
+    async def at_once():
+        first = all_ask(1)
+        await held.until_asked(*panels)
+        held.clock.now = 1.5
+        callers = first + all_ask(9)
+        await asyncio.sleep(0)
+        for panel in panels:
+            held.answer(panel, Held((panel.title,)))
+        found = await asyncio.gather(*callers)
+        assert found == [Held((panel.title,)) for panel in panels] * 10
+        # How long it took is the read's own, whoever has its answer.
+        assert {each.took for each in found} == {1.5}
+        assert held.asked == [panel.uri for panel in panels]
+
+        held.comes[panels[1].uri] = Held(("another",))
+        assert await held.reads.read(panels[1], DAY) == Held(("another",))
+        assert held.asked == [panel.uri for panel in (*panels, panels[1])]
+    asyncio.run(at_once())
+
+
+def test_a_panel_that_has_answered_is_read_anew_while_another_hangs(held):
+    """So that what changed in it since is not held back by the other."""
+    hangs, quick = offered(Shown()), offered(Shown())
+
+    async def beside_one_that_hangs():
+        waiting = []
+        for said in ("before", "after"):
+            waiting.append(asyncio.create_task(held.reads.read(hangs, DAY)))
+            held.comes[quick.uri] = Held((said,))
+            assert await held.reads.read(quick, DAY) == Held((said,))
+        held.answer(hangs, Held(()))
+        await asyncio.gather(*waiting)
+        assert sorted(held.asked) == sorted([hangs.uri, quick.uri, quick.uri])
+    asyncio.run(beside_one_that_hangs())
+
+
+def test_neither_another_day_nor_another_panel_is_the_same_read(held):
+    """Of two at one address, each by its own template, among them, and of one
+    that has been listed at another address since."""
+    panel, other = offered(Shown()), offered(Shown())
+    beside = replace(other, uri=panel.uri)
+    moved = replace(panel, uri=other.uri)
+    held.comes = {panel.uri: Held(()), moved.uri: Held(())}
+
+    async def side_by_side():
+        await asyncio.gather(*(held.reads.read(*asked) for asked in (
+            (panel, DAY), (panel, NEXT), (beside, DAY), (moved, DAY)) * 2))
+        assert held.asked == [panel.uri] * 3 + [moved.uri]
+    asyncio.run(side_by_side())
+
+
+def test_one_that_fails_three_callers_at_once_has_taken_one_wait(held):
+    """Since the module was asked once, and whoever asks counts as a step."""
+    panel = offered(Shown())
+
+    async def at_once():
+        with held.reads.followed([panel.uri]):
+            callers = [asyncio.create_task(held.reads.read(panel, DAY))
+                       for _ in range(3)]
+            await held.until_asked(panel)
+            held.answer(panel, CANNOT)
+            assert await asyncio.gather(*callers) == [CANNOT] * 3
+            [step] = held.clock.due
+            assert (step.at, held.at) == (1, [])
+    asyncio.run(at_once())
+
+
+def test_one_that_raises_is_raised_to_each_and_is_over_for_all(held):
+    """So that a fault costs whoever asks at the time, and nobody after."""
+    panel, made = offered(Shown()), []
+
+    def connection(**given):
+        made.append(given)
+        if len(made) == 1:
+            raise RuntimeError("a fault of the code")
+    held.reads._connection = connection
+    held.comes[panel.uri] = Held(())
+
+    async def at_once():
+        found = await asyncio.gather(
+            *(held.reads.read(panel, DAY) for _ in range(3)),
+            return_exceptions=True)
+        assert [type(each) for each in found] == [RuntimeError] * 3
+        assert await held.reads.read(panel, DAY) == Held(())
+        assert len(made) == 2
+    asyncio.run(at_once())
+
+
+def test_who_asks_later_waits_for_no_more_than_is_left_of_the_read():
+    """So that nobody waits longer than a read may take, and one that hung is
+    asked for anew once it is over."""
+    panel, asked = offered(Shown()), []
+
+    async def hangs(connection, panel, day):
+        asked.append(panel.uri)
+        await asyncio.sleep(PATIENCE)
+    reads = mcp_modules._Reads(lambda **given: None, 2, lambda: iter(NEVER),
+                               lambda: None)
+    reads._asked = hangs
+
+    async def one_after_another():
+        clock = asyncio.get_running_loop().time
+        first = asyncio.create_task(reads.read(panel, DAY))
+        await asyncio.sleep(1.5)
+        second = await reads.read(panel, DAY)
+        assert (second.reason, second.took, clock()) == (NO_ANSWER, 2, 2)
+        assert await first == second
+        await reads.read(panel, DAY)
+        assert (clock(), len(asked)) == (4, 2)
+    with asyncio.Runner(loop_factory=ByItsClock) as runner:
+        runner.run(one_after_another())
 
 
 # The end of it.

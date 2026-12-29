@@ -102,5 +102,8 @@ class PanelServer(Protocol):
         for what a panel holds of a day, and return at once what gives the
         answer. That waits for it no longer than a read may take from this
         call on, and raises PanelsUnavailable where there is none. So several
-        panels are asked for side by side, each with the whole of its time."""
+        panels are asked for side by side, each with the whole of its time.
+        While a panel is being read for a day the module is not asked for the
+        same again: whoever calls this meanwhile is given the answer of that
+        read, and waits for no more than is left of it."""
         ...

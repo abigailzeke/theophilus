@@ -3299,12 +3299,15 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
 
     The services hold this answer up by two seconds at the most, however many
     there are and however many panels each offers: every panel of theirs that
-    is shown is asked for side by side, with two seconds of its own. One that
-    cannot be read, whichever of them it is, is asked for again by itself,
-    with a "panels" notice at once when it can be, the first time, and at
-    growing intervals for whatever it turns to until that holds. A service
-    has twenty panels at the most; and one of which none is known has one,
-    under the ID of its tool, which says why.
+    is shown is asked for side by side, with two seconds of its own. However
+    many Apps ask for this at once, each such panel is read once for all of
+    them: whoever asks while one is being read has the answer of that read,
+    and waits for no more than is left of it. One that cannot be read,
+    whichever of them it is, is asked for again by itself, with a "panels"
+    notice at once when it can be, the first time, and at growing intervals
+    for whatever it turns to until that holds. A service has twenty panels at
+    the most; and one of which none is known has one, under the ID of its
+    tool, which says why.
 
     No model is called for it, and nothing of a panel is logged but its ID.
     An open App reads it again on the "panels" notice, and on those of what

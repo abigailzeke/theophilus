@@ -8,8 +8,10 @@ agent's key as it is at that look. It has the seconds that it is given,
 whatever takes them. A read of a panel is one connection too, and one request.
 Several are under way side by side, each with the whole time of a read, so that
 one which hangs costs no other anything; and each is timed by itself, from the
-moment that the module is asked. A key goes to the module's address and to no
-proxy of the environment's.
+moment that the module is asked. One panel is read for a day once at a time,
+however many ask for it: whoever does while a read of it is under way has the
+answer of that one. A key goes to the module's address and to no proxy of the
+environment's.
 
 A module is another program, and nothing that it sends is trusted: no message
 of it is taken that is larger than MOST_ANSWER bytes, none is read whole to
@@ -369,6 +371,12 @@ class _Reads:
     ask with within seconds, however many are under way. All of it is on the
     event loop.
 
+    Whoever asks for a panel and a day while a read of the same is under way
+    shares that one, and waits for no more than is left of it. It is over as
+    its answer comes, whatever else is under way, and whoever asks after that
+    has a new one. So however many ask at once, the module is asked for each
+    panel once. A read at a step of the pace, below, is shared with nobody.
+
     A panel that is followed and could not be read is read again by itself at
     each step of the pace, until it can be. Those that were listed are
     followed while the stream is open, and no other: nobody asks for one that
@@ -397,6 +405,10 @@ class _Reads:
         # Those that are followed, by their addresses.
         self._followed: frozenset[str] = frozenset()
         self._unsettled: dict[str, _Unsettled] = {}
+        # The reads that are shared, each while it is under way, by the
+        # panel's address and name and the day.
+        self._shared: dict[tuple[str, str, date],
+                           asyncio.Task[Held | _Missed]] = {}
         # The loop itself holds a task no more than weakly.
         self._under_way: set[asyncio.Task[Any]] = set()
 
@@ -413,10 +425,24 @@ class _Reads:
                 unsettled.step.cancel()
             self._unsettled.clear()
 
-    async def read(self, panel: Offered, day: date,
-                   at_a_step: bool = False) -> Held | _Missed:
+    async def read(self, panel: Offered, day: date) -> Held | _Missed:
         """Find what a panel holds of a day, or why that cannot be told, for
-        whoever asks, or at a step of the pace."""
+        whoever asks: by the read of it that is under way, or by a new one."""
+        asked_for = panel.uri, panel.name, day
+
+        async def shared() -> Held | _Missed:
+            try:
+                return await self._read(panel, day)
+            finally:
+                del self._shared[asked_for]
+        if asked_for not in self._shared:
+            self._shared[asked_for] = asyncio.ensure_future(shared())
+        return await self._shared[asked_for]
+
+    async def _read(self, panel: Offered, day: date,
+                    at_a_step: bool = False) -> Held | _Missed:
+        """Ask the module for what a panel holds of a day, for whoever asked
+        or at a step of the pace, and take in what that comes to."""
         found = self._to_ask_by()
         if not isinstance(found, _Missed):
             found = await self._timed(self._asked(found, panel, day))
@@ -501,7 +527,7 @@ class _Reads:
         if unsettled.missed is None and not unsettled.other:
             del self._unsettled[unsettled.panel.uri]
             return
-        reading = asyncio.ensure_future(self.read(
+        reading = asyncio.ensure_future(self._read(
             unsettled.panel, unsettled.day, at_a_step=True))
         self._under_way.add(reading)
         reading.add_done_callback(self._under_way.discard)
