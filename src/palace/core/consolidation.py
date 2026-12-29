@@ -9,11 +9,14 @@ database says of it: one that a stop or the end of the service cut off is
 still working there, and goes on by itself at the next start.
 
 A run reads first. It has all that is unread read, and only then all that is
-undecided decided about, and what a failed run before it had left has no turn
-of its own before what is new. In either function what nobody has asked about
-comes before what was refused once and is asked about again, but for the
-moments, which all come last; and what the provider did not take, or the model
-declined, is given beside nothing else until there is an answer about it. What
+undecided decided about, and the profiles brought up to date last, with all
+that lasts of what was decided and with what has changed under them; and what a
+failed run before it had left has no turn of its own before what is new. In
+each function what nobody has asked about comes before what was refused once
+and is asked about again, but for the moments, which all come last in the
+deciding, and the profiles that take nothing in, which come last of all. What
+the provider did not take, or the model declined, is given beside nothing else
+that is to be read or decided about until there is an answer about it. What
 is not taken for something else that stands beside it is asked about without
 that. So one thing that is taken nowhere, or that only the model before took,
 keeps the memory from nothing that was said beside it or since: neither a
@@ -25,9 +28,10 @@ waits already, nothing is lost, and the run completes, though it may then say
 that it did none of what it asked about. One step alone comes before that
 order, whichever function it is of: the one that is counted.
 
-What is unread or undecided waits in the memory, whichever run left it, and a
-request makes a run wherever a function has any of it to ask about again, as
-after a change of the model.
+What is unread or undecided, or is still to be taken in by a profile, waits in
+the memory, whichever run left it, and so does a profile that is out of date. A
+request makes a run wherever a function has any of it to do, as after a change
+of the model, though nothing is new.
 
 No run stays as working for ever. Whatever ends its work, but a stop, ends the
 run and says why. Where that itself cannot be written, as on a full disk, it

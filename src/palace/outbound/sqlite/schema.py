@@ -266,7 +266,9 @@ changed under it since:
 
 Of either side one kind is set, which a trigger holds and no CHECK, since a
 later version may bring others. A row of either is never changed and never
-deleted: a mark is of one version, and the next has none. What a profile rests
+deleted: a mark is of one version, and the next has none but those that are
+raised of it anew, for what has changed and it was not told of. What a profile
+refused to take in marks it too, though it does not rest on that. What it rests
 on are the sources of its current version and of each back along the line of
 those that they were made from, and not those of a version that is no more on
 it. sources_by_event and sources_by_episode find what rests on a record, and
@@ -290,6 +292,10 @@ decided about, so that one which is gone on with has all of its own.
 steps and runs gain entity and other, and at_entity and at_other, the one
 person or the two whose profile a step is of, none for a step that is of no
 profile. A relationship is named by its two, since it may not be there yet.
+Such a step has no message, and its answer holds what the profile was told of
+by the IDs of the records, those that were changed and those that were new; the
+model's answer, or null where every one was refused; and whether it was asked
+about again, and whether the profile was made again with nothing to take in.
 runs gains left_stale, how many profiles were marked in their current version
 as the run ended, and 0 until then.
 
