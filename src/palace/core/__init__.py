@@ -47,6 +47,9 @@ And the consolidation, in which a model turns the messages into records:
   common_words   the words by which no earlier record is looked for
   standing       what is kept of an answer of decide
   joins          what one call of decide_event is given
+  updating       what one call of an update is given of a profile, that of a
+                 person or of two people, and what its answer makes of it
+  passages       the edits of a profile, each of a passage of one part
   lines          how a record stands in a prompt
   quoting        stored text in a prompt, where it passes for nothing else
   templates      the prompts, in the folder prompts
