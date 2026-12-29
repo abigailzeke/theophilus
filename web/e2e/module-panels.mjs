@@ -467,6 +467,9 @@ async function strangeIcons(server) {
     page.on('request', (request) => asked.push(request.url()))
     await back()
     await served.offers(panels)
+    // They are there once the service has begun again.
+    await served.serviceMissed('no_answer')
+    await served.serviceMissed(null)
     await dashboard()
     await page.waitForSelector(tileOf('almanac.icon-0'))
     await sleep(SETTLED)
