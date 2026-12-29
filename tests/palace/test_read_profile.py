@@ -10,6 +10,7 @@ import pytest
 from palace.core import limits
 from palace.core.cursors import cursor_of
 from palace.core.failures import Failure
+from palace.core.json_text import size as size_written
 from palace.core.profiles import room_of_a_profile
 from palace.inbound.tools import TOOLS
 from palace.ports.db import Profile, RelationshipProfile, Source
@@ -371,6 +372,26 @@ def test_the_largest_profile_there_may_be_is_given_whole(known, database,
     assert len(_pairs(pages)) == (0 if len(whose) == 2 else 42 if
                                   whose == (1,) else 41)
     assert size_of(pages[0]) > 29_000
+
+
+@pytest.mark.parametrize("whose", [(1,), (3,), (1, 2)])
+def test_the_most_that_an_update_may_write_is_given_in_one_result(
+        known, database, whose):
+    """By the measure that an update is held to, with the longest names round
+    it: what one part of the memory lets by another has room for."""
+    assert limits.PROFILE_WRITTEN <= room_of_a_profile()
+    _named_as_long_as_may_be(known, database)
+    line, parts = '"' * 200, {"facts": "", "state": "", "essence": "", **(
+        {"for_each_other": ""} if len(whose) == 2 else {})}
+    marks, one_more = divmod(limits.PROFILE_WRITTEN - size_written(
+        [line, *parts.values()]), 2)
+    parts["facts"] = '"' * marks + "a" * one_more
+    assert size_written([line, *parts.values()]) == limits.PROFILE_WRITTEN
+    _next(database, whose, line=line, **parts)
+    [page, *_] = _pages(known, *(f"entity:{number}" for number in whose))
+    row = page["profile"]
+    assert {name: row[name] for name in ("line", *parts)} == {
+        "line": line, **parts}
 
 
 def test_a_profile_of_an_ordinary_size_has_all_ten_names_and_its_pairs(
