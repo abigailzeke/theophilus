@@ -1,5 +1,5 @@
-"""How a record stands in a prompt, each on a line that begins with its number
-or its name. What is stored is quoted in it.
+"""How a record stands in a prompt, each on a line that begins with its number,
+its ID or its name. What is stored is quoted in it.
 
 An episode, an event, a relationship and a moment are one line each, whatever
 their texts hold. Of what is not known, as the time that an episode tells of,
@@ -11,9 +11,10 @@ cut keeps its first line, since the first line of a letter says whose it is,
 and its end, since that is what a short answer answers."""
 
 from collections.abc import Iterable, Sequence
-from datetime import datetime
+from datetime import date, datetime
 
 from palace.core import limits
+from palace.core.ids import EPISODE, EVENT, shown_id
 from palace.core.limits import tokens
 from palace.core.quoting import LEFT_OUT, PART, on_one_line, quoted
 from palace.ports.db import (
@@ -86,14 +87,19 @@ def first_line(text: str) -> str:
 
 
 def entity_line(number: int, profile: Profile) -> str:
-    """A person. Of many other names the last are given, which were given
-    last. One whose line is left out is known by the names alone."""
+    """A person. One whose line is left out is known by the names alone."""
+    line = profile.line and f": {on_one_line(profile.line)}"
+    return f"[{number}] {names_line(profile)}{line}"
+
+
+def names_line(profile: Profile) -> str:
+    """What a person is called. Of many other names the last are given, which
+    were given last."""
     names = on_one_line(profile.name)
     if profile.other_names:
         others = profile.other_names[-limits.OTHER_NAMES:]
         names += f", also {', '.join(map(on_one_line, others))}"
-    line = profile.line and f": {on_one_line(profile.line)}"
-    return f"[{number}] {names}{line}"
+    return names
 
 
 def names_of_the_parties(entities: Iterable[Entity]) -> dict[str, str]:
@@ -132,6 +138,53 @@ def episode_line(episode: Episode) -> str:
     return f"{_told(episode)}: {on_one_line(episode.text)}"
 
 
+def taken_in_line(record: Episode | Event) -> str:
+    """An episode or an event that lasts, as a profile takes it in: by its ID,
+    and with what each thing is that it mentions, where that is known. Nothing
+    says that it lasts, since all do."""
+    if isinstance(record, Event):
+        told = _said_on(record)
+    else:
+        told = _told_by(record, "")
+    return f"[{id_of(record)}] {told}: {_with_what_is_known(record)}"
+
+
+def was_line(record: Episode | Event, text: str) -> str:
+    """What a profile took in of a record, which says something else by now,
+    or is in an event."""
+    return f"[{id_of(record)}] was: {on_one_line(text)}"
+
+
+def is_now_line(event: Event) -> str:
+    """What an event says that said something else as a profile took it in."""
+    return f"[{id_of(event)}] is now: {_with_what_is_known(event)}"
+
+
+def kept_with_line(event: Event, names: Sequence[str]) -> str:
+    """That an event is in the profile of these by now, or in none."""
+    where = f"with {' and '.join(map(on_one_line, names))}" if names else \
+        "in no profile"
+    return f"[{id_of(event)}] is kept {where} now"
+
+
+def day_passed_line(record: Episode | Event) -> str:
+    """A plan for a day that has passed since a profile took it in."""
+    return f"[{id_of(record)}] its day has passed: {on_one_line(record.text)}"
+
+
+def id_of(record: Episode | Event) -> str:
+    return shown_id(EVENT if isinstance(record, Event) else EPISODE,
+                    record.number)
+
+
+def _with_what_is_known(record: Episode | Event) -> str:
+    """The text of a record, and what each thing is that it mentions, of so
+    many as a page has the newest."""
+    return on_one_line(record.text) + "".join(
+        f" ({on_one_line(name)}: {on_one_line(record.what[name])})"
+        for name in [*record.mentions][-limits.PAGE:] if name in record.what)
+
+
 def new_episode_line(episode: Episode) -> str:
     """An episode with the people that it names and the messages that it
     comes from, by their numbers."""
@@ -159,12 +212,16 @@ def event_line(event: Event) -> str:
     """An event: that it lasts, where it does, and of the days on which it was
     said, how many there are, the first and the last, since what is told again
     for years has too many to be given."""
-    lasts, days = "lasting, " if event.lasting else "", event.days
+    lasts = "lasting, " if event.lasting else ""
+    return (f"[{event.number}] {lasts}{_said_on(event)}: "
+            f"{on_one_line(event.text)}")
+
+
+def _said_on(event: Event) -> str:
+    days = event.days
     said = f"on {min(days)}" if len(days) == 1 else \
         f"on {len(days):,} days from {min(days)} to {max(days)}"
-    return (f"[{event.number}] {lasts}said {said}"
-            f"{_tells_of(event.told_from, event.told_to)}: "
-            f"{on_one_line(event.text)}")
+    return f"said {said}{_tells_of(event.told_from, event.told_to)}"
 
 
 def standing_line(told_from: str | None, told_to: str | None,
@@ -213,11 +270,15 @@ def _head(message: Message) -> str:
 
 
 def _told(episode: Episode) -> str:
-    """The number of an episode, when and by whom it was said, what it is and
-    the time that it tells of."""
-    lasts = "lasting" if episode.lasting else "not lasting"
-    return (f"[{episode.number}] {_when(episode.time)}, {episode.kind}, "
-            f"{lasts}, said by the {episode.said_by}"
+    """The number of an episode, when and by whom it was said, what it is,
+    whether it lasts and the time that it tells of."""
+    lasts = ", lasting" if episode.lasting else ", not lasting"
+    return f"[{episode.number}] {_told_by(episode, lasts)}"
+
+
+def _told_by(episode: Episode, lasts: str) -> str:
+    return (f"{_when(episode.time)}, {episode.kind}{lasts}, said by the "
+            f"{episode.said_by}"
             f"{_tells_of(episode.told_from, episode.told_to)}")
 
 
@@ -231,9 +292,12 @@ def _tells_of(told_from: str | None, told_to: str | None) -> str:
 
 def _when(time: datetime) -> str:
     """A time by its own clock, to the minute, with the day of the week."""
-    time = time.replace(tzinfo=None)
-    return (f"{_DAYS[time.weekday()]} "
-            f"{time.isoformat(sep=' ', timespec='minutes')}")
+    return f"{day_named(time)} {time:%H:%M}"
+
+
+def day_named(day: date) -> str:
+    """A day with the day of the week."""
+    return f"{_DAYS[day.weekday()]} {day.isoformat()[:10]}"
 
 
 def _files(message: Message) -> str:
