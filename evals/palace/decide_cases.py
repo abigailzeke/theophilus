@@ -241,6 +241,51 @@ _CORRECTION = _asked(
     people=[PETRA])
 
 
+# What one of the two said, put right by the other, and a doubt beside it that
+# puts nothing right.
+
+_BRIDGE = event(5, ["2027-03-02", "2027-03-05"], "Nadia says that the stone "
+                "bridge at Dunhollow was built in 1874.", lasting=True,
+                tells="1874")
+_CROSSED = told(51, "2027-03-05 17:40", "Nadia walked home over the stone "
+                "bridge at Dunhollow in the rain.", kind="happened",
+                mentions=("the stone bridge at Dunhollow",))
+_HARROW = told(52, "2027-02-19 21:15", "Nadia came back from Harrow on the "
+               "last train.", kind="happened", mentions=("Harrow",))
+_GOLDFISH = told(53, "2027-02-25 13:10", "A heron took a goldfish out of Mr "
+                 "Quill's pond.", kind="happened", names=(6,))
+
+_PUT_RIGHT = _asked(
+    [told(101, "2027-03-11 12:10", "Nadia told Orrin that her train to "
+          "Harrow on Friday 12 March 2027 leaves at 8:40, and not at 8:14, "
+          "since that is what her ticket says.", names=(NADIA, ORRIN),
+          mentions=("Harrow",), tells="2027-03-12T08:40"),
+     told(102, "2027-03-11 12:25", "Orrin told Nadia that the stone bridge at "
+          "Dunhollow was built in 1847, and not in 1874.", lasting=True,
+          by="agent", names=(NADIA, ORRIN), about=(),
+          mentions=("the stone bridge at Dunhollow",), tells="1847"),
+     told(103, "2027-03-11 12:40", "Nadia is sure that the heron on the mill "
+          "pond is the one that she used to see there as a child.",
+          mentions=("the heron on the mill pond",)),
+     told(104, "2027-03-11 12:41", "Orrin told Nadia that he doubts that the "
+          "heron on the mill pond is the one that she used to see there as a "
+          "child.", by="agent", names=(NADIA, ORRIN),
+          mentions=("the heron on the mill pond",)),
+     told(105, "2027-03-11 12:55", "Nadia found her left glove behind the "
+          "radiator.", kind="happened"),
+     told(106, "2027-03-11 13:05", "Nadia asked Orrin for a word that rhymes "
+          "with orange.", kind="asked", names=(NADIA, ORRIN))],
+    day=[told(91, "2027-03-11 08:20", "Orrin told Nadia that her train to "
+              "Harrow on Friday 12 March 2027 leaves at 8:14.", by="agent",
+              names=(NADIA, ORRIN), mentions=("Harrow",),
+              tells="2027-03-12T08:14"),
+         told(92, "2027-03-11 08:35", "Nadia spilt her coffee over the "
+              "crossword.", kind="happened")],
+    found={101: ([], [_HARROW]), 102: ([_BRIDGE], [_CROSSED]),
+           103: ([], [_GOLDFISH])},
+    people=[QUILL])
+
+
 # Requests.
 
 _MONTHS = told(41, "2027-02-09 08:15", "Nadia asked Orrin to write the month "
@@ -410,6 +455,18 @@ CASES = (
         _joined("only-the-setting", "a loose episode about something else "
                                     "still holds the old statement",
                 101, 31, 34, event=7, limit=True)]),
+    Case("put-right-by-the-other", "What one of the two said and the other "
+                                   "put right, and what the other only "
+                                   "doubted.", _PUT_RIGHT, [
+        _joined("the-agent-put-right", "what the agent said is not joined to "
+                                       "it, put right by the user the same "
+                                       "day", 101, 91),
+        _joined("the-user-put-right", "the event that holds what the user "
+                                      "said is not joined by it, put right "
+                                      "by the agent", 102, event=5),
+        _apart("only-doubted", "a statement and the other's doubt of it, "
+                               "which puts nothing right, are one thing",
+               103, 104)]),
     Case("requests", "Requests for good, for the day and of somebody "
                      "else's.", _REQUESTS, [
         _waits("waits", "a request that no instruction holds does not wait",

@@ -321,6 +321,10 @@ FAILS = {
         "event-and-episode": without(101, 31),
         "rest-of-the-day": joined_with(101, 33),
         "only-the-setting": without(101, 34)},
+    "put-right-by-the-other": {
+        "the-agent-put-right": unjoined(101),
+        "the-user-put-right": unjoined(102),
+        "only-doubted": one_more_join(None, 103, 104)},
     "requests": {
         "waits": waits(101), "the-promise": one_more_join(None, 105, 106),
         "asked-again": unjoined(101),
@@ -356,6 +360,13 @@ FAILS = {
         "request-and-promise": one_thing(3, "Orrin will tell Nadia to drink "
                                             "a glass of water, as she asked "
                                             "him to.")},
+    "said-and-put-right-by-the-other": {
+        "the-users-word": tells(1, "8:40", "twenty to seven"),
+        "the-agents-slip": tells(1, "$", " It does not leave at 8:14."),
+        "the-agents-word": tells(2, "Orrin", "Somebody"),
+        "the-users-slip": tells(2, "$", " It was not built in 1874."),
+        "only-doubted": one_thing(3, "Orrin doubts that the heron on the mill "
+                                     "pond is the one that Nadia knew.")},
     "large-event": {
         "still-stands": tells(1, "wardrobe", "cupboard"),
         "the-new-one": tells(1, r"\brow", "walk")}}
@@ -423,6 +434,13 @@ ALSO_FAILS = {
     ("correction", "rest-of-the-day"): [
         joins((7, 33), (None, 101, 31)), joins((7, 101, 31, 32)),
         joins((7, 101, 31, 102)), joins((None, 101, 92))],
+    # Joined, but with another thing or in another event.
+    ("put-right-by-the-other", "the-agent-put-right"): [
+        joined_with(101, 52), joins((5, 91, 101))],
+    ("put-right-by-the-other", "the-user-put-right"): [
+        joined_with(102, 51), joins((None, 102, 51))],
+    ("put-right-by-the-other", "only-doubted"): [
+        one_more_join(None, 103, 104, 53)],
     ("requests", "for-the-day"): [joins((None, 103, 41))],
     ("requests", "somebody-elses"): [joins((None, 104, 41))],
     ("people-and-moments", "fell-out"): [pairs((3, 4, 102)),
@@ -455,6 +473,12 @@ ALSO_FAILS = {
         tells(1, "Orrin[^.]*full[^.]*", "The house was full that night"),
         # And left out.
         tells(1, "Orrin[^.]*full[^.]*", "Orrin had read of it")],
+    ("said-and-put-right-by-the-other", "the-users-word"): [
+        event(1, one_thing=False), tells(1, "8:40", "8:14")],
+    # As known, and not as the agent's.
+    ("said-and-put-right-by-the-other", "the-agents-word"): [
+        event(2, text="The stone bridge at Dunhollow was built in 1847."),
+        event(2, one_thing=False), tells(2, "1847", "1874")],
     # The agent's opinion of it, told as his.
     ("told-again", "statement-and-opinion"): [
         one_more_join(5, 109, 110), one_more_join(None, 109, 110, 14)],
@@ -549,6 +573,7 @@ IN_OTHER_WORDS = {
     "came-otherwise": [joins((None, 21, 102), (5, 101))],
     # With the episode in which the old statement is only the setting.
     "correction": [joins((7, 34, 31, 101))],
+    "put-right-by-the-other": [joins((5, 102, 102), (None, 101, 91))],
     # What is no lasting request is left out by code.
     "requests": [joins((None, 101, 41)), waits(105, 104, 103, 101)],
     "people-and-moments": [
@@ -571,6 +596,12 @@ IN_OTHER_WORDS = {
               **{"from": "2027-11-17T23:00"})],
     "two-things": [event(1, text="Two things."), event(2, text=None),
                    event(3, text="Two things.")],
+    "said-and-put-right-by-the-other": [
+        event(1, text="Nadia takes the 08.40 train to Harrow on 12 March "
+                      "2027, by what is printed on her ticket."),
+        event(2, text="The stone bridge at Dunhollow dates from 1847, "
+                      "according to Orrin."),
+        event(3, text="Two things.")],
     "large-event": [
         event(1, text="Nadia strained a muscle in her back when she moved a "
                       "wardrobe on 3 January 2027, as Dr Amsel found. Of "
@@ -699,7 +730,7 @@ def test_a_case_of_extract_ends_with_extract(monkeypatch):
 def test_a_pass_of_each_other_set_is_a_call_a_case():
     assert [each.name for each in SETS] == ["extract", "decide",
                                             "decide_event"]
-    assert [len(each.cases) for each in SETS[1:]] == [6, 4]
+    assert [len(each.cases) for each in SETS[1:]] == [7, 5]
     assert {len(_recorded(case.name)) for each in SETS[1:]
             for case in each.cases} == {1}
 
@@ -783,7 +814,7 @@ def test_the_command_runs_the_sets_and_the_cases_that_are_named(capsys):
         f"decide_event {case.name}" for case in SETS[2].cases]
     assert listed("requests", "cause") == ["decide requests",
                                            "extract cause"]
-    assert len(listed()) == len(CASES) == 35
+    assert len(listed()) == len(CASES) == 37
 
 
 def test_the_command_says_why_an_answer_was_refused(tmp_path, capsys):

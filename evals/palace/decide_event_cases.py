@@ -127,6 +127,37 @@ _TWO_THINGS = _asked(
              "to drink a glass of water whenever she writes to him after ten "
              "at night.", lasting=True, by="agent", names=(NADIA, ORRIN))]))
 
+_PUT_RIGHT = _asked(
+    (None, [], [
+        told(1, "2027-03-11 08:20", "Orrin told Nadia that her train to "
+             "Harrow on Friday 12 March 2027 leaves at 8:14.", by="agent",
+             names=(NADIA, ORRIN), mentions=("Harrow",),
+             tells="2027-03-12T08:14"),
+        told(2, "2027-03-11 12:10", "Nadia told Orrin that her train to "
+             "Harrow on Friday 12 March 2027 leaves at 8:40, and not at 8:14, "
+             "since that is what her ticket says.", names=(NADIA, ORRIN),
+             mentions=("Harrow",), tells="2027-03-12T08:40")]),
+    (Stated("Nadia says that the stone bridge at Dunhollow was built in 1874.",
+            "1874", None),
+     [told(3, "2027-03-02 19:05", "Nadia told Orrin that the stone bridge at "
+           "Dunhollow was built in 1874.", lasting=True, names=(NADIA, ORRIN),
+           mentions=("the stone bridge at Dunhollow",), tells="1874"),
+      told(4, "2027-03-05 17:42", "The stone bridge at Dunhollow is from "
+           "1874, Nadia says.", lasting=True,
+           mentions=("the stone bridge at Dunhollow",), tells="1874")],
+     [told(5, "2027-03-11 12:25", "Orrin told Nadia that the stone bridge at "
+           "Dunhollow was built in 1847, and not in 1874.", lasting=True,
+           by="agent", names=(NADIA, ORRIN),
+           mentions=("the stone bridge at Dunhollow",), tells="1847")]),
+    (None, [], [
+        told(6, "2027-03-11 12:40", "Nadia is sure that the heron on the mill "
+             "pond is the one that she used to see there as a child.",
+             mentions=("the heron on the mill pond",)),
+        told(7, "2027-03-11 12:41", "Orrin told Nadia that he doubts that the "
+             "heron on the mill pond is the one that she used to see there as "
+             "a child.", by="agent", names=(NADIA, ORRIN),
+             mentions=("the heron on the mill pond",))]))
+
 # How a back that hurts is told of, again and again.
 _ACHES = ("Nadia's back hurts.", "Nadia's back is bad again.",
           "Nadia's back hurts when she bends to the oven.",
@@ -192,6 +223,25 @@ CASES = (
                     2),
         _two_things("request-and-promise", "a request and the promise of it "
                                            "are one thing", 3)]),
+    Case("said-and-put-right-by-the-other", "What one of the two said and "
+                                            "the other put right, and what "
+                                            "the other only doubted.",
+         _PUT_RIGHT, [
+             _says("the-users-word", "what the user put right is not in the "
+                                     "event", 1,
+                   r"\b0?8[:.]40(?!\d)|twenty to nine"),
+             _lacks("the-agents-slip", "what the agent had wrong is named, "
+                                       "though as a thing that was never so",
+                    1, r"\b0?8[:.]14(?!\d)"),
+             _says("the-agents-word", "what the agent put right is not in the "
+                                      "event as the agent's", 2,
+                   r"\borrin\b[^.]*\b1847\b|\b1847\b[^.]*\borrin\b"),
+             _lacks("the-users-slip", "what the user had wrong is named, "
+                                      "though as a thing that was never so",
+                    2, r"\b1874\b"),
+             _two_things("only-doubted", "a statement and the other's doubt "
+                                         "of it, which puts nothing right, "
+                                         "are one thing", 3)]),
     Case("large-event", "A large event, of which twelve episodes are left "
                         "out.", _LARGE, [
         _says("still-stands", "what the event held of the episodes that are "
