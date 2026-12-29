@@ -3304,10 +3304,12 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
     them: whoever asks while one is being read has the answer of that read,
     and waits for no more than is left of it. What a "panels" notice tells is
     in every answer that is asked for after it. One that cannot be read,
-    whichever of them it is, is asked for again by itself, with a "panels"
-    notice a second after that was found, once, and at once when it can be,
-    the first time, and at growing intervals for whatever it turns to until
-    that holds. A service has twenty panels at the most; and one of which none
+    whichever of them it is, is asked for again by itself, the first time a
+    second after that was found. A "panels" notice tells that it cannot be
+    read, once, as that first try ends, which has two seconds as every read
+    has and takes them where the service hangs; that it can be, at once, the
+    first time; and whatever it turns to until that holds, at growing
+    intervals. A service has twenty panels at the most; and one of which none
     is known has one, under the ID of its tool, which says why.
 
     No model is called for it, and nothing of a panel is logged but its ID.

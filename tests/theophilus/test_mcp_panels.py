@@ -1088,6 +1088,28 @@ def test_that_a_panel_cannot_be_read_is_told_once_a_second_after_it_is_found(
     assert read_at == [0, 1, *[1] * apps, 3, 7, 15, 31]
 
 
+def test_that_one_hangs_is_told_as_the_try_after_that_second_ends():
+    """Two seconds later still, which that try has as every read does."""
+    panel, told = offered(Shown()), []
+
+    async def hangs(connection, panel, day):
+        await asyncio.sleep(PATIENCE)
+    reads = mcp_modules._Reads(
+        lambda **given: None, 2, lambda: iter((1, *NEVER)),
+        lambda: told.append(asyncio.get_running_loop().time()))
+    reads._asked = hangs
+
+    async def for_a_while():
+        clock = asyncio.get_running_loop().time
+        with reads.followed([panel.uri]):
+            await reads.read(panel, DAY)
+            assert (clock(), told) == (2, [])
+            await asyncio.sleep(PATIENCE)
+    with asyncio.Runner(loop_factory=ByItsClock) as runner:
+        runner.run(for_a_while())
+    assert told == [2 + 1 + 2]
+
+
 def test_one_that_is_back_by_that_second_is_told_of_once(kept):
     """As one that is back: whoever found that it could not be read says so
     still."""

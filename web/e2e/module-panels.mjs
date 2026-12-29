@@ -668,7 +668,8 @@ async function storeLost(server, mode) {
   await standing(server, mode, panels, (app) => onTwo(app, server, mode, async (other) => {
     const { served, back, dashboard, holds, opens, opened, looks } = app
     // The service tells nobody of it, so it is found as a device next reads the
-    // dashboard; and each other hears of it from the server, a second later.
+    // dashboard; and each other hears of it from the server, a second later, since
+    // the service answers at once that it cannot.
     await back()
     await served.panelFails('tides', down('store_unavailable', { why: LOCKED }))
     const before = other.reads()
