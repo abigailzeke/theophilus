@@ -798,8 +798,10 @@ def test_what_was_refused_marks_each_version_that_comes_after_it(runs):
 def test_what_two_without_a_profile_were_refused_gives_a_run_to_do(runs):
     """Though nothing is new, and nothing marks a profile that is not
     there."""
-    run = runs(mind(*[DECLINED] * 5)).start()
+    run = runs(mind(ModelUnavailable("Gone."), *[DECLINED] * 5)).start()
     run.say("Mara and Joan: They met.", "Mara and Joan: They sing.")
+    # Nobody was asked yet, and then they are two that are refused.
+    assert run.run()["left_stale"] == 0
     assert run.run()["left_stale"] == 1
     state = run.run()
     assert (state["state"], state["messages"], state["left_stale"]) == (
@@ -1045,6 +1047,7 @@ def test_one_profile_that_is_always_late_ends_no_run(runs):
         state = run.run()
         assert (state["state"], state["left_stale"], told_of(run)) == (
             "completed", 1, told)
+    assert profile(run, "Ines")["version"] == 1
 
 
 def test_an_answer_that_is_refused_shows_too_that_the_provider_gives_any(
@@ -1096,16 +1099,38 @@ def test_what_was_late_is_asked_about_at_every_run_until_there_is_an_answer(
     assert profile(run, "Ines")["facts"] == "Known of 1 2."
 
 
-def test_what_was_late_is_asked_about_the_longest_ago_first(runs):
-    """Three profiles in a row that are late again end the asking and not the
-    run, and the next begins with those that this one did not come to."""
-    names = ("Mara", "Joan", "Rolf", "Tove", "Siri")
-    run = runs(mind(ModelUnavailable("Gone."), updates_otherwise=LATE)
-               ).start()
+def test_what_was_late_beside_others_is_cut_down_to_one_by_the_next_run(runs):
+    """So that one thing which takes too long keeps no other waiting: it alone
+    is asked about at every run from then on."""
+    run = runs(mind(updates_otherwise=unless(WORD, LATE, taken_in))).start()
+    run.say(*(f"I do {number}." for number in range(1, 8)),
+            f"I met a {WORD}.")
+    run.run()
+    assert waits(run) == {"episode:7": 1, "episode:8": 1}
+    run.run()
+    assert waits(run) == {"episode:8": 2}
+    del run.model.updated[:]
+    run.run()
+    assert told_of(run) == [("Ines", ["episode:8"])]
+
+
+def _were_late(runs, *names, **more):
+    """A run each of whose people was late by itself with one thing, in the
+    order in which they are named."""
+    run = runs(mind(ModelUnavailable("Gone."), **more)).start()
     run.say(*(f"{name}: They sing." for name in names))
     run.run()
     with run.database.writing() as unit:
-        unit.refuse_waiting(1, episodes=range(1, 6), late=True)
+        unit.refuse_waiting(1, episodes=range(1, len(names) + 1), late=True)
+    del run.model.updated[:]
+    return run
+
+
+def test_what_was_late_is_asked_about_the_longest_ago_first(runs):
+    """Three profiles in a row that are late again end the asking and not the
+    run, and the next begins with those that this one did not come to."""
+    run = _were_late(runs, "Mara", "Joan", "Rolf", "Tove", "Siri",
+                     updates_otherwise=LATE)
     for asked in (("Mara", "Joan", "Rolf"), ("Tove", "Siri", "Mara"),
                   ("Joan", "Rolf", "Mara")):
         del run.model.updated[:]
@@ -1153,33 +1178,72 @@ def test_what_is_late_and_what_is_refused_of_one_profile_is_due_as_late(
     assert profile(run, "Mara")["facts"] == "" and nothing_is_due(run)
 
 
-def test_a_stop_and_an_end_in_what_was_late_go_on_with_it(runs, monkeypatch):
-    """It is asked about once in a run, however often this is stopped, and
-    before all else where it ended the service."""
-    monkeypatch.setattr(threading, "excepthook", lambda ended: None)
-    first = runs(mind(updates_otherwise=LATE)).start()
-    first.say("Mara: She rows.")
-    first.run()
-    asked = len(first.model.updated)
+def test_what_is_new_is_taken_in_beside_what_has_changed_and_was_late(runs):
+    """The version between is marked by what was late, which is told of all the
+    same."""
+    run = runs(mind(decides=[decision(), theirs((None, 1, 2), by=[2]), known])
+               ).start()
+    run.say("Mara: She paints.")
+    run.run()
+    run.model.updates_otherwise = late_of("Mara.")
+    run.say("Mara and Joan: They paint.")
+    assert run.run()["left_stale"] == 1
+    run.say("Mara: She bakes.")
+    run.model.updates.append(taken_in)
+    assert run.run()["left_stale"] == 1
+    assert profile(run, "Mara")["facts"] == (
+        "Mara: She paints.\n\nMara: She bakes.")
+    run.model.updates_otherwise = taken_in
+    assert run.run()["left_stale"] == 0
+    assert profile(run, "Mara")["facts"] == "Mara: She bakes."
+    assert [step["remade"] for of, step in steps(run) if of == (2,)] == [
+        False, True, False, True, True]
+
+
+def test_a_plan_is_told_of_beside_what_was_late(runs):
+    """Its day has passed by then, and the version that comes of the call is
+    made after it."""
+    today = [7]
+    run = runs(mind(), clock=lambda: MADE.replace(day=today[0])).start()
+    _planned(run, "I sail on the ninth.", "2026-12-09")
+    run.say("I row.")
+    run.model.updates.append(LATE)
+    run.run()
+    today[0] = 11
+    assert run.run(**_on(11))["left_stale"] == 0
+    assert told_of(run)[-1] == ("Ines", ["episode:1", "episode:2"])
+    assert profile(run, "Ines")["facts"] == "I row."
+
+
+def test_a_stop_in_what_was_late_goes_on_with_it_once(runs):
+    first = _were_late(runs, "Mara", "Joan")
+    first.model.updates.append(LATE)
     first.model.updates_otherwise = first.model.waits
     given = first.ask()
-    while len(first.model.updated) == asked:
+    while len(first.model.updated) < 2:
         first.model.updating()
     first.stop()
     second = runs(mind(updates_otherwise=LATE)).start()
-    assert second.ended(given)["left_stale"] == 1
-    assert told_of(second) == [("Mara", ["episode:1"])]
-    assert waits(second) == {"episode:1": 2}
-    second.say("I row.")
-    second.model.updates_otherwise = Ended()
-    second.model.updates.append(taken_in)
-    given = second.ask()
-    second.itself._thread.join(30)
-    third = runs(mind()).start()
-    assert third.ended(given)["left_stale"] == 0
-    assert [name for name, _ in told_of(second)] == ["Mara", "Ines", "Mara"]
-    assert told_of(third) == [("Mara", ["episode:1"])]
-    assert third.model.calls[0].function == "update_entity_profile"
+    state = second.ended(given)
+    assert (state["state"], state["left_stale"], told_of(second)) == (
+        "completed", 2, [("Mara", ["episode:1"]), ("Joan", ["episode:2"])])
+    assert waits(second) == {"episode:1": 2, "episode:2": 2}
+
+
+def test_an_end_in_what_was_late_is_taken_up_before_all_else(runs,
+                                                             monkeypatch):
+    """So that the ends at one step are counted, though another that has no
+    answer comes before it each time."""
+    monkeypatch.setattr(threading, "excepthook", lambda ended: None)
+    first = _were_late(runs, "Mara", "Joan")
+    first.model.updates.append(LATE)
+    first.model.updates_otherwise = Ended()
+    given = first.ask()
+    first.itself._thread.join(30)
+    assert [name for name, _ in told_of(first)] == ["Mara", "Joan"]
+    second = runs(mind()).start()
+    assert second.ended(given)["left_stale"] == 0
+    assert [name for name, _ in told_of(second)] == ["Joan", "Mara"]
 
 
 def test_where_all_that_has_no_answer_waited_already_the_run_completes(runs):
