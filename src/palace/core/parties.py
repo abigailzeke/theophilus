@@ -3,6 +3,7 @@ out of the log, and named by the messages of each alone."""
 
 from dataclasses import replace
 
+from palace.core import limits
 from palace.core.versions import Clock, made_now
 from palace.ports.db import Profile, RelationshipProfile, Unit
 from palace.ports.names import in_turn
@@ -22,7 +23,9 @@ def named(unit: Unit, clock: Clock, role: str, name: str) -> None:
     log is one of its own, which came under name: an entity from its first
     message on, with a relationship to the other once that is one too, and
     under its new name, with the next version of its profile, from one that
-    has another."""
+    has another. That version is the one before it in all else: it is stale
+    where that was. Of the names that a party had before, it keeps the last
+    OTHER_NAMES, as every prompt gives them."""
     party = unit.party(role)
     if party is None:
         making = made_now(unit, clock, _BY, None)
@@ -35,7 +38,10 @@ def named(unit: Unit, clock: Clock, role: str, name: str) -> None:
     elif party.profile.name != name:
         held = party.profile
         *others, newest = in_turn([*held.other_names, held.name, name])
+        version = party.version + 1
         unit.add_profile(
-            party.number, party.version + 1,
-            replace(held, name=newest, other_names=tuple(others)),
+            party.number, version, replace(
+                held, name=newest,
+                other_names=tuple(others[-limits.OTHER_NAMES:])),
             made_now(unit, clock, _BY, party.version))
+        unit.keep_marks((party.number,), version)

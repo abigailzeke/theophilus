@@ -1,7 +1,9 @@
 """The parties, the user and the agent: entities that code makes out of the
 log as its messages are recorded, and names by them alone."""
 
+import json
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -9,8 +11,9 @@ import pytest
 
 from palace.core.failures import Failure
 from palace.core.memory import Memory
+from palace.ports.db import Source
 from palace.ports.names import alike, in_turn
-from support import Uncommitted, at_once, record, said
+from support import MAKING, Uncommitted, at_once, record, said, told
 
 
 def parties(database):
@@ -123,6 +126,70 @@ def test_a_new_name_leaves_all_else_of_the_profile_as_it_was(memory,
         2, 3, "record_message", 2, "Zoe", '["Ines"]', "The user.", "A fact.",
         "A state.", "What she is.")]
     assert len(_relationships(database)) == 1
+
+
+def test_a_party_keeps_the_last_ten_of_the_names_it_had(memory, database):
+    """In the order each was last given: one that is taken back is none of
+    them, and so leaves room for one more."""
+    names = [f"Name {place}" for place in range(12)]
+    _say(memory, *names[:11])
+    assert parties(database)["user"] == (1, 11, "Name 10", names[:10])
+    _say(memory, names[11])
+    assert parties(database)["user"] == (1, 12, "Name 11", names[1:11])
+    _say(memory, names[4])
+    assert parties(database)["user"] == (1, 13, "Name 4", [
+        *names[1:4], *names[5:12]])
+    _say(memory, names[0])
+    assert parties(database)["user"] == (1, 14, "Name 0", [
+        *names[2:4], *names[5:12], names[4]])
+
+
+def test_a_party_with_more_names_from_before_keeps_them_until_its_next(
+        memory, database):
+    """As one that a release before named, whose profile is not changed for
+    it."""
+    _say(memory, "Ines")
+    names = [f"Name {place}" for place in range(15)]
+    database._connection.execute(
+        "INSERT INTO entity_profile_versions SELECT entity, 2, made_at, "
+        "made_offset, made_by, 1, name, ?, line, facts, state, essence "
+        "FROM entity_profile_versions", (json.dumps(names),))
+    _say(memory, "Ines")
+    assert parties(database) == {"user": (1, 2, "Ines", names)}
+    _say(memory, "Zoe")
+    assert parties(database) == {"user": (1, 3, "Zoe", [*names[6:],
+                                                       "Ines"])}
+
+
+def test_a_new_name_leaves_a_profile_as_stale_as_it_was(memory, database):
+    """By whatever it was marked by, and whoever did; and one that is not
+    stale does not become so."""
+    def marks():
+        return database._connection.execute(
+            "SELECT entity, version, episode, run, command FROM stale_marks "
+            "ORDER BY id").fetchall()
+
+    _say(memory, "Leo", sender="agent")
+    _say(memory, "Ines")
+    for number in (1, 2):
+        told(database, messages=(number,))
+    with database.writing() as unit:
+        unit.mark((2,), Source(episode=2), 1)
+        unit.mark((2,), Source(episode=1), "restore")
+    _say(memory, "Zoe")
+    _say(memory, "Leon", sender="agent")
+    held = [(2, 1, 2, 1, None), (2, 1, 1, None, "restore"),
+            (2, 2, 2, 1, None), (2, 2, 1, None, "restore")]
+    assert marks() == held
+    # Another message under the same name writes no version.
+    _say(memory, "Zoe")
+    with database.writing() as unit:
+        assert unit.marked() == [(2,)]
+        party = unit.party("user")
+        unit.add_profile(2, 3, party.profile, replace(MAKING, source=2))
+        assert unit.marked() == []
+    _say(memory, "Mara")
+    assert marks() == held and parties(database)["user"][1] == 4
 
 
 def test_the_newest_name_is_the_one_recorded_last_and_not_said_last(
