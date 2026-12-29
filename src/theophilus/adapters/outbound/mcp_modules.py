@@ -531,7 +531,7 @@ class _Reads:
                 self.let_go(panel.uri)
             self._changed()
         # What is still to be told is told at the step that is to come.
-        if told or at_a_step and missed is not None:
+        if told or at_a_step:
             self._wait(unsettled)
 
     def _wait(self, unsettled: _Unsettled) -> None:
