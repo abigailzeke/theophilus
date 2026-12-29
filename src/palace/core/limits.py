@@ -151,9 +151,9 @@ BY_WORDS = 4
 BY_NAME = 3
 
 # How often a batch whose answers are refused is cut in two, or what one update
-# of a profile is told, where it is asked about for the first time; and for how many of what stands beside a batch,
-# each of which is why that is not taken, a run looks before it leaves the
-# batch to the next.
+# of a profile is told, where it is asked about for the first time; and for how
+# many of what stands beside a batch, each of which is why that is not taken, a
+# run looks before it leaves the batch to the next.
 CUTS = 2
 BESIDE = 3
 
