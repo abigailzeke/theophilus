@@ -27,15 +27,16 @@ def edited(text: str, edits: Sequence[Edit]) -> str:
                               f"add. {_NONE_MADE}")
             text += _break_after(text) + edit.replace
             continue
-        start = text.find(edit.find)
-        if start < 0:
+        found = places_of(edit.find, text)
+        if not found:
             raise invalid(f"{name}.find is not in the text as the edits "
                           f"before it leave it. Give a passage word for word "
                           f"as it was read. {_NONE_MADE}")
-        if text.find(edit.find, start + 1) >= 0:
+        if len(found) > 1:
             raise invalid(f"{name}.find is in the text more than once. Give "
                           f"more of the words round it, so that it is there "
                           f"once. {_NONE_MADE}")
+        [start] = found
         text = text[:start] + edit.replace + text[start + len(edit.find):]
     place = hidden_at(text)
     if place is not None:
@@ -43,6 +44,17 @@ def edited(text: str, edits: Sequence[Edit]) -> str:
                       f"part of it that shows nothing: {named(text, place)} "
                       f"of the text. Find the whole of it. {_NONE_MADE}")
     return text
+
+
+def places_of(passage: str, text: str) -> list[int]:
+    """Where a passage that an edit names begins in a text: the first two
+    places at the most, since one that is there twice is none that an edit can
+    be made at. Two that overlap are two."""
+    places: list[int] = []
+    while len(places) < 2 and (place := text.find(
+            passage, places[-1] + 1 if places else 0)) >= 0:
+        places.append(place)
+    return places
 
 
 def _break_after(text: str) -> str:
