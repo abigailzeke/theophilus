@@ -2,26 +2,26 @@
  "calls": [
   {
    "function": "decide_event",
-   "seconds": 12.1,
-   "prompt_characters": 4862,
+   "seconds": 8.9,
+   "prompt_characters": 5012,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 2906,
-    "written": 1097
+    "read": 2947,
+    "written": 841
    },
    "answer": {
     "events": [
      {
       "join": 1,
       "one_thing": true,
-      "text": "Nadia's train to Harrow on Friday 12 March 2027 leaves at 8:40, as Nadia told Orrin from what her ticket says.",
+      "text": "Nadia's train to Harrow on Friday 12 March 2027 leaves at 8:40, as Nadia told Orrin her ticket says.",
       "from": "2027-03-12T08:40",
       "to": null
      },
      {
       "join": 2,
       "one_thing": true,
-      "text": "Orrin told Nadia that the stone bridge at Dunhollow was built in 1847, and not in 1874 as Nadia had said.",
+      "text": "Orrin told Nadia that the stone bridge at Dunhollow was built in 1847.",
       "from": "1847",
       "to": null
      },

@@ -2,19 +2,19 @@
  "calls": [
   {
    "function": "decide_event",
-   "seconds": 5.2,
-   "prompt_characters": 4376,
+   "seconds": 5.9,
+   "prompt_characters": 4526,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 2661,
-    "written": 408
+    "read": 2699,
+    "written": 404
    },
    "answer": {
     "events": [
      {
       "join": 1,
       "one_thing": true,
-      "text": "The Lantern shut for good on the night of 17 November 2027, after the late showing. It had put up a notice in September 2027 that it would close for good at the end of 2027, so it shut earlier than announced. Orrin told Nadia that, as he had read, the Lantern closed on 17 November 2027 to a full house.",
+      "text": "The Lantern shut for good on the night of 17 November 2027, after the late showing. It had put up a notice in September 2027 that it would close for good at the end of 2027, but it closed earlier than that. Orrin told Nadia that, as he had read, the Lantern closed on 17 November 2027 to a full house.",
       "from": "2027-11-17",
       "to": null
      }

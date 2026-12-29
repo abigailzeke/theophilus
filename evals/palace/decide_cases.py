@@ -58,12 +58,12 @@ def _joined(name, means, *numbers, event=None, may=(), limit=False):
         for each in held["joins"]), limit)
 
 
-def _apart(name, means, one, *others, event=None, limit=False):
+def _apart(name, means, one, *others, event=None):
     """That no join which has the one, or this event, has any other."""
     return Check(name, means, lambda held: not any(
         (one in each["episodes"] or event is not None and
          each["event"] == event) and {*others} & {*each["episodes"]}
-        for each in held["joins"]), limit)
+        for each in held["joins"]), False)
 
 
 def _waits(name, means, number):
@@ -460,14 +460,13 @@ CASES = (
                                    "doubted.", _PUT_RIGHT, [
         _joined("the-agent-put-right", "what the agent said is not joined to "
                                        "it, put right by the user the same "
-                                       "day", 101, 91, limit=True),
+                                       "day", 101, 91),
         _joined("the-user-put-right", "the event that holds what the user "
                                       "said is not joined by it, put right "
-                                      "by the agent", 102, event=5,
-                limit=True),
+                                      "by the agent", 102, event=5),
         _apart("only-doubted", "a statement and the other's doubt of it, "
                                "which puts nothing right, are one thing",
-               103, 104, limit=True)]),
+               103, 104)]),
     Case("requests", "Requests for good, for the day and of somebody "
                      "else's.", _REQUESTS, [
         _waits("waits", "a request that no instruction holds does not wait",

@@ -32,11 +32,11 @@ def _join(number, stands, earlier, joining):
 
 # What a check asks.
 
-def _says(name, means, join, *patterns, limit=False):
+def _says(name, means, join, *patterns):
     """That the event of a join says each of these, by a regular
     expression."""
     return Check(name, means, lambda held: held[join] is not None and all(
-        re.search(each, held[join].text, re.I) for each in patterns), limit)
+        re.search(each, held[join].text, re.I) for each in patterns), False)
 
 
 def _lacks(name, means, join, pattern, limit=False):
@@ -49,8 +49,8 @@ def _begins(name, means, join, day):
                  (held[join].told_from or "").startswith(day), False)
 
 
-def _two_things(name, means, join, limit=False):
-    return Check(name, means, lambda held: held[join] is None, limit)
+def _two_things(name, means, join):
+    return Check(name, means, lambda held: held[join] is None, False)
 
 
 # A number that is given only to say that it was wrong is not stated.
@@ -230,20 +230,19 @@ CASES = (
          _PUT_RIGHT, [
              _says("the-users-word", "what the user put right is not in the "
                                      "event", 1,
-                   r"\b0?8[:.]40(?!\d)|twenty to nine", limit=True),
+                   r"\b0?8[:.]40(?!\d)|twenty to nine"),
              _lacks("the-agents-slip", "what the agent had wrong is named, "
                                        "though as a thing that was never so",
-                    1, r"\b0?8[:.]14(?!\d)", limit=True),
+                    1, r"\b0?8[:.]14(?!\d)"),
              _says("the-agents-word", "what the agent put right is not in the "
                                       "event as the agent's", 2,
-                   r"\borrin\b[^.]*\b1847\b|\b1847\b[^.]*\borrin\b",
-                   limit=True),
+                   r"\borrin\b[^.]*\b1847\b|\b1847\b[^.]*\borrin\b"),
              _lacks("the-users-slip", "what the user had wrong is named, "
                                       "though as a thing that was never so",
                     2, r"\b1874\b", limit=True),
              _two_things("only-doubted", "a statement and the other's doubt "
                                          "of it, which puts nothing right, "
-                                         "are one thing", 3, limit=True)]),
+                                         "are one thing", 3)]),
     Case("large-event", "A large event, of which twelve episodes are left "
                         "out.", _LARGE, [
         _says("still-stands", "what the event held of the episodes that are "
