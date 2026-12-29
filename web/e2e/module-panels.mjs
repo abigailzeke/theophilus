@@ -488,7 +488,7 @@ async function alike(server) {
   const panels = [
     panelOf('tides', 'Tides', 'wide', daysOf(DAYS.twelve, dayOf([thing(1, 'High tide', [8, 40, DAY + 1])], [], DAY + 1))),
     panelOf('sails', 'Sails', 'small'),
-    panelOf('moon', 'Moon', 'tall', { ...DAYS.two, shown: false }),
+    panelOf('moon', 'Moon', 'tall', { ...DAYS.two, shown: false, icon: null }),
   ]
   const TIDES = 'almanac.tides'
   const NEVER = 'module:almanac'
@@ -517,7 +517,7 @@ async function alike(server) {
   }
 
   await over(almanac(panels), async (served) => {
-    await answered(served, 'a day in one, nothing in another, and one that ships hidden', TIDES)
+    await answered(served, 'a day in one, nothing in another, and one that ships hidden and with no icon', TIDES)
     await served.offers([{ ...panels[0], ...DAYS.six }, { ...panels[1], ...DAYS.two }, panels[2]])
     await answered(served, 'another day in each', TIDES)
     await served.offers(panels)

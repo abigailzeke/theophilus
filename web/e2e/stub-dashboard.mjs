@@ -177,7 +177,7 @@ function ofService({ id, title, panels, missed, listed }, { names }) {
   // What the service has of one by now, which refuses to read one that it has no more.
   const holds = (now) => (now ? (now.fails ?? { blocks: now.days[today] ?? [] }) : { failure: 'failed' })
   return listed.map(({ icon, empty, days: _, fails: __, ...panel }) => [
-    { ...panel, id: `${id}.${panel.id}`, mark: 'tool', says: { service: title, icon, empty: empty.map((line) => line.replaceAll('{agent}', names.agent)) } },
+    { ...panel, id: `${id}.${panel.id}`, mark: 'tool', says: said({ service: title, icon, empty: empty.map((line) => line.replaceAll('{agent}', names.agent)) }) },
     tool,
     async () => why ?? holds(panels.find((each) => each.id === panel.id)),
   ])
