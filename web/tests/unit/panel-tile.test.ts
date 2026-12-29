@@ -678,7 +678,7 @@ describe('a tile of a day', () => {
 
   it('has where it is wide an hour and a title to a line, two to each row that is asked for, from what was next as it was asked for, over a line that counts the rest; and is heard by how many are left and done, and by its rows', async () => {
     const wide = await tile({ ...day(TWELVE, { total: 12 }), asked: new Date(2027, 3, 15, 8) }, 'wide')
-    expect(said(wide)).toEqual([['08:00 High tide Now', '09:30 Low tide', '14 Apr Dry the sails Now', '12:00 Fill the tank', '14:00 Meet the pilot', '5 more items · 2 done'], '10 left, 2 done.'])
+    expect(said(wide)).toEqual([['08:00 High tide Now', '09:30 Low tide', '14 Apr Dry the sails Now', '12:00 Fill the tank', '14:00 Meet the pilot', '5 more items · 2 done'], '10 more items, 2 items done.'])
     expect(said(await tile(day([{ items: [LOW] }, untimed(HULL)]), 'wide'))).toEqual([['09:30 Low tide', 'Today Paint the hull'], '2 left.'])
     const rows = [...(await tile(day([{ items: [HIGH, LOW, { ...SAILS, until: undefined }] }, untimed({ ...HULL, done: true }, thing(6, 'Sail home', { time: '2027-04-15', until: '2027-04-17' }))]), 'wide')).root.querySelectorAll('[data-slot=block-scheduled]')]
     expect(rows.map((row) => [...row.children].map((part) => part.textContent!.trim()).join(' ').replace(/[\u2068\u2069]/g, ''))).toEqual(['08:00 to 08:45, 08:00 High tide Now', '09:30, 09:30 Low tide', '14 April, 14 Apr Dry the sails', 'No time set, Today Paint the hull Done', 'Today to 17 April, Today Sail home'])

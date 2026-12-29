@@ -418,9 +418,12 @@ describe('a day in rows at a glance', () => {
 
   it('is heard, where its rows are, by how many are left and done, or that all are, and as it stands', () => {
     const standing = (given: Given) => plain(glance({ rows: 3, ...given }).standing)
-    expect([standing(day([done(HIGH), LOW], [HULL], { total: 12 })), standing(day([HIGH])), standing(day([done(HIGH)], [done(HULL)]))]).toEqual(['11 left, 1 done.', '1 left.', 'All done, 2 items.'])
-    // Of those that are not here nobody knows that they are left.
-    expect([standing(day([done(HIGH)], [done(HULL)], { total: 5 })), standing(day([done(HIGH)], [], { total: 2 }))]).toEqual(['3 more items, 2 items done.', '1 more item, 1 item done.'])
+    expect([standing(day([done(HIGH), LOW], [HULL])), standing(day([HIGH])), standing(day([done(HIGH)], [done(HULL)]))]).toEqual(['2 left, 1 done.', '1 left.', 'All done, 2 items.'])
+    // Of those that are not here nobody knows that they are left, however many of
+    // the others are done.
+    const fifty = Array.from({ length: 50 }, (_, index) => thing(index + 1, `Thing ${index + 1}`))
+    const beyond = (ended: number, total = 53) => standing(day(fifty.map((item, index) => (index < ended ? done(item) : item)), [], { total }))
+    expect([beyond(0), beyond(1), beyond(49), beyond(50), beyond(50, 51)]).toEqual(['53 more items.', '52 more items, 1 item done.', '4 more items, 49 items done.', '3 more items, 50 items done.', '1 more item, 50 items done.'])
     expect(standing({ ...day([done(HIGH), LOW]), failure: 'failed', at: new Date(2027, 3, 15, 7, 56) })).toBe('1 left, 1 done. Could not refresh. As of 20 minutes ago.')
   })
 

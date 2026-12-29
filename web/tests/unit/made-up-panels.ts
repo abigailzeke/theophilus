@@ -148,7 +148,7 @@ export function tally(panel: Given): string {
   const [first] = leading(panel)
   if (first?.kind !== 'schedule' || isStated(panel)) return ''
   const { things, count, done, left } = thingsOf(first)
-  if (left && done === things.length) return `${more(left)}, ${items(done)} done.`
+  if (count > things.length) return `${more(left)}${done ? `, ${items(done)} done` : ''}.`
   return left ? `${left} left${done ? `, ${done} done` : ''}.` : `All done, ${items(count)}.`
 }
 // Whether the state of its tool comes first; and the blocks that a glance leads

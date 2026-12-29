@@ -270,12 +270,16 @@ function finishedOf(block: ScheduleBlock): { title: string; note: string } | nul
   return left ? { title: W.dashboard.moreOf.schedule(left), note: W.dashboard.itemsDone(done) } : { title: W.dashboard.allDone, note: W.dashboard.itemsCount(block.total) }
 }
 
-// How many of a day are left and done, or what is said once all that is here is.
+// How many of a day are left and done, or what is said once all that is here is. Of
+// a day that has more than is here, of which nothing is known, it is how many more
+// there are than those done, and never that they are left.
 function tallyOf(block: ScheduleBlock): string {
   const finished = finishedOf(block)
   if (finished) return `${finished.title}, ${finished.note}`
   const { left, done } = countsOf(block)
-  return [W.dashboard.leftCount(left), done && W.dashboard.doneCount(done)].filter(Boolean).join(', ')
+  const { moreOf, itemsDone, leftCount, doneCount } = W.dashboard
+  const [sayLeft, sayDone] = block.total > itemsOf(block).length ? [moreOf.schedule, itemsDone] : [leftCount, doneCount]
+  return [sayLeft(left), done && sayDone(done)].filter(Boolean).join(', ')
 }
 
 const apart = (time: Moment | null, now: Date) => time && momentParts(time, now, W.dashboard)
