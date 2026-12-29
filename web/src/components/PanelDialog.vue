@@ -6,7 +6,14 @@
 // (lib/glance.ts): why it could not be read again and how old it is, at its
 // head; what leads it, large, where that is a state or a line alone; and its
 // blocks, each whole. A tool's state is of now and the blocks under it are
-// not, so there how old they are stands over them.
+// not, so there how old they are stands over them. One that says of itself what
+// it is while it holds nothing says that as large, under its icon, with what the
+// user can do then.
+//
+// What to do about it stands under why it could not be read: at once, where
+// asking again gets the same, or where there is nothing else to show; and else
+// once that has been asked for here and failed, from then on for as long as it is
+// so for the same reason.
 //
 // All of that passes as it is scrolled, the title too, so that however long
 // it is every block can be brought into the open. Two rows stay where they
@@ -37,6 +44,11 @@
 // have scroll margins that say so, or a key that came to either would scroll
 // the panel for it.
 //
+// Its one status line says how a read of it goes, and else what one last
+// changed in the day that it shows, since nobody would hear that otherwise, and
+// says each change once; on the page, where it would be said over whatever is read
+// there, nothing says it.
+//
 // Read for the first time, it has the shapes of what it will hold in place of
 // its blocks. Once the control at its head has gone, as the answer that fills
 // the panel takes it away, or as the panel itself goes, a focus that was on it
@@ -54,7 +66,7 @@
 // it was. It rises as it opens, so that no place is measured in the window.
 import { RotateCwIcon } from '@lucide/vue'
 import { useResizeObserver } from '@vueuse/core'
-import { computed, onUpdated, provide, reactive, shallowRef, useTemplateRef, watch } from 'vue'
+import { computed, onUpdated, provide, reactive, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { OPEN_PART, type OpenPart } from '@/components/ui/block'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogClose, DialogTitle } from '@/components/ui/dialog'
@@ -62,7 +74,7 @@ import { Glass } from '@/components/ui/glass'
 import { Spinner } from '@/components/ui/spinner'
 import { drawnBlocks, onlyLine, stateFirst, type HeldPanel } from '../lib/dashboard'
 import type { AttachedFile } from '../lib/files'
-import { asOfWords, secondLine } from '../lib/glance'
+import { asOfWords, changeSaid, secondLine } from '../lib/glance'
 import { usePanelGlance } from '../lib/panel-glance'
 import type { PanelStanding } from '../lib/panel-standing'
 import { W, isolated } from '../lib/words'
@@ -81,18 +93,44 @@ const isOfATool = computed(() => stateFirst(props.panel) !== null)
 const line = computed(() => onlyLine(props.panel))
 
 // What is said large, and the line under it: where a tool comes from, and
-// the panel's one line; or what is said of a time, and the time.
+// the panel's one line; or what is said of a time, and the time; or what the
+// panel says of itself while it holds nothing.
 const says = computed(() => {
   const { lead, kind } = glance.value
+  if (lead.kind === 'nothing' && lead.invites !== null) return { text: lead.text, line: lead.invites }
   if (lead.kind !== 'status') return line.value === null ? null : { text: line.value, line: '' }
   if (isOfATool.value) return { text: lead.text, line: [kind && D.kindOf[kind], line.value && isolated(line.value)].filter(Boolean).join(D.between) }
   return { text: lead.text, line: secondLine(lead) }
 })
 const blocks = computed(() => (line.value === null ? drawnBlocks(props.panel).slice(says.value ? 1 : 0) : []))
 const age = computed(() => glance.value.asOf && asOfWords(glance.value.asOf, props.now))
+
+// What was last changed in it, said until something is again, or until `status` says
+// anything, and not again after that. A reading that changed nothing leaves it
+// there, since that may follow at once on the one that did, before it was heard. A
+// line that comes to say what it says already is not heard, so a change in the words
+// of the one before it ends in a space, which nobody hears.
+const changed = ref('')
+const ANEW = '\u00a0'
+watch(() => props.panel, (panel, before) => {
+  if (panel.blocks === before.blocks) return
+  const words = changeSaid(before, panel)
+  if (words) changed.value = words === changed.value ? words + ANEW : words
+})
+watch(status, (words) => {
+  if (words) changed.value = ''
+})
 // Whether `status` says why, which is then at the head for the eye alone, so
 // that it is heard once.
 const isWhySaid = computed(() => glance.value.failure !== null && status.value === glance.value.failure)
+
+// Whether it was asked for again here for nothing; and what is to be done then.
+const isTried = ref(false)
+watch([isWhySaid, () => glance.value.failure], ([isSaid, why], [, before]) => (isTried.value = isSaid || (isTried.value && why !== null && why === before)), { immediate: true })
+const advice = computed(() => {
+  const { advice } = glance.value
+  return advice && (advice.atOnce || isTried.value || !props.panel.blocks.length) ? advice.says : null
+})
 
 // Whether more than STILL points of it have passed under the row at its head,
 // and under the one at its foot; and what of it is in the open.
@@ -159,9 +197,10 @@ const FADE = 'absolute inset-x-0 [--whole:calc(100%-var(--half)*2)] from-popover
       <div ref="content" class="flex flex-col">
         <div data-testid="panel-head" :class="['px-4 pt-5 pb-3.5', hasControl ? 'pr-(--beside) md:pr-[calc(var(--beside)*2)]' : 'md:pr-(--beside)']">
           <DialogTitle ref="title"><bdi>{{ panel.title }}</bdi></DialogTitle>
-          <p data-testid="panel-status" class="sr-only" role="status">{{ status }}</p>
-          <p v-if="glance.failure" data-testid="panel-why" class="text-sm text-destructive wrap-anywhere"><span :aria-hidden="isWhySaid || undefined">{{ glance.failure }}</span> <span v-if="age && !isOfATool" class="text-muted-foreground">{{ age }}</span></p>
+          <p data-testid="panel-status" class="sr-only" role="status">{{ status || changed }}</p>
+          <p v-if="glance.failure" data-testid="panel-why" class="text-sm text-destructive wrap-anywhere"><span :aria-hidden="isWhySaid || undefined">{{ glance.failure }}</span> <span v-if="age && !isOfATool" class="inline-block text-muted-foreground">{{ age }}</span></p>
           <p v-else-if="age && !isOfATool" data-testid="panel-age" class="text-sm text-muted-foreground">{{ age }}</p>
+          <p v-if="advice" data-testid="panel-advice" class="mt-1 text-sm text-pretty text-muted-foreground wrap-anywhere"><bdi>{{ advice }}</bdi></p>
         </div>
         <!-- Heard after why it is there, and drawn at the head, taking no room
              there. From a tablet's width what closes the panel stands on it. -->
@@ -172,12 +211,12 @@ const FADE = 'absolute inset-x-0 [--whole:calc(100%-var(--half)*2)] from-popover
 
         <PanelShapes v-if="isFirstRead" :awaits="panel.awaits" :rows="panel.rows ?? undefined" />
         <template v-else>
-          <PanelSays v-if="says" :mark="glance.mark" :kind="glance.kind" :ground="glance.ground" :text="says.text" :line="says.line" :old="glance.old" />
+          <PanelSays v-if="says" :mark="glance.mark" :kind="glance.kind" :icon="glance.icon" :ground="glance.ground" :text="says.text" :line="says.line" :old="glance.old" />
           <div v-if="blocks.length" :class="says && 'border-t border-border-subtle'">
             <p v-if="age && isOfATool" data-testid="panel-age" class="px-4 pt-3 text-sm text-muted-foreground">{{ age }}</p>
             <div class="divide-y divide-border-subtle"><DashboardBlock v-for="(block, index) in blocks" :key="index" :block="block" :now="now" :agent="agent" :takes-replies="takesReplies" :quoted="quoted" :old="panel.failure !== null" opens @reply="(number) => emit('reply', number)" @view="(file) => emit('view', file)" @read="(file) => emit('read', file, scroller().scrollTop)" /></div>
           </div>
-          <p v-else-if="glance.lead.kind === 'nothing' && glance.failure === null" data-testid="panel-nothing" class="px-4 pt-1 text-sm text-muted-foreground">{{ D.nothing }}</p>
+          <p v-else-if="!says && glance.lead.kind === 'nothing' && glance.failure === null" data-testid="panel-nothing" class="px-4 pt-1 text-sm text-muted-foreground">{{ D.nothing }}</p>
         </template>
 
         <!-- The room under the last block is the row's. On a phone the end of

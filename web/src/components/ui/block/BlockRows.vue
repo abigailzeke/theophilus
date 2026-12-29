@@ -1,15 +1,14 @@
 <script setup lang="ts" generic="T">
 import type { HTMLAttributes } from 'vue'
-import { ChevronRightIcon } from '@lucide/vue'
 import { computed } from 'vue'
 import { ItemGroup } from '@/components/ui/item'
 import { cn } from '@/lib/utils'
-import { ROW_SHADE } from '.'
+import BlockMore from './BlockMore.vue'
 
 // The rows of a block that has several, split by hairlines from the start
 // of their words to their end: all of them, or, with `most`, the first of
-// them, and then one row more, a control, which says what is left out, by
-// `rest`, and says by `more` that it was pressed. Each row is its caller's,
+// them, and then one row more, a control (BlockMore.vue), which says what is left
+// out, by `rest`, and says by `more` that it was pressed. Each row is its caller's,
 // in the slot, with its item and its place, and known by what `keyOf` gives of
 // both, so that one that leaves takes its own element with it and the focus
 // stays where it was.
@@ -45,18 +44,8 @@ const shown = computed(() => props.items.slice(0, props.most))
         <slot :item="item" :index="index" />
       </template>
     </ItemGroup>
-    <!-- It stands over whatever covers the card the block is in, as a row
-         that can be pressed does. -->
-    <button
-      v-if="shown.length < items.length"
-      data-slot="block-more"
-      type="button"
-      class="relative z-2 flex min-h-11 w-full shrink-0 items-center justify-between gap-3 text-left text-control font-medium after:-inset-x-2.5"
-      :class="ROW_SHADE"
-      @click="emit('more')"
-    >
+    <BlockMore v-if="shown.length < items.length" @click="emit('more')">
       {{ rest }}
-      <span class="grid size-face place-items-center text-muted-foreground"><ChevronRightIcon class="size-icon" aria-hidden="true" /></span>
-    </button>
+    </BlockMore>
   </div>
 </template>

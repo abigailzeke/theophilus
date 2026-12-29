@@ -1,7 +1,8 @@
 // A panel at a glance (lib/glance.ts): what leads it, what follows that, its
 // rows, how many things in it wait, whether it could be read and how old it
 // is, its ground, whether it is quiet, its times, and the sentence a screen reader hears of it,
-// whole and without the panel's own words; each by what the panel holds and never by
+// whole and without the panel's own words; a day in rows, by this device's clock, and
+// what a panel of a service says while it holds nothing and where it could not be read; each by what the panel holds and never by
 // which panel it is, which is held over panels made up as the test runs
 // (made-up-panels.ts), of tools the App has never heard of. That the code names none of the panels
 // the server ships is dashboard-names.test.ts's to hold.
@@ -11,13 +12,13 @@ import { drawnBlocks, panelsOf } from '../../src/lib/dashboard'
 import { asOfWords, glanceOf, type Glance } from '../../src/lib/glance'
 import { KINDS, MARKS } from '../../src/lib/panel-mark'
 import { bannerFor } from '../../src/lib/store'
-import { NOW, UNHEARD, cause, failed, madeUp, rowsOf, rule, strangeWords, type Given } from './made-up-panels'
+import { NOW, UNHEARD, cause, failed, madeUp, rowsOf, rule, strangeWords, tally, type Given } from './made-up-panels'
 
 const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute).toISOString()
 
 const panel = (given: Given) => panelsOf({ panels: [{ id: 'one', title: 'One', tool: null, state: null, shown: true, failure: null, blocks: [], ...given }] })![0]
 // Read once before, unless the test says that it never was.
-const glance = ({ at = NOW, unanswered = false, ...given }: Given): Glance => glanceOf({ ...panel(given), at: at as Date | null, unanswered: unanswered as boolean }, NOW)
+const glance = ({ at = NOW, now = NOW, unanswered = false, ...given }: Given): Glance => glanceOf({ ...panel(given), at: at as Date | null, asked: (at as Date | null) ?? NOW, unanswered: unanswered as boolean }, now as Date)
 const list = (lead: string | null, ...items: Given[]) => glance({ lead, blocks: [{ kind: 'list', items }] })
 const status = (more: Given = {}) => ({ kind: 'status', tone: 'good', text: 'Updated', ...more })
 const text = (line: string) => ({ kind: 'text', text: line })
@@ -93,7 +94,7 @@ describe('what leads a panel at a glance', () => {
     expect(glance({})).toMatchObject({ lead: { kind: 'nothing', text: 'Nothing to show.' }, cause: null, failure: null, sentence: 'Nothing to show.' })
     const found = (at: Date | null) => ['memory_unavailable', 'queue_unread', 'failed', 'constructor'].map((failure) => glance({ failure, at })).map(({ lead, cause, failure, sentence }) => [lead, cause, failure, sentence])
     for (const [at, says] of [[null, 'Could not load.'], [NOW, 'Could not refresh.']] as const) {
-      expect(found(at)).toEqual(['The memory is unavailable.', 'The work queue cannot be read.', null, null].map((why) => [{ kind: 'nothing', text: says }, why, why ?? says, why ?? says]))
+      expect(found(at)).toEqual(['The memory is unavailable.', 'The work queue cannot be read.', null, null].map((why) => [{ kind: 'nothing', text: says, invites: null }, why, why ?? says, why ?? says]))
     }
   })
 
@@ -315,7 +316,7 @@ describe('a panel of a tool the App has never heard of', { timeout: 60_000 }, ()
       const told = JSON.stringify(given)
       expect(found.lead, told).toMatchObject(rule(given))
       expect([found.title, found.mark, found.kind], told).toEqual([given.title, MARKS.find((mark) => mark === given.mark) ?? 'tool', KINDS.find((kind) => kind === given.kind) ?? null])
-      expect([found.rows, found.count], told).toEqual([rowsOf(given)?.rows.length ?? null, given.count ?? null])
+      expect([found.rows, found.count], told).toEqual([rowsOf(given)?.most ?? null, given.count ?? null])
       expect([found.failure, found.cause, found.wasRead], told).toEqual([failed(given), cause(given), given.at !== null])
     }
   })
@@ -332,9 +333,149 @@ describe('a panel of a tool the App has never heard of', { timeout: 60_000 }, ()
       const age = isAged ? sentence.slice(sentence.lastIndexOf('As of ')) : ''
       const ends = [failure, age].filter(Boolean).join(' ')
       expect([sentence.startsWith(begins), sentence.endsWith(ends), /^(?:As of [\w ]+\.)?$/.test(age)], told).toEqual([true, true, true])
-      expect(standing, told).toBe([begins, ends].filter(Boolean).join(' '))
+      expect(standing, told).toBe([begins, tally(given), ends].filter(Boolean).join(' '))
       expect(strangeWords(given, sentence.replace(failed(given) ?? '\0', ' ')), told).toEqual([])
       expect(sentence.endsWith('.'), told).toBe(true)
     }
+  })
+})
+
+// A day of a tool nobody has heard of, on Thursday 15 April.
+const thing = (number: number, title: string, more: Given = {}): Given => ({ number, title, ...more })
+const HIGH = thing(1, 'High tide', { time: at(15, 8), until: at(15, 8, 45) })
+const LOW = thing(2, 'Low tide', { time: at(15, 9, 30) })
+const SAILS = thing(3, 'Dry the sails', { time: at(14, 9), until: at(17, 12) })
+const HULL = thing(4, 'Paint the hull')
+const UNTIMED = 'No time set'
+const day = (items: Given[], untimed: Given[] = [], more: Given = {}): Given => ({ blocks: [{ kind: 'schedule', day: '2027-04-15', total: items.length + untimed.length, groups: [...(items.length ? [{ items }] : []), ...(untimed.length ? [{ title: UNTIMED, items: untimed }] : [])], ...more }] })
+const done = (item: Given): Given => ({ ...item, done: true })
+const clock = (hour: number, minute = 0, on = 15) => ({ now: new Date(2027, 3, on, hour, minute) })
+
+describe('a day in rows at a glance', () => {
+  const led = (given: Given) => {
+    const { lead, more, after } = glance(given)
+    return [lead.kind === 'turn' ? [lead.when, lead.title, lead.note] : lead, more, after.map(({ title, name }) => [name, title])]
+  }
+
+  it('is led by what is under way, over until when, and what is left follows it, each by its hour, the day it began on or its group’s title', () => {
+    expect(led({ ...day([HIGH, LOW, SAILS], [HULL], { total: 12 }) })).toEqual([['Now', 'High tide', 'Until 08:45'], 11, [['09:30', 'Low tide'], ['14 Apr', 'Dry the sails'], [UNTIMED, 'Paint the hull']]])
+    expect(says(day([HIGH, LOW], [HULL], { total: 10 }))).toBe('High tide, now, until 08:45. 9 more.')
+  })
+
+  it('is led, from its end on, by what is next, by its hour, and by one with no end once that has begun, and never as if that were under way', () => {
+    const given = day([HIGH, LOW], [HULL])
+    expect([clock(8, 44), clock(8, 45), clock(9, 30), clock(23)].map((now) => led({ ...given, ...now })[0])).toEqual([['Now', 'High tide', 'Until 08:45'], ['09:30', 'Low tide', null], ['09:30', 'Low tide', null], ['09:30', 'Low tide', null]])
+    // What is past and not done is left still.
+    expect(says({ ...given, ...clock(9) })).toBe('Low tide, at 09:30. 2 more.')
+  })
+
+  it('is led, of those under way together, by the one that began last, and what is left follows it, the longer among it', () => {
+    const KEY = thing(5, 'Collect the spare key', { time: at(15, 9, 30), until: at(15, 10) })
+    const given = { ...day([SAILS, HIGH, KEY], [HULL]), ...clock(9, 40) }
+    expect([led(given), says(given)]).toEqual([[['Now', 'Collect the spare key', 'Until 10:00'], 3, [['14 Apr', 'Dry the sails'], [UNTIMED, 'Paint the hull']]], 'Collect the spare key, now, until 10:00. 3 more.'])
+    // It leads the same, by its hour, where the day could not be read again.
+    expect(led({ ...given, failure: 'failed', at: new Date(2027, 3, 15, 9, 35) })[0]).toEqual(['09:30', 'Collect the spare key', null])
+  })
+
+  it('says of one that ends at midnight that it does by its hour, and not by the day that begins then', () => {
+    const given = { ...day([thing(5, 'Night watch', { time: at(15, 22), until: at(16, 0) })]), ...clock(23) }
+    expect([led(given)[0], says(given)]).toEqual([['Now', 'Night watch', 'Until 00:00'], 'Night watch, now, until 00:00.'])
+  })
+
+  it('has of a thing of several days that it is under way, until the day it ends on, or else the day it began on, whether it has an hour or a date alone', () => {
+    expect([led(day([SAILS]))[0], says(day([SAILS, LOW]))]).toEqual([['Now', 'Dry the sails', 'Until 17 Apr'], 'Dry the sails, now, until 17 April. 1 more.'])
+    const open = { ...SAILS, until: undefined }
+    expect([led(day([open]))[0], says(day([open, LOW]))]).toEqual([['14 Apr', 'Dry the sails', null], 'Dry the sails, 14 April. 1 more.'])
+    const dates = { ...SAILS, time: '2027-04-14', until: '2027-04-17' }
+    expect([led(day([dates]))[0], says(day([dates]))]).toEqual([['14 Apr', 'Dry the sails', null], 'Dry the sails, 14 April.'])
+    // On its first day a date alone is no more than that it has no hour.
+    expect(led(day([], [{ ...dates, time: '2027-04-15' }]))[0]).toEqual([null, 'Dry the sails', UNTIMED])
+  })
+
+  it('is led by one with no hour by its title, over its group’s where that has one', () => {
+    expect([led(day([], [HULL, thing(5, 'Order the rope')])), says(day([], [HULL]))]).toEqual([[[null, 'Paint the hull', UNTIMED], 1, [[UNTIMED, 'Order the rope']]], 'Paint the hull, No time set.'])
+    expect([led(day([HULL]))[0], says(day([HULL]))]).toEqual([[null, 'Paint the hull', null], 'Paint the hull.'])
+  })
+
+  it('says that all of it is done where no more is left than is there, and else how many more there are', () => {
+    expect([led(day([done(HIGH)], [done(HULL)])), says(day([done(HIGH)], [done(HULL)]))]).toEqual([[[null, 'All done', '2 items'], 0, []], 'All done, 2 items.'])
+    expect([led(day([done(HIGH)], [done(HULL)], { total: 5 })), says(day([done(HIGH)], [done(HULL)], { total: 5 }))]).toEqual([[[null, '3 more items', '2 items done'], 0, []], '3 more items, 2 items done.'])
+    expect(says(day([done(HIGH)]))).toBe('All done, 1 item.')
+  })
+
+  it('says of nothing that it is under way where it could not be read again, and leads by its hour, with its age', () => {
+    const old = { failure: 'failed', at: new Date(2027, 3, 15, 7, 56) }
+    expect([led({ ...day([HIGH, LOW]), ...old })[0], says({ ...day([HIGH, LOW]), ...old })]).toEqual([['08:00', 'High tide', null], 'High tide, at 08:00. 1 more. Could not refresh. As of 20 minutes ago.'])
+    expect(led({ ...day([SAILS]), ...old })[0]).toEqual(['14 Apr', 'Dry the sails', null])
+  })
+
+  it('has the rows that its panel asks for however few it has, and none where it asks for none or its day could not be read again and has ended', () => {
+    const rows = (given: Given) => glance({ rows: 3, ...given }).rows
+    expect([rows(day([HIGH])), rows(day([HIGH, LOW, SAILS], [HULL])), rows({ ...day([HIGH]), rows: null }), rows({ ...day([HIGH]), failure: 'failed' }), rows({ ...day([HIGH]), failure: 'failed', ...clock(0, 0, 16) })]).toEqual([3, 3, null, 3, null])
+    // Those of a list that comes first are the list's.
+    expect(rows({ blocks: [{ kind: 'list', items: CALENDAR.slice(0, 2) }, ...(day([HIGH]).blocks as Given[])] })).toBe(2)
+  })
+
+  it('is heard, where its rows are, by how many are left and done, or that all are, and as it stands', () => {
+    const standing = (given: Given) => plain(glance({ rows: 3, ...given }).standing)
+    expect([standing(day([done(HIGH), LOW], [HULL])), standing(day([HIGH])), standing(day([done(HIGH)], [done(HULL)]))]).toEqual(['2 left, 1 done.', '1 left.', 'All done, 2 items.'])
+    // Of those that are not here nobody knows that they are left, however many of
+    // the others are done.
+    const fifty = Array.from({ length: 50 }, (_, index) => thing(index + 1, `Thing ${index + 1}`))
+    const beyond = (ended: number, total = 53) => standing(day(fifty.map((item, index) => (index < ended ? done(item) : item)), [], { total }))
+    expect([beyond(0), beyond(1), beyond(49), beyond(50), beyond(50, 51)]).toEqual(['53 more items.', '52 more items, 1 item done.', '4 more items, 49 items done.', '3 more items, 50 items done.', '1 more item, 50 items done.'])
+    expect(standing({ ...day([done(HIGH), LOW]), failure: 'failed', at: new Date(2027, 3, 15, 7, 56) })).toBe('1 left, 1 done. Could not refresh. As of 20 minutes ago.')
+  })
+
+  it('is, once its day has ended and it could not be read again, that it could not, and why, with its age and none of it; and stays as it was while that is only awaited, or where its day has yet to come', () => {
+    const late = { ...day([HIGH, LOW]), at: new Date(2027, 3, 15, 22), service: 'Almanac', failure: 'service_unavailable', reason: 'no_answer', ...clock(8, 0, 16) }
+    expect(glance(late)).toMatchObject({ lead: { kind: 'nothing', text: 'Could not refresh.' }, after: [], more: 0, cause: '\u2068Almanac\u2069 is not responding.', age: '10h ago' })
+    expect(says(late)).toBe('Almanac is not responding. As of 10 hours ago.')
+    expect(led({ ...late, failure: null, reason: null })[0]).toEqual(['09:30', 'Low tide', null])
+    expect(led({ ...late, ...clock(23, 0, 14) })[0]).toEqual(['08:00', 'High tide', null])
+  })
+
+  it('has its things’ titles isolated, and its group’s, so that a mark of direction in one turns nothing beside it', () => {
+    expect([glance(day([HIGH, LOW])).sentence, glance(day([], [HULL])).sentence]).toEqual(['\u2068High tide\u2069, now, until 08:45. 1 more.', '\u2068Paint the hull\u2069, \u2068No time set\u2069.'])
+    expect(says(day([thing(1, 'Is it high tide?', { time: at(15, 9) })]))).toBe('Is it high tide? At 09:00.')
+  })
+})
+
+describe('a panel of a service at a glance', () => {
+  const EMPTY = ['No tides today.', 'Tell Lark where you sail.']
+  const of = (reason: string | null, more: Given = {}) => glance({ service: 'Almanac', empty: EMPTY, failure: 'service_unavailable', reason, at: null, ...more })
+
+  it('says while it holds nothing its own two lines, or the App’s where it has none, with its icon', () => {
+    expect(glance({ empty: EMPTY, icon: 'data:image/svg+xml;base64,AAAA' })).toMatchObject({ lead: { kind: 'nothing', text: EMPTY[0], invites: EMPTY[1] }, icon: 'data:image/svg+xml;base64,AAAA', sentence: `\u2068${EMPTY[0]}\u2069 \u2068${EMPTY[1]}\u2069` })
+    expect(glance({})).toMatchObject({ lead: { kind: 'nothing', text: 'Nothing to show.', invites: null }, icon: null, sentence: 'Nothing to show.' })
+    expect(glance({ empty: ['No tides', 'Tell Lark'] }).sentence).toBe('\u2068No tides\u2069. \u2068Tell Lark\u2069.')
+    expect(glance({ empty: EMPTY, ...day([HIGH]) }).lead.kind).toBe('turn')
+  })
+
+  it('says why it could not be read by each reason, with the service’s title in it, and what to do: at once where asking again gets the same', () => {
+    const REINSTALL = 'If this continues, reinstall Theophilus. Your data is kept.'
+    const said = (reason: string, more: Given = {}) => {
+      const { lead, cause, failure, advice } = of(reason, more)
+      return [lead.kind === 'nothing' && lead.text, plain(failure!), cause === failure, advice]
+    }
+    expect(['no_answer', 'key_missing', 'key_refused', 'not_understood'].map((reason) => said(reason))).toEqual([
+      ['Could not load.', 'Almanac is not responding.', true, { says: REINSTALL, atOnce: false }],
+      ['Could not load.', 'The key for Almanac is missing.', true, { says: REINSTALL, atOnce: true }],
+      ['Could not load.', 'Almanac refused the key from Theophilus.', true, { says: REINSTALL, atOnce: true }],
+      ['Could not load.', 'The response from Almanac could not be read.', true, { says: REINSTALL, atOnce: true }],
+    ])
+    // Of a store it is what the service itself says, or nothing.
+    expect(said('store_unavailable', { why: 'Its file is locked.' })).toEqual(['Could not load.', 'Almanac cannot use its data.', true, { says: 'Its file is locked.', atOnce: true }])
+    expect(said('store_unavailable')).toEqual(['Could not load.', 'Almanac cannot use its data.', true, null])
+    expect(of('no_answer').failure).toBe('\u2068Almanac\u2069 is not responding.')
+    // Read before, it says so, with what it held.
+    expect(said('no_answer', { at: NOW })[0]).toBe('Could not refresh.')
+    expect(plain(of('no_answer', { at: NOW, ...day([LOW]) }).sentence)).toBe('Low tide, at 09:30. Almanac is not responding. As of just now.')
+  })
+
+  it('says no more than that it could not be read of a reason it has no words for, of a fault that has none, and of one with no service, and of the App’s own that the server does not answer', () => {
+    const said = ({ failure, advice, cause }: Glance) => [failure, advice, cause]
+    for (const given of [of('of a later version'), of('constructor'), of(null), of('no_answer', { service: null }), of(null, { failure: 'failed' }), of('no_answer', { failure: 'failed' })]) expect(said(given)).toEqual(['Could not load.', null, null])
+    expect(said(of(null, { failure: 'unreachable', unanswered: true }))).toEqual(['The server is not responding.', null, 'The server is not responding.'])
   })
 })

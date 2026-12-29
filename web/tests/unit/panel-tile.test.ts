@@ -2,7 +2,8 @@
 // control, heard by the title and the glance's sentence, that only says it
 // was pressed; what it draws of each kind of thing that leads; its head,
 // with how many things wait and how old it is; how high it stands, whatever its
-// panel holds; its rows, and what a press on one says; a panel being
+// panel holds; its rows, and what a press on one says; a day in rows, at each size and
+// from one to the next, and what a panel of a service says for itself; a panel being
 // read for the first time, one that could not be read again and one that
 // could not be loaded; and that the failure's mark is on those two alone.
 // That any tool at all is drawn is held by panel-unheard.ts, and how a tile looks in a browser, by e2e/kit.mjs.
@@ -25,7 +26,7 @@ afterEach(() => {
   made = null
 })
 
-async function tile(given: Parameters<typeof heldPanel>[0], size?: PanelSize, more: { agent?: string; takesReplies?: boolean; quoted?: number[]; told?: boolean; across?: number } = {}) {
+async function tile(given: Parameters<typeof heldPanel>[0], size?: PanelSize, more: { agent?: string; takesReplies?: boolean; quoted?: number[]; told?: boolean; across?: number; now?: Date } = {}) {
   made?.unmount()
   const held = (one: Parameters<typeof heldPanel>[0]) => heldPanel({ ...(size ? { size } : {}), ...one })
   const panel = shallowRef<HeldPanel>(held(given))
@@ -90,6 +91,7 @@ describe('how high a tile stands', () => {
   const HEIGHTS: [rows: number | null, Record<PanelSize, number>][] = [[null, { small: 2, wide: 2, tall: 4 }], [1, { small: 2, wide: 2, tall: 4 }], [3, { small: 2, wide: 4, tall: 4 }], [5, { small: 2, wide: 6, tall: 4 }]]
   const items = (count: number): Given => list('title', ...Array.from({ length: count }, (_, at) => ({ title: `Item ${at}` })))
   const LINE = { blocks: [{ kind: 'text', text: 'No files yet.' }] }
+  const dayOf = (count: number): Given => ({ blocks: [{ kind: 'schedule', day: '2027-04-15', total: count, groups: [{ items: Array.from({ length: count }, (_, at) => ({ number: at + 1, title: `Thing ${at}` })) }] }] })
   // What each may be as it is read, one read after another, and how many of
   // its rows a wide tile then has.
   const READ: [string, (rows: number) => Given, (rows: number) => number | null][] = [
@@ -103,6 +105,13 @@ describe('how high a tile stands', () => {
     ['not read again', (rows) => ({ failure: 'failed', ...items(rows) }), (rows) => rows],
     ['of a tool that is only there', () => ({ tool: 'a', state: 'connected', ...LINE }), () => null],
     ['of a tool that wants the user', (rows) => ({ tool: 'a', state: 'needs sign-in', ...items(rows) }), () => null],
+    // Two of a day's things stand in the room of one row, the last of them on the
+    // line that counts the rest.
+    ['a day with one thing in it', () => dayOf(1), () => 1],
+    ['a day with as many as there is room for', (rows) => dayOf(rows * 2), (rows) => rows * 2],
+    ['a day with more', (rows) => dayOf(rows * 2 + 5), (rows) => rows * 2 - 1],
+    ['a day not read again', (rows) => ({ failure: 'failed', ...dayOf(rows * 2 + 5) }), (rows) => rows * 2 - 1],
+    ['a day with nothing in it', () => ({ service: 'Almanac', empty: ['No tides today.', 'Tell Lark where you sail.'] }), () => null],
   ]
 
   it.each(HEIGHTS)('is, of a panel that asks for %s rows, one height at each size, whatever a read gives it, and the tile is as high as a wall is told', async (rows, heights) => {
@@ -644,5 +653,151 @@ describe('a tile whose panel could not be read again', () => {
     expect([part('tile-status')!.textContent, part('tile-lead')]).toEqual([`${isolated('Mine')} is loading`, null])
     await becomes(never)
     expect([part('tile-status')!.textContent, lead()]).toEqual(['The memory is unavailable.', ['Could not load.', 'The memory is unavailable.']])
+  })
+})
+
+// A day of a tool nobody has heard of, on Thursday 15 April at 08:16.
+const thing = (number: number, title: string, more: Given = {}): Given => ({ number, title, ...more })
+const HIGH = thing(1, 'High tide', { time: at(15, 8), until: at(15, 8, 45) })
+const LOW = thing(2, 'Low tide', { time: at(15, 9, 30) })
+const SAILS = thing(3, 'Dry the sails', { time: at(14, 9), until: at(17, 12) })
+const HULL = thing(4, 'Paint the hull')
+const untimed = (...items: Given[]): Given => ({ title: 'No time set', items })
+const day = (groups: Given[], more: Given = {}): Given => ({ rows: 3, blocks: [{ kind: 'schedule', day: '2027-04-15', total: groups.flatMap(({ items }) => items as Given[]).length, groups, ...more }] })
+const TWELVE = [{ items: [thing(9, 'Moor', { time: at(15, 7), until: at(15, 7, 30), done: true }), HIGH, LOW, SAILS, thing(5, 'Fill the tank', { time: at(15, 12) }), thing(6, 'Meet the pilot', { time: at(15, 14) }), thing(7, 'Cast off', { time: at(15, 16) })] }, untimed(HULL, thing(8, 'Order the rope', { done: true }))]
+const EMPTY = { service: 'Almanac', empty: ['No tides today.', 'Tell Lark where you sail.'], rows: 3 }
+const DOWN = { failure: 'service_unavailable', reason: 'no_answer', at: new Date(2027, 3, 15, 7, 56) }
+
+describe('a tile of a day', () => {
+  // What a tile says of it: its rows, or what leads it with what follows that;
+  // and what it is heard by, less its title.
+  const said = ({ root, part, lead }: Awaited<ReturnType<typeof tile>>) => [
+    part('tile-rows') ? [...root.querySelectorAll('[data-slot=block-scheduled], [data-slot=block-more]')].map((row) => drawnRuns(row).join(' ')) : lead(),
+    part('tile-title')!.getAttribute('aria-label')!.replace(/[\u2068\u2069]/g, '').replace(/^One: /, ''),
+  ]
+
+  it('has where it is wide an hour and a title to a line, two to each row that is asked for, from what was next as it was asked for, over a line that counts the rest; and is heard by how many are left and done, and by its rows', async () => {
+    const wide = await tile({ ...day(TWELVE, { total: 12 }), asked: new Date(2027, 3, 15, 8) }, 'wide')
+    expect(said(wide)).toEqual([['08:00 High tide Now', '09:30 Low tide', '14 Apr Dry the sails Now', '12:00 Fill the tank', '14:00 Meet the pilot', '5 more items · 2 done'], '10 more items, 2 items done.'])
+    expect(said(await tile(day([{ items: [LOW] }, untimed(HULL)]), 'wide'))).toEqual([['09:30 Low tide', 'Today Paint the hull'], '2 left.'])
+    const rows = [...(await tile(day([{ items: [HIGH, LOW, { ...SAILS, until: undefined }] }, untimed({ ...HULL, done: true }, thing(6, 'Sail home', { time: '2027-04-15', until: '2027-04-17' }))]), 'wide')).root.querySelectorAll('[data-slot=block-scheduled]')]
+    expect(rows.map((row) => [...row.children].map((part) => part.textContent!.trim()).join(' ').replace(/[\u2068\u2069]/g, ''))).toEqual(['08:00 to 08:45, 08:00 High tide Now', '09:30, 09:30 Low tide', '14 April, 14 Apr Dry the sails', 'No time set, Today Paint the hull Done', 'Today to 17 April, Today Sail home'])
+    expect(rows.every((row) => row.querySelector('[aria-hidden=true][data-slot=block-when]'))).toBe(true)
+  })
+
+  it('says by the row under its rows how many are done, of what, where no more than those is left', async () => {
+    const { root } = await tile(day([{ items: [thing(8, 'Read the forecast', { time: at(15, 6), until: at(15, 6, 30), done: true }), ...(TWELVE[0]!.items as Given[]).filter(({ title }) => title !== SAILS.title)] }]), 'wide')
+    expect([...root.querySelectorAll('[data-slot=block-scheduled], [data-slot=block-more]')].map((row) => drawnRuns(row).join(' '))).toEqual(['08:00 High tide Now', '09:30 Low tide', '12:00 Fill the tank', '14:00 Meet the pilot', '16:00 Cast off', '2 items done'])
+  })
+
+  it('has each title in the direction that it is written in by itself, so that a long one is cut at its end, and at the left of its column, in a row and where it leads', async () => {
+    const TITLE = 'לקרוא את התחזית'
+    const given = day([{ items: [thing(1, TITLE, { time: at(15, 9) }), LOW] }])
+    // What stands in an element that is isolated by itself, as a bdi, counts for
+    // nothing in the direction of one round it.
+    const stands = (title: Element) => [title.getAttribute('dir'), title.childElementCount, title.classList.contains('text-left')]
+    expect([...(await tile(given, 'wide')).root.querySelectorAll('[data-slot=block-what]')].map(stands)).toEqual([['auto', 0, true], ['auto', 0, true]])
+    for (const [size, one] of [['small', given], ['tall', given], ['small', day([untimed(thing(1, TITLE))])]] as const) {
+      const { part } = await tile(one, size)
+      expect([...part('tile-lead')!.querySelectorAll('*')].filter((each) => each.textContent!.trim() === TITLE).map(stands)).toEqual([['auto', 0, true]])
+    }
+  })
+
+  it('has on a wall of one column half as many, each of two lines', async () => {
+    const { root } = await tile(day(TWELVE), 'wide', { across: 1 })
+    expect([root.querySelectorAll('[data-slot=block-scheduled]').length, root.querySelector('[data-slot=block-more]')!.textContent!.trim(), root.querySelector('[data-slot=block-when]')!.classList.contains('col-span-full')]).toEqual([2, '5 more items · 2 done', true])
+    expect((await tile(day([{ items: [LOW] }, untimed(HULL)]), 'wide', { across: 1 })).root.querySelector('[data-slot=block-more]')).toBeNull()
+  })
+
+  it('has where it is small or tall, or wide with no rows asked for, what leads, large, how many more are left, and, tall, what follows', async () => {
+    const twelve = day(TWELVE, { total: 12 })
+    const heard = 'High tide, now, until 08:45. 9 more.'
+    expect(said(await tile(twelve))).toEqual([['Now', 'High tide', 'Until 08:45', '·', '9 more'], heard])
+    expect(said(await tile({ ...twelve, rows: null }, 'wide'))).toEqual([['Now', 'High tide', 'Until 08:45', '·', '9 more'], heard])
+    expect(said(await tile(twelve, 'tall'))).toEqual([['Now', 'High tide', 'Until 08:45', '·', '9 more', '09:30', 'Low tide', '14 Apr', 'Dry the sails', '12:00', 'Fill the tank', '14:00', 'Meet the pilot', '16:00', 'Cast off', 'No time set', 'Paint the hull'], heard])
+    expect(said(await tile(day([{ items: [SAILS] }]), 'tall'))).toEqual([['Now', 'Dry the sails', 'Until 17 Apr'], 'Dry the sails, now, until 17 April.'])
+    expect(said(await tile(day([{ items: [LOW] }, untimed(HULL)])))).toEqual([['09:30', 'Low tide', '1 more'], 'Low tide, at 09:30. 1 more.'])
+    expect(said(await tile(day([untimed(HULL, LOW)])))).toEqual([['Paint the hull', 'No time set', '·', '1 more'], 'Paint the hull, No time set. 1 more.'])
+    expect(said(await tile(day([{ items: [{ ...HIGH, done: true }] }])))).toEqual([['All done', '1 item'], 'All done, 1 item.'])
+  })
+
+  it('says what is under way by the clock, and begins its rows by when it was asked for, so that they stay as it turns', async () => {
+    const given = { ...day(TWELVE), asked: new Date(2027, 3, 15, 8, 16) }
+    const { root, given: with_ } = await tile(given, 'wide')
+    const rows = () => [...root.querySelectorAll<HTMLElement>('[data-slot=block-scheduled]')].map((row) => [drawnRuns(row)[1], row.dataset.stands ?? null])
+    const before = rows()
+    await with_({ now: new Date(2027, 3, 15, 8, 45) })
+    expect([before[0], rows()[0], rows().map(([title]) => title)]).toEqual([['High tide', 'now'], ['High tide', null], before.map(([title]) => title)])
+    // What is under way still leads then, and else what is next.
+    const small = await tile(given)
+    await small.given({ now: new Date(2027, 3, 15, 8, 45) })
+    expect(small.lead()).toEqual(['Now', 'Dry the sails', 'Until 17 Apr', '·', '6 more'])
+    const two = await tile(day([{ items: [HIGH, LOW] }]))
+    await two.given({ now: new Date(2027, 3, 15, 8, 45) })
+    expect(two.lead()).toEqual(['09:30', 'Low tide', '1 more'])
+  })
+
+  it('keeps the day last read while it could not be read again, with its age, and with nothing under way, and none of it once that day has ended', async () => {
+    const kept = { ...EMPTY, ...day(TWELVE), ...DOWN }
+    const drawn = []
+    for (const size of PANEL_SIZES) {
+      const { root, part } = await tile(kept, size)
+      drawn.push([size, drawnRuns(root).includes('Now'), part('tile-age')!.textContent!.trim(), Boolean(part('tile-failed'))])
+    }
+    expect(drawn).toEqual(PANEL_SIZES.map((size) => [size, false, '20m ago', true]))
+    expect(said(await tile(kept, 'wide'))[1]).toBe('7 left, 2 done. Almanac is not responding. As of 20 minutes ago.')
+    for (const size of PANEL_SIZES) {
+      const past = await tile(kept, size, { now: new Date(2027, 3, 16, 0, 0) })
+      expect([size, said(past), past.part('tile-age')!.textContent!.trim(), past.root.textContent!.includes('tide')]).toEqual([size, [['Could not refresh.', `${isolated('Almanac')} is not responding.`], 'Almanac is not responding. As of 16 hours ago.'], '16h ago', false])
+    }
+  })
+
+  // One panel, and one tile of it, as the user gives it each size.
+  it.each([
+    ['with a day in it', {}, day(TWELVE), ['Now', 'High tide', 'Until 08:45', '·', '6 more'], 'High tide'],
+    ['with nothing in it', {}, EMPTY, EMPTY.empty, null],
+    ['while its service is down', DOWN, { ...EMPTY, ...day(TWELVE) }, ['08:00', 'High tide', '6 more'], 'High tide'],
+  ])('is of each size in turn while it stands there, %s, and says the same at each as at the first', async (_, more, given, small, first) => {
+    const panel = reactive(heldPanel({ ...given, ...more }))
+    made = await mount(() => h(PanelTile, { panel, now: NOW }))
+    const part = (name: string) => made!.root.querySelector<HTMLElement>(`[data-testid=${name}]`)
+    const says = () => (part('tile-rows') ? drawnRuns(made!.root.querySelector('[data-slot=block-scheduled]')!)[1] : drawnRuns(part('tile-lead')!))
+    const seen: Record<string, unknown[]> = { small: [], wide: [], tall: [] }
+    for (const size of ['small', 'wide', 'tall', 'wide', 'small', 'tall', 'small'] as const) {
+      panel.size = size
+      await nextTick()
+      await nextTick()
+      seen[size]!.push([part('panel-tile')!.style.getPropertyValue('--rows'), size === 'tall' ? (says() as string[]).slice(0, small.length) : says()])
+    }
+    expect(seen).toEqual({ small: Array(3).fill(['2', small]), wide: Array(2).fill(['4', first ?? small]), tall: Array(2).fill(['4', small]) })
+  })
+
+  it('has nothing of it while it is hidden, and its shapes as it is shown again', async () => {
+    const { part, becomes } = await tile(day(TWELVE), 'wide')
+    await becomes({ ...EMPTY, at: null })
+    expect([part('tile-rows'), Boolean(part('tile-loading')), part('tile-invites')]).toEqual([null, true, null])
+  })
+})
+
+describe('a tile of a panel of a service', () => {
+  it('says while it holds nothing its own two lines, the second small and last, whole or not at all, and is heard to say both', async () => {
+    for (const size of PANEL_SIZES) {
+      const { part, lead } = await tile(EMPTY, size)
+      const [room, invites] = [part('tile-lead')!, part('tile-invites')!]
+      expect([size, lead(), room.classList.contains('justify-end'), room.lastElementChild === invites, invites.classList.contains('text-xs'), invites.className.match(/clamp|truncate|ellipsis/)]).toEqual([size, EMPTY.empty, false, true, true, null])
+      expect(part('tile-title')!.getAttribute('aria-label')).toBe(`${isolated('One')}: ${EMPTY.empty.map(isolated).join(' ')}`)
+    }
+  })
+
+  it.each([['no_answer', 'Almanac is not responding.'], ['key_missing', 'The key for Almanac is missing.'], ['key_refused', 'Almanac refused the key from Theophilus.'], ['not_understood', 'The response from Almanac could not be read.'], ['store_unavailable', 'Almanac cannot use its data.']])('says that it could not be loaded, and why, for the reason %s, and never what to do', async (reason, why) => {
+    for (const size of PANEL_SIZES) {
+      const { root, lead, part } = await tile({ ...EMPTY, failure: 'service_unavailable', reason, why: 'Its file is locked.', at: null }, size)
+      expect([size, lead().map((words) => words.replace(/[\u2068\u2069]/g, '')), Boolean(part('tile-failed')), /reinstall|locked/.test(root.innerHTML)]).toEqual([size, ['Could not load.', why], true, false])
+    }
+  })
+
+  it('has its icon in its head, in the mark’s place', async () => {
+    const { part } = await tile({ ...EMPTY, icon: 'data:image/svg+xml;base64,PHN2Zy8+' })
+    expect([...part('tile-head')!.querySelectorAll<HTMLElement>('[data-testid=panel-mark]')].map(({ dataset }) => dataset.mark)).toEqual(['icon'])
   })
 })

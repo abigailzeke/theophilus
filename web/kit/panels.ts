@@ -11,7 +11,7 @@ const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hou
 type Given = Record<string, unknown>
 export function held(given: Given, more: Partial<HeldPanel> = {}): HeldPanel {
   const [panel] = panelsOf({ panels: [{ id: 'one', title: 'A tool', shown: true, blocks: [], ...given }] })!
-  return { ...panel, at: NOW, unanswered: false, refreshing: false, saving: false, ...more }
+  return { ...panel, at: NOW, asked: NOW, unanswered: false, refreshing: false, saving: false, ...more }
 }
 const text = (line: string) => ({ kind: 'text', text: line })
 const list = (...items: Given[]) => ({ kind: 'list', items })
@@ -196,6 +196,38 @@ export const oneFile = held({ title: NAME, mark: 'files', lead: 'picture', ...in
 
 export const ROWS = { oneOfThree, threeAsked, tenAsked, standing, allAnswered, club, agenda, errands, letters, askedKept, oneAsked, oneKept, oneFile }
 
+// Days of a service that is installed with the server, each with the icon it
+// gave: with nothing in it, with two things, six and twelve, some of them done,
+// one under way and one that began yesterday; all done; with none that has an
+// hour; and as its words are at their longest. Then those that could not be read:
+// again, the same day and the next; and never, for each of its reasons, and for
+// the longest that a service may give of its own.
+const ICON = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjEuNzUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+PGNpcmNsZSBjeD0iMTIiIGN5PSI1IiByPSIyLjUiLz48cGF0aCBkPSJNMTIgNy41VjIxIi8+PHBhdGggZD0iTTUgMTJIM2E5IDkgMCAwIDAgMTggMGgtMiIvPjwvc3ZnPg=='
+export const sailing = { title: 'Sailing', mark: 'tool', tool: 'module:almanac', kind: 'module', state: null, service: 'Almanac', icon: ICON, empty: ['No sailing today.', 'Tell Lark when the boat goes out.'], rows: 3 }
+let number = 0
+const thing = (name: string, begins?: Date | string, ends?: Date, done = false): Given => ({ number: (number += 1), title: name, ...(begins ? { time: typeof begins === 'string' ? begins : begins.toISOString() } : {}), ...(ends ? { until: ends.toISOString() } : {}), ...(done ? { done } : {}) })
+const on = (hour: number, minute = 0, day = 15) => new Date(2027, 3, day, hour, minute)
+const HOURS = [
+  thing('Read the forecast', on(6, 30), on(6, 45), true), thing('High tide', on(8), on(8, 50)), thing('Dry the sails', on(10, 0, 14), on(18, 0, 16)), thing('Fill the water tank', on(9, 40)),
+  thing('Meet the pilot at the outer quay', on(11), on(11, 30)), thing('Cast off', on(12, 15)), thing('Low tide', on(14, 20)), thing('Moor for the night', on(19), on(19, 45)),
+]
+const UNTIMED = [thing('Paint the hull'), thing('Order rope for the mainsail', undefined, undefined, true), thing('Pay the harbour fee', '2027-04-15'), thing('Return the borrowed chart')]
+const day = (hours: Given[], untimed: Given[] = [], more: Given = {}): Given => ({ blocks: [{ kind: 'schedule', day: '2027-04-15', total: hours.length + untimed.length, groups: [...(hours.length ? [{ items: hours }] : []), ...(untimed.length ? [{ title: 'No time set', items: untimed }] : [])], ...more }] })
+const isDone = (given: Given): Given => ({ ...given, done: true })
+const DOWN = { failure: 'service_unavailable', reason: 'no_answer' }
+const EARLIER = { at: new Date(2027, 3, 15, 7, 56) }
+export const DAYS = {
+  none: held(sailing),
+  two: held({ ...sailing, ...day([HOURS[3]!], [UNTIMED[0]!]) }),
+  six: held({ ...sailing, ...day(HOURS.slice(0, 4), UNTIMED.slice(0, 2)) }),
+  twelve: held({ ...sailing, ...day(HOURS, UNTIMED) }),
+  done: held({ ...sailing, ...day(HOURS.slice(0, 4).map(isDone), UNTIMED.slice(0, 3).map(isDone)) }),
+  untimed: held({ ...sailing, ...day([], UNTIMED) }),
+  kept: held({ ...sailing, ...day(HOURS, UNTIMED), ...DOWN }, EARLIER),
+  past: held({ ...sailing, ...day([thing('Scrub the deck', on(17, 0, 14)), thing('Lock the cabin', on(20, 0, 14), undefined, true)], [], { day: '2027-04-14' }), ...DOWN, reason: 'key_refused' }, { at: new Date(2027, 3, 14, 22, 5) }),
+}
+export const UNANSWERED = Object.fromEntries((['no_answer', 'key_missing', 'key_refused', 'not_understood', 'store_unavailable'] as const).map((reason) => [reason, held({ ...sailing, ...DOWN, reason, ...(reason === 'store_unavailable' ? { why: 'The file that holds the tides is locked by another program. Close that program.' } : {}) }, { at: null })]))
+
 // Ten events, and words as long as the server lets any be.
 export const many = held({ ...calendar, blocks: [list(...EVENTS, ...Array.from({ length: 7 }, (_, index) => ({ title: index % 3 ? `Walk ${index + 1}` : `Museum number ${index + 1}, with its garden and its two courts`, time: at(21 + index, 9 + index) })))] })
 const LONG = 'A line of as many words as the server lets one hold, far more than anyone would write to be read at a glance, though a stranger may, and then one of no break: '.padEnd(200, 'long')
@@ -212,6 +244,11 @@ export const longName = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 
 // The App's own longest single words at the largest sizes.
 export const wide = held({ title: 'Backups', mark: 'tool', blocks: [{ kind: 'pairs', pairs: [{ name: 'Last copy', time: at(21, 4) }] }] })
 export const full = held({ title: 'Weekly usage', mark: 'usage', blocks: [{ kind: 'meter', label: 'Week', share: 1, resets_at: at(21, 9) }] })
+
+// A day of them, more than the server gives, that could not be read again, with
+// what its service says of that as long. It is none of LONGS, which a wall of
+// these pages stands by their numbers.
+export const longDay = held({ ...sailing, title: LONG, service: LONG, ...day([{ ...HOURS[1]!, title: LONG }, { ...HOURS[2]!, title: LONG }], [{ ...UNTIMED[1]!, title: LONG }, ...UNTIMED], { total: 60 }), ...DOWN, reason: 'store_unavailable', why: LONG }, EARLIER)
 
 // Questions as long, and rows of them.
 export const longAsked = held({ ...asking([{ number: 1, asks: 'review', question: LONG, suggestion: LONG, why: LONG }, { number: 2, question: LONG, file: 'a.md', file_name: LONG }]), title: LONG, ...inRows, failure: 'unreachable' })

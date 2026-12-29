@@ -83,7 +83,8 @@
 // not as it ships, and state.panelsOrder the IDs of the panels in the user's
 // order; state.panelFailures a word for why a panel could not be filled, by its
 // ID; state.asking more panels that ask, and state.listing more that list files,
-// which no server has. PUT /api/dashboard/<id> shows, hides or resizes a panel and
+// which no server has, and state.offered those of a service that is installed with
+// it, each whole. PUT /api/dashboard/<id> shows, hides or resizes a panel and
 // PUT /api/dashboard puts them in an order, each by the server's own rule and
 // with its refusals, and none is announced. What each read of it does may be
 // scripted by the test, as a read of the files under outputs/ is, or refused by a
@@ -522,6 +523,7 @@ export function createStub({ root, fixtures }) {
     // path under outputs/ and when it was changed, {path, changed}, with a note
     // and a detail where it has them.
     listing: [],
+    offered: [],
     panelsShown: {},
     panelsSize: {},
     panelsOrder: [],

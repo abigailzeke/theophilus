@@ -33,13 +33,15 @@
 // the tile. Where one row alone is asked for of more, the head has one line,
 // its title and its age side by side, so that the row has its whole height.
 // Where there are fewer than are asked for, each is as high as if all were
-// there, from under the head down.
+// there, from under the head down. A day has all of that room, however few things
+// it holds, two of its lines to each row that is asked for (DashboardBlock.vue).
 // `agent` is the agent's name, whose a suggestion is, and `quoted` the
 // numbers, of this panel alone, of those that stand in that message.
 //
 // `across` is how many columns the tile stands across, where whoever stands
 // it has fewer than its size spans, as a wall of one column has where the
-// text is very large: a wide one is then drawn as a small one.
+// text is very large: a wide one is then drawn as a small one, and the lines
+// of a day are half as many and twice as high.
 //
 // The failure's mark, in its head, says one thing: that the last read of the
 // panel failed. Where it was read before, what it showed stays, on the ground
@@ -77,17 +79,18 @@ const GROUNDS: Record<Ground, string> = {
 }
 const ground = computed(() => (isFirstRead.value ? 'plain' : glance.value.ground))
 
+// One with fewer columns than its size spans is drawn as a small one.
+const isNarrow = computed(() => props.across !== undefined && props.across < acrossOf(props.panel.size))
+const drawn = computed<PanelSize>(() => (isNarrow.value ? 'small' : props.panel.size))
 const rows = computed(() => (props.panel.size === 'wide' ? glance.value.rows : null))
 // How many of the rows that are asked for there are none for.
 const lacking = computed(() => (props.panel.rows ?? 0) - (rows.value ?? 0))
 // Whether it shows one row of a block that has more.
 const isOneOfMany = computed(() => {
   const [first] = props.panel.blocks
-  return rows.value === 1 && first !== undefined && 'items' in first && first.items.length > 1
+  if (rows.value !== 1 || first === undefined) return false
+  return ('items' in first && first.items.length > 1) || (first.kind === 'schedule' && first.total > 1)
 })
-// One with fewer columns than its size spans is drawn as a small one.
-const isNarrow = computed(() => props.across !== undefined && props.across < acrossOf(props.panel.size))
-const drawn = computed<PanelSize>(() => (isNarrow.value ? 'small' : props.panel.size))
 // Whether a picture has the tile's right half, and its words the left.
 const isBeside = computed(() => drawn.value === 'wide' && rows.value === null && glance.value.lead.kind === 'item' && glance.value.lead.by === 'picture')
 
@@ -124,7 +127,7 @@ const hasOneLine = computed(() => age.value !== null || isOneOfMany.value || giv
              much room as a word needs. -->
         <div class="flex min-w-0 flex-1 flex-wrap items-start gap-x-1">
           <div :class="['flex min-w-0 gap-x-1.5', isOneOfMany ? 'flex-1 basis-32' : 'flex-auto']">
-            <PanelMark :mark="glance.mark" :kind="glance.kind" />
+            <PanelMark :mark="glance.mark" :kind="glance.kind" :icon="glance.icon" />
             <!-- The title's box is a target's height round its words, and
                  goes under the mark before it, so that a short one is as
                  wide as a target; and its ::after is the whole tile. -->
@@ -160,6 +163,9 @@ const hasOneLine = computed(() => age.value !== null || isOneOfMany.value || giv
           :count="glance.count"
           :takes-replies="takesReplies"
           :quoted="quoted"
+          :old="panel.failure !== null"
+          :asked="panel.asked"
+          :narrow="isNarrow"
           class="-mx-4 mt-1 -mb-2.5 dark:[--color-border-subtle:var(--color-border)]"
           :style="{ flexGrow: rows, flexBasis: 0 }"
           @reply="(number) => emit('reply', number)"

@@ -39,9 +39,11 @@ const AGENT = 'Lark'
 // a tool comes from, and what an opened panel's own controls do; and, of a
 // question, what it asks for, an answer where the App does not know, whose a
 // suggestion or a reason is, that it is answered, and that a press on it is a
-// reply; and, of a tile's rows, what there is more of.
-const OPENED_ITS_OWN = ['Status', ...['Installed', 'service', 'Account', 'connector', 'Connection', 'Built', 'in', 'tool', 'Theophilus'], 'Refresh', 'Close', 'To', 'answer', AGENT, 'suggests', 'says', 'Answered', 'Waiting']
-const TILES_ITS_OWN = ['To', 'answer', AGENT, 'suggests', 'Answered', 'Waiting', 'Reply', 'item', 'items', 'question', 'questions']
+// reply; and, of a tile's rows, what there is more of; and, of a day, how a thing
+// of it stands, until when the one that leads is under way, and how many more
+// there are than the panel is given.
+const OPENED_ITS_OWN = ['Status', ...['Installed', 'service', 'Account', 'connector', 'Connection', 'Built', 'in', 'tool', 'Theophilus'], 'Refresh', 'Close', 'To', 'answer', AGENT, 'suggests', 'says', 'Answered', 'Waiting', 'Now', 'Done', 'is', 'are', 'not', 'shown']
+const TILES_ITS_OWN = ['To', 'answer', AGENT, 'suggests', 'Answered', 'Waiting', 'Reply', 'item', 'items', 'question', 'questions', 'Now', 'Done', 'Until']
 
 // What leads the panel, as its rule has it, in the words that must be drawn
 // of it: for a time its hour, or its day where that is whole; for whoever
@@ -50,6 +52,7 @@ function leading(given: Given, { lead }: Glance): string[] {
   const { kind, by, title, note, text, label, name } = rule(given) as Record<string, string | null>
   const moment = (time: { day: string; hour: string | null } | null) => [time?.hour ?? time?.day ?? '']
   if (kind === 'item') return [title!, ...(by === 'who' && note ? [note] : []), ...(by === 'time' && lead.kind === 'item' ? moment(lead.time) : [])]
+  if (kind === 'turn') return [title!, ...(rule(given).when ? [rule(given).when as string] : [])]
   if (kind === 'share') return [lead.kind === 'share' ? lead.says : label!]
   if (kind === 'pair') return [name!, ...(lead.kind === 'pair' ? (typeof lead.value === 'string' ? [lead.value] : moment(lead.value)) : [])]
   return [text!]
@@ -96,8 +99,10 @@ export const drawsUnheard = (kind: string): [string, { timeout: number }, () => 
       const runs = drawnRuns(surface)
       const words = runs.join('\n')
       const rows = as === 'tile wide' ? inRows : null
-      // How many are answered is a tile's to say; opened, each is there.
+      // How many are answered is a tile's to say; opened, each is there. So is
+      // that all of a day is done, or how many more it has.
       const isCounted = / answered$/.test(String(leads.text))
+      const isTallied = leads.kind === 'turn' && /^(?:All done|\d+ more items?)$/.test(String(leads.title))
       const isEmpty = leads.kind === 'nothing'
       const controls = [...surface.querySelectorAll<HTMLElement>('button, a, [tabindex]')]
       if (isOpened) {
@@ -129,7 +134,7 @@ export const drawsUnheard = (kind: string): [string, { timeout: number }, () => 
         expect(asks.length, told).toBe(rowsDrawn.filter((row) => (row as HTMLElement).dataset.state === 'asked').length)
         expect(controls, told).toEqual([title, ...asks, ...(rest ? [rest] : [])])
       }
-      for (const lead of rows || (isOpened && (isCounted || isEmpty)) ? [] : leading(given, glance)) expect(words.toLowerCase(), told).toContain(lead.toLowerCase())
+      for (const lead of rows || (isOpened && (isCounted || isTallied || isEmpty)) ? [] : leading(given, glance)) expect(words.toLowerCase(), told).toContain(lead.toLowerCase())
       if (leads.by === 'picture' && !rows) expect(surface.querySelector('img')?.getAttribute('src'), told).toMatch(/^\/api\/outputs\/x/)
       const isLost = given.at === null && leads.kind === 'status' && leads.note === short
       expect(words.split(short || '\0').length - 1, told).toBe(short && (isOpened ? why === short : isEmpty || isLost) ? 1 : 0)

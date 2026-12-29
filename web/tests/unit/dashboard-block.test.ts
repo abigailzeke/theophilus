@@ -1,7 +1,7 @@
 // A panel's blocks as jsdom sees them (DashboardBlock, with the kit's
 // parts): each kind given to the part of its kind, in words by this device's
 // calendar, whole, or in part with what the rest are, every string of it as
-// text; a question that can be pressed only where replies are taken; and an item
+// text; a day in rows, whole and in part, by this device's clock; a question that can be pressed only where replies are taken; and an item
 // that is a file, whoever's list it is in: what its row says, why it does not
 // open where it does not, and what a press on it does, only where its block
 // opens what it holds. How each looks is held in a browser, by e2e/kit.mjs.
@@ -38,7 +38,7 @@ function runs(element: Node): string[] {
 
 // What an opened panel of these blocks draws, each block by its handle and
 // its words, its agent named Lark.
-async function drawn(given: Record<string, unknown>, agent = 'Lark', more: { most?: number; count?: number | null; takesReplies?: boolean; quoted?: number[]; old?: boolean; opens?: boolean; onReply?: (number: number) => void; onMore?: () => void; onView?: (file: AttachedFile) => void; onRead?: (file: AttachedFile) => void } = {}) {
+async function drawn(given: Record<string, unknown>, agent = 'Lark', more: { most?: number; count?: number | null; takesReplies?: boolean; quoted?: number[]; old?: boolean; asked?: Date; narrow?: boolean; opens?: boolean; onReply?: (number: number) => void; onMore?: () => void; onView?: (file: AttachedFile) => void; onRead?: (file: AttachedFile) => void } = {}) {
   const [panel] = panelsOf({ panels: [{ id: 'one', title: 'One', tool: null, state: null, shown: true, failure: null, ...given }] })!
   made?.unmount()
   made = await mount(() => h('div', drawnBlocks(panel).map((block) => h(DashboardBlock, { block, now: NOW, agent, ...more }))))
@@ -449,5 +449,67 @@ describe('an item that is a file, in a list of a tool that nobody has heard of',
     block.value = read(MAP, { ...PLAN, bytes: 2049 })
     await nextTick()
     expect([links()[1] === document.activeElement, links()[1].getAttribute('href')]).toEqual([true, `/api/outputs/trips%2Fday-2.md?version=${VERSIONED.replace('2048', '2049')}`])
+  })
+})
+
+describe('a day in rows', () => {
+  // Wednesday 23 December 2026, at noon.
+  const thing = (number: number, title: string, more: Record<string, unknown> = {}) => ({ number, title, ...more })
+  const TIDES = [thing(1, 'Moor', { time: here(23, 9), until: here(23, 10), done: true }), thing(2, 'High tide', { time: here(23, 11, 30), until: here(23, 12, 15) }), thing(3, 'Low tide', { time: here(23, 18) })]
+  const HULL = { title: 'No time set', items: [thing(4, 'Paint the hull', { time: '2026-12-23' }), thing(5, 'Dry the sails', { time: '2026-12-22', until: '2026-12-26' })] }
+  const day = (groups: unknown[], more: Record<string, unknown> = {}) => ({ blocks: [{ kind: 'schedule', day: '2026-12-23', total: 5, groups, ...more }] })
+  // Its words as they are drawn, and as they are heard, less the marks that
+  // isolate a tool's own.
+  const rows = (heard = false) => [...made!.root.querySelectorAll('[data-slot=block-scheduled]')].map((row) => {
+    const copy = row.cloneNode(true) as HTMLElement
+    for (const each of copy.querySelectorAll(heard ? '[aria-hidden=true]' : '.sr-only')) each.remove()
+    return runs(copy).join(' ').replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ')
+  })
+
+  it('is whole under the name of its day, each thing by when it is and when that ends, what it is and how it stands, and heard in that order', async () => {
+    await drawn(day([{ items: TIDES }, HULL]))
+    expect([...made!.root.querySelectorAll('h3, h4')].map((title) => title.textContent!.trim())).toEqual(['Today, Wednesday 23 December', 'No time set'])
+    expect(rows()).toEqual(['09:00 10:00 Moor', '11:30 12:15 High tide Now', '18:00 Low tide', 'Paint the hull', '22 Dec 26 Dec Dry the sails'])
+    expect(rows(true)).toEqual(['09:00 to 10:00, Moor Done', '11:30 to 12:15, High tide Now', '18:00, Low tide', 'Paint the hull', '22 December to 26 December, Dry the sails'])
+    expect(made!.root.querySelector('button, a')).toBeNull()
+  })
+
+  it('names its day over its first group also where that has a title of its own, by its date where it is none beside today', async () => {
+    const titles = async (more: Record<string, unknown>) => {
+      await drawn(day([HULL], more))
+      return [...made!.root.querySelectorAll('h3, h4')].map((title) => title.textContent!.trim())
+    }
+    expect([await titles({}), await titles({ day: '2026-12-22' }), await titles({ day: '2026-12-24' }), await titles({ day: '2026-12-20' }), await titles({ day: '2027-01-02' })]).toEqual(['Today, Wednesday 23 December', 'Yesterday, Tuesday 22 December', 'Tomorrow, Thursday 24 December', 'Sunday 20 December', 'Saturday 2 January 2027'].map((name) => [name, 'No time set']))
+  })
+
+  it('has the day over the end of one with no hour that ends on another, or at an hour with no beginning', async () => {
+    await drawn(day([{ title: 'No time set', items: [thing(1, 'Sail home', { time: '2026-12-23', until: '2026-12-26' }), thing(2, 'Pay the fee', { until: here(23, 17) })] }]))
+    expect([rows(), rows(true)]).toEqual([['Today 26 Dec Sail home', 'Today 17:00 Pay the fee'], ['Today to 26 December, Sail home', 'Today to 17:00, Pay the fee']])
+  })
+
+  it('is in part as many as there are lines for, two to each row, or one where it is narrow, with what the rest are and that this was pressed', async () => {
+    let pressed = 0
+    const part = async (most: number, more: Record<string, unknown> = {}, given: Record<string, unknown> = {}) => {
+      await drawn(day([{ items: TIDES }, HULL], given), 'Lark', { most, onMore: () => (pressed += 1), ...more })
+      return [rows(), made!.root.querySelector('button')?.textContent!.trim() ?? null]
+    }
+    expect(await part(3)).toEqual([['09:00 Moor', '11:30 High tide Now', '18:00 Low tide', 'Today Paint the hull', '22 Dec Dry the sails'], null])
+    expect(await part(2)).toEqual([['11:30 High tide Now', '18:00 Low tide', 'Today Paint the hull'], '1 more item · 1 done'])
+    made!.root.querySelector('button')!.click()
+    expect(pressed).toBe(1)
+    expect(rows(true)).toEqual(['11:30 to 12:15, High tide Now', '18:00, Low tide', 'No time set, Paint the hull'])
+    expect(await part(3, { narrow: true })).toEqual([['11:30 High tide Now', '18:00 Low tide'], '2 more items · 1 done'])
+    expect(await part(1, { narrow: true })).toEqual([['11:30 High tide Now'], '3 more items · 1 done'])
+    expect(await part(3, {}, { total: 60 })).toEqual([['09:00 Moor', '11:30 High tide Now', '18:00 Low tide', 'Today Paint the hull', '22 Dec Dry the sails'], '55 more items'])
+    expect(await part(2, { asked: new Date(2026, 11, 23, 8) })).toEqual([['09:00 Moor', '11:30 High tide Now', '18:00 Low tide'], '2 more items'])
+    expect([made!.root.querySelector('h3, h4'), await part(2, { old: true })]).toEqual([null, [['11:30 High tide', '18:00 Low tide', 'Today Paint the hull'], '1 more item · 1 done']])
+  })
+
+  it('draws every string of it as text', async () => {
+    const mark = '<img src=x onerror=alert(1)>'
+    for (const most of [undefined, 1]) {
+      await drawn(day([{ title: mark, items: [thing(1, mark)] }], { total: 1 }), 'Lark', { most })
+      expect([made!.root.querySelector('img'), made!.root.textContent!.includes(mark)]).toEqual([null, true])
+    }
   })
 })

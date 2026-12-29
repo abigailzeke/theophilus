@@ -1,6 +1,6 @@
 // The dashboard as the App holds it (lib/dashboard.ts): what its shaping
-// takes and passes over of an untrusted answer; opening it, a failure and
-// trying again; a panel refreshed at its own control and by a notice, what
+// takes and passes over of an untrusted answer, a day in rows and what a panel
+// of a service brings among it; opening it, a failure and trying again; a panel refreshed at its own control and by a notice, what
 // it showed kept, with its time, where it could not be, and every panel's
 // where the dashboard could not be read at all; a panel shown and
 // hidden, one given another size, and the panels put in an order, each there as
@@ -95,7 +95,7 @@ describe('an answer', () => {
     })!
     const time = { date: new Date(TIME), whole: false }
     expect(shaped).toEqual({
-      id: 'all', title: 'The all', mark: 'mail', lead: 'who', awaits: 'rows', size: 'wide', rows: 3, tool: 'account:claude.ai Example Mail', kind: 'account', state: 'connected', shown: true, count: 34, asOf: new Date(TIME), failure: null, reason: null,
+      id: 'all', title: 'The all', mark: 'mail', lead: 'who', awaits: 'rows', size: 'wide', rows: 3, tool: 'account:claude.ai Example Mail', kind: 'account', state: 'connected', shown: true, count: 34, asOf: new Date(TIME), icon: null, empty: null, service: null, failure: null, reason: null, why: null,
       blocks: [
         { kind: 'text', text: 'A line.' },
         {
@@ -283,6 +283,122 @@ describe('an answer', () => {
 
   it('is no dashboard without a list of panels', () => {
     for (const given of [null, [], 'panels', {}, { panels: {} }]) expect(panelsOf(given)).toBeNull()
+  })
+})
+
+describe('a day in rows', () => {
+  const HOURS = { items: [{ number: 32, title: 'High tide', time: '2027-04-15T08:00+02:00', until: '2027-04-15T08:45:30+02:00', done: true }, { number: 7, title: 'Low tide', time: '2027-04-15T14:10:00Z' }] }
+  const UNTIMED = { title: 'No time set', items: [{ number: 41, title: 'Paint the hull', time: '2027-04-15' }, { number: 2, title: 'Dry the sails' }] }
+  const shaped = (given: Record<string, unknown>) => panelsOf({ panels: [panel('one', { blocks: [{ kind: 'schedule', day: '2027-04-15', total: 4, groups: [HOURS, UNTIMED], ...given }] })] })![0].blocks[0]
+  const day = (at: number) => ({ date: new Date(2027, 3, at), whole: true })
+  const time = (iso: string) => ({ date: new Date(iso), whole: false })
+  const thing = (number: number, title: string, more: Record<string, unknown> = {}) => ({ number, title, time: null, until: null, done: false, ...more })
+  // What there is of it, by the numbers of its things, a group at a time, and
+  // how many it says the day has.
+  const held = (given: Record<string, unknown>) => {
+    const block = shaped(given)
+    return block?.kind === 'schedule' ? [block.groups.map(({ items }) => items.map(({ number }) => number)), block.total] : block
+  }
+
+  it('is shaped whole: its day, how many things that has, and each group with its title and its things', () => {
+    expect(shaped({ total: 12 })).toEqual({
+      kind: 'schedule', day: day(15), total: 12,
+      groups: [
+        { title: null, items: [thing(32, 'High tide', { time: time('2027-04-15T06:00Z'), until: time('2027-04-15T06:45:30Z'), done: true }), thing(7, 'Low tide', { time: time('2027-04-15T14:10Z') })] },
+        { title: 'No time set', items: [thing(41, 'Paint the hull', { time: day(15) }), thing(2, 'Dry the sails')] },
+      ],
+    })
+  })
+
+  it('has of a thing’s times those of their form, and is done only where that is true', () => {
+    const [{ items }] = (shaped({ groups: [{ items: [{ number: 1, title: 'One', time: '08:00', until: '2027-04-31', done: 'true' }, { number: 2, title: 'Two', time: 7, until: null, done: 1 }] }] }) as { groups: { items: unknown[] }[] }).groups
+    expect(items).toEqual([thing(1, 'One'), thing(2, 'Two')])
+  })
+
+  it('is passed over without a day that is a date alone, or without a thing, and so is a group with none, a thing with no title or no number, and a second with the number of one before it, whichever group each is in', () => {
+    expect([{ day: null }, { day: undefined }, { day: 'today' }, { day: '2027-04-15T00:00Z' }, { groups: null }, { groups: [] }, { groups: [{ title: 'None', items: [] }] }, { groups: {} }].map(shaped)).toEqual(Array(8).fill(undefined))
+    expect(held({ groups: [{ title: 'None', items: [] }, 7, HOURS] })).toEqual([[[32, 7]], 4])
+    expect(held({ total: 2, groups: [HOURS, { items: [{ number: 7, title: 'Again' }, { number: 9, title: '' }, { title: 'No number' }, { number: 0, title: 'Nought' }, { number: 1.5, title: 'A half' }, { number: '3', title: 'A word' }, { number: 8, title: 'Kept' }] }] })).toEqual([[[32, 7], [8]], 3])
+  })
+
+  it('has never fewer things than are there, whatever its source counts, and as many as are there where that is no number', () => {
+    expect([1, 3, 4, 12, undefined, null, 0, -3, 4.5, '9'].map((total) => (held({ total }) as unknown[])[1])).toEqual([4, 4, 4, 12, 4, 4, 4, 4, 4, 4])
+  })
+
+  // JSON holds numbers that no number of JavaScript's tells apart.
+  it('loses nothing by a number that is past what this App can tell from the next: its thing and its block are there, and one that is as another is there in the total alone', () => {
+    const read = (json: string) => panelsOf(JSON.parse(`{"panels": [{"id": "one", "title": "One", "shown": true, "blocks": [{"kind": "schedule", "day": "2027-04-15", ${json}}]}]}`))![0].blocks[0] as { total: number; groups: { items: { title: string }[] }[] } | undefined
+    const said = (json: string) => {
+      const block = read(json)
+      return block && [block.groups.flatMap(({ items }) => items.map(({ title }) => title)), block.total]
+    }
+    expect(said('"total": 2, "groups": [{"items": [{"number": 9007199254740993, "title": "High tide"}, {"number": 12345678901234567890, "title": "Low tide"}]}]')).toEqual([['High tide', 'Low tide'], 2])
+    expect(said('"total": 9007199254740993, "groups": [{"items": [{"number": 1, "title": "High tide"}]}]')).toEqual([['High tide'], 2 ** 53])
+    expect(said('"total": 2, "groups": [{"items": [{"number": 9007199254740992, "title": "High tide"}, {"number": 9007199254740993, "title": "Low tide"}]}]')).toEqual([['High tide'], 2])
+  })
+
+  it('is to be held as rows before it is read, by how many the panel asks for', () => {
+    expect([{ rows: 3, lead: null }, { rows: null, lead: null }].map((given) => panelsOf({ panels: [panel('one', { ...given, kind: 'module' })] })![0].awaits)).toEqual(['rows', 'reading'])
+  })
+})
+
+describe('a panel of a service', () => {
+  const of = (given: Record<string, unknown>) => panelsOf({ panels: [panel('one', { kind: 'module', ...given })] })![0]
+  const ICON = 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='
+
+  it('has an icon of its own, what it says while it holds nothing, the service’s title, and that one’s words for why it could not be read, and no other has any', () => {
+    const { icon, empty, service, why, reason } = of({ icon: ICON, empty: ['No tides today.', 'Tell Lark where you sail.'], service: 'Almanac', failure: 'service_unavailable', reason: 'store_unavailable', why: 'Its file is locked.' })
+    expect({ icon, empty, service, why, reason }).toEqual({ icon: ICON, empty: { says: 'No tides today.', invites: 'Tell Lark where you sail.' }, service: 'Almanac', why: 'Its file is locked.', reason: 'store_unavailable' })
+    for (const given of [{}, { icon: null, empty: null, service: null, why: null }, { icon: 7, empty: 'No tides today.', service: '', why: ['Its file is locked.'] }]) expect(of(given)).toMatchObject({ icon: null, empty: null, service: null, why: null })
+  })
+
+  it('has both of its two lines, or neither', () => {
+    expect([[], ['One.'], ['One.', ''], ['', 'Two.'], [1, 2], { 0: 'One.', 1: 'Two.' }].map((empty) => of({ empty }).empty)).toEqual(Array(6).fill(null))
+    expect(of({ empty: ['One.', 'Two.', 'Three.'] }).empty).toEqual({ says: 'One.', invites: 'Two.' })
+  })
+
+  it('has as its icon an SVG that is whole in base64 in its own address, and nothing else, since that goes into a style', () => {
+    const [head, body] = ICON.split(/(?<=,)/)
+    const others = [
+      'https://example.test/icon.svg', '/api/outputs/icon.svg', `//example.test/${body}`, 'icon.svg',
+      `data:image/png;base64,${body}`, `data:text/html;base64,${body}`, `data:image/svg+xml,${body}`, `data:image/svg+xml;charset=utf-8;base64,${body}`, 'data:image/svg+xml;utf8,<svg/>',
+      ...[')', '(', '"', "'", ' ', '\n', ';', '\\', '%', '<', '-', '_', ','].flatMap((mark) => [`${head}PHN2${mark}Zz4=`, `${ICON}${mark}`]),
+      ` ${ICON}`, head, `${head}=`, `${head}PHN2Z===`, `${head}PH=N2`, `${ICON.replace('data', 'DATA')}`, `${ICON}); background: url(https://example.test/seen`,
+    ]
+    expect(others.filter((icon) => of({ icon }).icon !== null)).toEqual([])
+    expect([`${head}PHN2`, `${head}PHN2+/8=`, `${head}PHN2Zw==`].map((icon) => of({ icon }).icon)).toEqual([`${head}PHN2`, `${head}PHN2+/8=`, `${head}PHN2Zw==`])
+  })
+})
+
+describe('when a panel was last asked for', () => {
+  const asked = (state: { panels: { asked: Date | null }[] }) => state.panels.map(({ asked }) => asked?.toISOString() ?? null)
+  const minute = (at: number) => new Date(Date.UTC(2026, 11, 23, 12, at))
+
+  it('is each time that the dashboard was, whatever came of it: filled, not filled, and no answer', async () => {
+    const one = await opened(panel('a'), panel('b', { failure: 'failed', blocks: [] }))
+    expect(asked(one.state)).toEqual([minute(0), minute(0)].map((at) => at.toISOString()))
+    const seen = []
+    for (const [at, answer] of [ok(panel('a', { failure: 'failed', blocks: [] }), panel('b')), UNREACHABLE, refused('settings_unreadable'), ok(panel('a'), panel('b'))].entries()) {
+      one.clock.now = minute(at + 1)
+      one.dashboard.refresh()
+      await one.read(answer)
+      seen.push([asked(one.state), one.state.panels[0].at?.getUTCMinutes()])
+    }
+    expect(seen).toEqual([[1, 0], [2, 0], [3, 0], [4, 4]].map(([at, read]) => [[minute(at), minute(at)].map((each) => each.toISOString()), read]))
+  })
+
+  it('is each time that a change is answered by the whole dashboard, of every panel in it, and not as that is asked for', async () => {
+    const one = await opened(panel('a'), panel('b'))
+    one.clock.now = minute(5)
+    for (const change of [() => one.dashboard.resize('a', 'tall'), () => one.dashboard.choose('b', false), () => one.dashboard.arrange(['b', 'a'], 'b')]) {
+      const before = asked(one.state)
+      void change()
+      await settle()
+      expect(asked(one.state).sort()).toEqual(before.sort())
+      await one.chose(ok(panel('a'), panel('b')))
+      expect(new Set(asked(one.state))).toEqual(new Set([one.clock.now.toISOString()]))
+      one.clock.now = minute(one.clock.now.getUTCMinutes() + 1)
+    }
   })
 })
 
@@ -654,6 +770,92 @@ describe('a share whose window has started again', () => {
     one.dashboard.refresh()
     await one.read(ok(meter('2026-12-23T12:05:00Z')))
     expect(one.dashboard.lapsed(new Date('2026-12-23T12:06:00Z'))).toBe(false)
+  })
+})
+
+// A new day, by this device's clock, which no notice tells: whether the
+// dashboard is to be asked for it, as a view that is open asks at each turn of
+// the clock.
+describe('a day that has ended', () => {
+  const at = (day: number, hour: number, minute = 0) => new Date(2027, 3, day, hour, minute)
+  const day = (on: string) => ({ blocks: [{ kind: 'schedule', day: on, total: 1, groups: [{ items: [{ number: 1, title: 'High tide' }] }] }] })
+  const FILLED = panel('one', day('2027-04-15'))
+  const EMPTY = panel('one', { service: 'Almanac', blocks: [] })
+  const FAILED = { service: 'Almanac', blocks: [], failure: 'service_unavailable', reason: 'no_answer' }
+  async function openedAt(moment: Date, ...panels: Record<string, unknown>[]) {
+    const one = made()
+    one.clock.now = moment
+    one.dashboard.open()
+    await one.read(ok(...panels))
+    const { dashboard, clock, asked } = one
+    // As the view that is open has it: read once as it comes to be so.
+    let had = dashboard.lapsed(clock.now)
+    return {
+      ...one,
+      had,
+      async read(answer: Result<unknown>) {
+        await one.read(answer)
+        had = dashboard.lapsed(clock.now)
+      },
+      turn(to: Date) {
+        clock.now = to
+        const has = dashboard.lapsed(to)
+        if (has && !had) dashboard.refresh()
+        had = has
+        return [has, asked()]
+      },
+    }
+  }
+
+  it.each([['with a day in it', FILLED], ['of a service, with nothing in it', EMPTY]])('is asked for once at midnight, of a panel %s, and has lapsed no more once the new day is read', async (_, before) => {
+    const one = await openedAt(at(15, 22), before)
+    expect([one.had, one.turn(at(15, 23, 59)), one.turn(at(16, 0))]).toEqual([false, [false, 0], [true, 1]])
+    await one.read(ok(panel('one', day('2027-04-16'))))
+    expect([one.turn(at(16, 0, 1)), one.turn(at(16, 23, 59)), one.turn(at(17, 0))]).toEqual([[false, 0], [false, 0], [true, 1]])
+  })
+
+  it.each([['with a day in it', FILLED], ['of a service, with nothing in it', EMPTY]])('is asked for once, of a panel %s, where that fails too, whether the panel could not be read or nothing answered, and again at the next midnight', async (_, before) => {
+    for (const answer of [ok({ ...before, ...FAILED }), UNREACHABLE]) {
+      const one = await openedAt(at(15, 22), before)
+      one.turn(at(16, 0))
+      await one.read(answer)
+      expect([one.turn(at(16, 0, 1)), one.turn(at(16, 8)), one.turn(at(16, 23, 59)), one.turn(at(17, 0))]).toEqual([[false, 0], [false, 0], [false, 0], [true, 1]])
+      expect(one.state.panels[0].at).toEqual(at(15, 22))
+    }
+  })
+
+  it.each([['with a day in it', FILLED], ['of a service, with nothing in it, whichever day that is of', EMPTY]])('is asked for again where it is what comes back, as from a server whose clock is a little behind, of a panel %s, at each turn of the clock for two minutes from midnight, and no more once the new day is there', async (_, before) => {
+    const turned = async (...answers: Result<unknown>[]) => {
+      const one = await openedAt(at(15, 22), before)
+      const turns = []
+      for (const second of [0, 30, 60, 90, 120, 150, 3600]) {
+        turns.push(one.turn(new Date(2027, 3, 16, 0, 0, second)))
+        if (one.asked()) await one.read(answers.length > 1 ? answers.shift()! : answers[0]!)
+      }
+      return turns
+    }
+    const [asks, rests] = [[true, 1], [false, 0]]
+    expect(await turned(ok(before))).toEqual([asks, asks, asks, asks, rests, rests, rests])
+    expect(await turned(ok(before), ok(panel('one', day('2027-04-16'))))).toEqual([asks, asks, rests, rests, rests, rests, rests])
+    // One that fails is the last, as it is where it is the first.
+    expect(await turned(ok(before), UNREACHABLE)).toEqual([asks, asks, rests, rests, rests, rests, rests])
+  })
+
+  it('is asked for of no panel but one that is shown with a day in it, or that is of a service and holds nothing, and not by a clock that is put back', async () => {
+    const lapses = async (given: Record<string, unknown>) => (await openedAt(at(15, 22), panel('one', given))).turn(at(16, 0))[0]
+    expect([await lapses({}), await lapses({ blocks: [] }), await lapses({ ...EMPTY, shown: false }), await lapses({ service: 'Almanac' })]).toEqual([false, false, false, false])
+    expect([await lapses(FAILED), await lapses({ blocks: [{ kind: 'text', text: 'A line.' }, ...day('2027-04-15').blocks] })]).toEqual([true, true])
+    expect((await openedAt(at(15, 1), FILLED)).turn(at(14, 23))[0]).toBe(false)
+  })
+
+  it('is one that was asked for since by any change that the whole dashboard answered', async () => {
+    const one = await openedAt(at(15, 23), FILLED)
+    one.clock.now = at(16, 0)
+    void one.dashboard.resize('one', 'tall')
+    await settle()
+    expect(one.dashboard.lapsed(one.clock.now)).toBe(true)
+    await one.chose(ok(panel('one', { ...day('2027-04-16'), size: 'tall' })))
+    expect(one.dashboard.lapsed(one.clock.now)).toBe(false)
   })
 })
 
