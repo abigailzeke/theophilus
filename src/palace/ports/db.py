@@ -792,7 +792,8 @@ class Unit(Protocol):
     # What a profile rests on, whether it is stale, and what it has still to
     # take in. What rests on a version of an event rests on the event, and a
     # version rests on what each before it says something by, as far back as
-    # one was made from the other.
+    # one was made from the other. Whoever has sources or a mark has a
+    # profile: two without a relationship have none.
 
     def add_sources(self, whose: Whose, version: int,
                     sources: Collection[Source]) -> None:
