@@ -14,7 +14,8 @@ that a module that cannot be reached at a start has its panels in their
 places, each of which then says why it is empty. What is refused of it takes
 no room there, however large it is. A module of which no list is known has one
 panel, which says why, where it gave Theophilus a key to it at all: with none,
-it has panels for nobody, and is a tool as any other.
+it has panels for nobody, and is a tool as any other. Whatever is raised as a
+module is asked for its list is why, and costs no other module anything.
 
 offered gives all of this for one read of the dashboard, with what begins that
 read of them. All of the panels that are shown are then asked for side by
@@ -90,7 +91,7 @@ class ModulePanels:
         if self._offered.keys() != kept.keys():
             self._keep()
 
-    def take_in(self) -> Mapping[str, PanelsUnavailable]:
+    def take_in(self) -> Mapping[str, Exception]:
         """Take in what each module lists now, and keep it where that is
         another. Return why nothing is known of a module's, by its ID, for
         each of which that is so."""
@@ -98,7 +99,7 @@ class ModulePanels:
         for module, server in self._servers.items():
             try:
                 listed[module.id] = server.panels()
-            except PanelsUnavailable as error:
+            except Exception as error:
                 missed[module.id] = error
         with self._lock:
             offered = {**self._offered, **listed}
@@ -128,8 +129,7 @@ class ModulePanels:
         for module in self._servers:
             definitions += [definition for definition, *_ in made.values()
                             if definition.tool == _tool(module)]
-            if module.id in missed and \
-                    missed[module.id].reason != KEY_MISSING:
+            if module.id in missed and not _keyless(missed[module.id]):
                 definitions.append(read.missed(module, missed[module.id]))
         if definitions:
             agent = self._agent()
@@ -180,11 +180,11 @@ class _Read:
         self._day = day
         self._made = made
         # Why a panel of which nothing is known holds nothing, by its ID.
-        self._missed: dict[str, PanelsUnavailable] = {}
+        self._missed: dict[str, Exception] = {}
         # What gives what each panel that was asked for holds, by its ID.
         self._asked: dict[str, Callable[[], Held]] = {}
 
-    def missed(self, module: Module, error: PanelsUnavailable) -> Definition:
+    def missed(self, module: Module, error: Exception) -> Definition:
         """Return the one panel of a module of which none is known, which is
         to say why."""
         definition = panel_definitions.unreached(_tool(module), module.title)
@@ -224,6 +224,12 @@ class _Read:
                    if error.reason == FAILED else
                    NotFilled(SERVICE_UNAVAILABLE, error.reason, error.why,
                              error.took)) from None
+
+
+def _keyless(error: Exception) -> bool:
+    """Whether what a module is missed by is that it gave Theophilus no key."""
+    return isinstance(error, PanelsUnavailable) and \
+        error.reason == KEY_MISSING
 
 
 def _raise(error: Exception) -> NoReturn:

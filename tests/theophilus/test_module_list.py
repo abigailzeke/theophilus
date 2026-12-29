@@ -3,9 +3,9 @@ services installed with it, each with its ID, its title, its address and the
 folder of its clients' keys, and with a sentence of what it keeps where it has
 one. A file with a fault that leaves nothing to rest on gives no module at
 all, by one word for why; and a module whose ID the rule
-of names refuses is left out by itself, which is told by its ID and that
-rule's own word, with the others left standing. Every ID, title and address
-here is drawn at random."""
+of names refuses, or whose keys' folder can be no path, is left out by itself,
+which is told by its ID and a word for why, with the others left standing.
+Every ID, title and address here is drawn at random."""
 
 import json
 
@@ -150,3 +150,22 @@ def test_a_module_whose_id_is_refused_is_left_out_by_itself_and_told_once(
                                 after), lambda *left: told.append(left))
     assert [each.id for each in modules] == [before["id"], after["id"]]
     assert told == [(id, reason)]
+
+
+@pytest.mark.parametrize("folder", ["/keys/\0", "/keys/\ud83d",
+                                    "/keys/\ude00"],
+                         ids=["a NUL", "the first half of a pair",
+                              "the second half"])
+def test_a_module_whose_keys_can_be_at_no_path_is_left_out_by_itself(
+        path, folder):
+    """While whatever a path can be is taken as it is, and is there or not: the
+    last of these is how a name that is no text is written, which Linux can
+    have."""
+    stand = [entry_of(clients=each) for each in (
+        "no such", "/two\nlines", "/läs/\U0001f511", "/\udc80")]
+    none, told = entry_of(clients=folder), []
+    modules = modules_in(listed(path, *stand[:2], none, *stand[2:]),
+                         lambda *left: told.append(left))
+    assert [(each.id, each.clients) for each in modules] == [
+        (each["id"], each["clients"]) for each in stand]
+    assert told == [(none["id"], "no_path")]

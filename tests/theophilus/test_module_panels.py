@@ -565,6 +565,47 @@ def test_a_read_that_raises_costs_its_own_panel_alone(
     assert {entry.outcome for entry in logged.values()} == {"ok"}
 
 
+def raising(*given):
+    raise RuntimeError("a fault of the code")
+
+
+def test_a_module_whose_list_raises_costs_no_other_anything(
+        almanac, tmp_path):
+    """Whatever it raises: that module says that it failed, and the server's
+    own panels and another module's are filled as if it had not."""
+    broken = StandIn(Shown())
+    broken.panels = raising
+    panels, logged = whole(Board(tmp_path, broken, almanac), tmp_path)
+    id = f"module:{broken.module.id}"
+    failed, entry = panels.pop(id), logged.pop(id)
+    assert (failed["title"], failed["failure"], failed["blocks"]) == (
+        broken.module.title, FAILED, [])
+    assert "reason" not in failed
+    assert (entry.level, entry.outcome) == ("error", "RuntimeError")
+    assert entry.fields["trace"].endswith(" in raising")
+    assert {id: panel["blocks"] for id, panel in panels.items()} == {
+        **{each.id: [] for each in shipped(kind_and_name).panels},
+        **{almanac.board_id(panel): panel.of(DAY)
+           for panel in almanac.offers}}
+    assert {panel["failure"] for panel in panels.values()} == {None}
+    assert {entry.outcome for entry in logged.values()} == {"ok"}
+
+
+def test_what_was_listed_before_its_list_raises_stands_and_is_filled(
+        almanac, tmp_path):
+    """As it does while its module cannot be reached; and what another module
+    lists meanwhile is taken in."""
+    other = StandIn(Shown())
+    board = Board(tmp_path, almanac, other)
+    before, found = board.read()
+    almanac.panels = raising
+    assert board.read() == (before, found)
+    other.offers = []
+    assert board.panels.take_in() == {}
+    assert [each.id for each in board.read()[0]] == [
+        almanac.board_id(panel) for panel in almanac.offers]
+
+
 # How long each took.
 
 

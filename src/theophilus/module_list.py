@@ -14,11 +14,13 @@ this, it is of a newer version, or it names one ID twice, two that no tool's
 name tells apart among them.
 
 A module's ID is its server's name in a run, so it is held to the rule that
-every such name is, claude_code_tools.name_problem. One that is refused leaves
-that module out by itself: left_out is told of it, by the ID as the file has
-it and by that rule's word, and the others stand."""
+every such name is, claude_code_tools.name_problem; and the folder of its
+clients' keys is to be a path, whether anything is there or not. One that is
+refused leaves that module out by itself: left_out is told of it, by the ID as
+the file has it and by a word for why, and the others stand."""
 
 import json
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import combinations
@@ -36,6 +38,10 @@ MISSING = "missing"
 CANNOT_READ = "cannot_read"
 NEWER_VERSION = "newer_version"
 NAMED_TWICE = "named_twice"
+
+# Why a module is left out whose clients' folder can be no path, beside the
+# words of the rule of names.
+NO_PATH = "no_path"
 
 
 class ModulesRefused(Exception):
@@ -62,20 +68,30 @@ class Module:
 def modules_in(path: Path,
                left_out: Callable[[Any, str], None]) -> tuple[Module, ...]:
     """Return the modules that the file at path lists, in its order, but for
-    each whose ID is refused, of which left_out is told. Raises
-    ModulesRefused where the file gives none."""
+    each whose ID or whose clients' folder is refused, of which left_out is
+    told. Raises ModulesRefused where the file gives none."""
     listed = _listed(path)
     ids = [each.id for each in listed if isinstance(each.id, str)]
     if any(one_server(one, other) for one, other in combinations(ids, 2)):
         raise ModulesRefused(NAMED_TWICE)
     modules = []
     for module in listed:
-        reason = name_problem(module.id)
+        reason = name_problem(module.id) or _path_problem(module.clients)
         if reason is None:
             modules.append(module)
         else:
             left_out(module.id, reason)
     return tuple(modules)
+
+
+def _path_problem(text: str) -> str | None:
+    """Return why text can be no path, or None for one that the system has
+    bytes for, as it opens a file by them, with no NUL among these. It has
+    none for half of a surrogate pair but where that stands for a byte."""
+    try:
+        return NO_PATH if b"\0" in os.fsencode(text) else None
+    except UnicodeEncodeError:
+        return NO_PATH
 
 
 def _listed(path: Path) -> list[Module]:

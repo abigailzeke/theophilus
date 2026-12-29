@@ -1306,7 +1306,7 @@ class Recorder:
     def module_left_out(self, id: Any, reason: str) -> None:
         """Record that a module of the install's list is left out, as
         theophilus · module_left_out, a warning, by its ID, where it has one,
-        and why that is refused as a server's name."""
+        and why, in a word."""
         self.record("theophilus", "module_left_out", "warning",
                     fields={**_server_named({"name": id}),
                             "reason": _word(reason)})

@@ -459,6 +459,23 @@ def test_a_module_whose_id_is_refused_is_left_out_and_the_others_stand(
             "server": refused, "reason": "named_with_two_underscores"})]
 
 
+@pytest.mark.parametrize("folder", ["/keys/\0", "/keys/\ud83d"],
+                         ids=["a NUL", "half a pair"])
+def test_a_module_whose_keys_can_be_at_no_path_is_left_out_of_a_list(
+        house, almanac, folder):
+    """In a run and on the dashboard alike."""
+    none = entry_of(clients=folder)
+    house.write(none, almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    assert not any(none["id"] in id for id in board(theophilus))
+    assert house.send(call_of(almanac, "reads")) == almanac.said
+    assert MISSED not in house.runs[-1]["text"]
+    assert house.logged("module_left_out", "modules_unused") == [
+        ("module_left_out", "warning", {
+            "server": none["id"], "reason": "no_path"})]
+
+
 def test_with_no_folder_for_a_runs_servers_there_is_no_module(house, lamp):
     house.write(lamp.entry)
     house.start(THEOPHILUS_RUN_DIR="")
