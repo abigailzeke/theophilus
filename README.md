@@ -22,7 +22,7 @@ Theophilus is a personal AI agent for one user. It runs on your own machine, on 
   <source media="(prefers-color-scheme: dark) and (min-width: 481px)" srcset="docs/app/dashboard-dark.webp">
   <source media="(prefers-color-scheme: dark)" srcset="docs/app/dashboard-phone-dark.webp">
   <source media="(max-width: 480px)" srcset="docs/app/dashboard-phone.webp">
-  <img src="docs/app/dashboard.webp" alt="The dashboard: three questions from the agent, the memory, the context, the week's usage, the subagents, the latest file, and two connected tools.">
+  <img src="docs/app/dashboard.webp" alt="The dashboard: three questions from the agent, today's six plans, the memory, the context and the latest file. In a wide window, also the week's usage, the subagents and two connected tools.">
 </picture>
 
 ## Features

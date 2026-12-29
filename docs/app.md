@@ -60,7 +60,7 @@ Built-in tools, MCP servers and connectors have panels too, hidden until you sho
   <source media="(prefers-color-scheme: dark) and (min-width: 481px)" srcset="app/arranging-dark.webp">
   <source media="(prefers-color-scheme: dark)" srcset="app/arranging-phone-dark.webp">
   <source media="(max-width: 480px)" srcset="app/arranging-phone.webp">
-  <img src="app/arranging.webp" alt="The dashboard while it is arranged. A tile is picked, and the controls under it move it, hide it or give it one of three sizes. In a wide window, a tile is also dragged to a new place.">
+  <img src="app/arranging.webp" alt="The dashboard while it is arranged. The planner's tile is picked and tall, and the controls under it move it, hide it or give it one of three sizes. In a wide window, the tile is also dragged to a new place.">
 </picture>
 </p>
 
