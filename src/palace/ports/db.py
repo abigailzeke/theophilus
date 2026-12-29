@@ -871,8 +871,8 @@ class Unit(Protocol):
 
     def pair_named(self, episodes: Collection[int]) -> Whose | None:
         """The two whose relationship was said to be changed by one of these
-        episodes before that of any other two was, or None where that was said
-        of none."""
+        episodes that lasts before that of any other two was, or None where
+        that was said of none."""
         ...
 
     def begin_to_wait(self, *, episodes: Collection[int] = (),

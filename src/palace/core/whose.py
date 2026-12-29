@@ -5,8 +5,8 @@ A profile is of one person, or of two, and each thing is in one at the most.
 An event stays with whom its first telling that lasts is about, so that what
 puts it right reaches the profile that has it, whoever else that is about, and
 whoever something of a day alone was about before. Only a decision that names
-two for it moves it to theirs. It is said nowhere where a thing is, and so is
-asked each time that it matters."""
+two for a telling that lasts moves it to theirs. It is said nowhere where a
+thing is, and so is asked each time that it matters."""
 
 from palace.core.standing import ASKED
 from palace.ports.db import Episode, Event, Unit, Whose
@@ -18,11 +18,12 @@ def whose(unit: Unit, thing: Event | Episode) -> Whose | None:
     instructions; and where it, or what of an event lasts, is about mentions
     alone.
 
-    Where a decision said that it changes what two are to each other, it is
-    theirs, and of several pairs that of the one that was named first. Else it
-    is the one's whom it is about, an event by its first telling that lasts; or
-    of more, that of the two of them whom the memory has known longest, by
-    their IDs. The two may have no relationship yet."""
+    Where a decision said that it changes what two are to each other, or of an
+    event that one that lasts of its tellings does, it is theirs, and of
+    several pairs that of the one that was named first. Else it is the one's
+    whom it is about, an event by its first telling that lasts; or of more,
+    that of the two of them whom the memory has known longest, by their IDs.
+    The two may have no relationship yet."""
     if isinstance(thing, Event):
         about, asks, episodes = thing.about, thing.asks, thing.episodes
     else:

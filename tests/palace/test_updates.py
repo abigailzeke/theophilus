@@ -432,6 +432,21 @@ def test_what_a_day_alone_told_of_others_takes_nothing_from_a_profile(runs):
     assert waits(run) == {} and rows(run, "SELECT * FROM relationships") == []
 
 
+def test_a_pair_that_is_named_for_a_day_alone_moves_nothing(runs):
+    """The slip is put right in the profile that has it, though what was said
+    beside that on the same day changes what two are to each other."""
+    run = runs(mind(decides=[decision(), theirs((None, 1, 2, 3), by=[2]),
+                             known])).start()
+    run.say("Mara: She fell on the seventeenth.")
+    run.run()
+    run.say("Mara and Joan: They spoke of it!",
+            "Mara and Joan: It was on the fourteenth.")
+    run.run()
+    assert told_of(run)[1:] == [("Mara", ["episode:1", "event:1"])]
+    assert profile(run, "Mara")["facts"] == "Known of 1 2 3."
+    assert rows(run, "SELECT * FROM relationships") == []
+
+
 def test_an_event_that_comes_to_be_of_two_leaves_the_profile_of_one(runs):
     """By the pair that a decision names. The two take it in, and the one is
     made again, which has nothing to take in: it is told what holds now, and

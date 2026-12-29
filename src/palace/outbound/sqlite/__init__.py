@@ -817,9 +817,9 @@ class SqliteUnit(Unit):
 
     def pair_named(self, episodes: Collection[int]) -> Whose | None:
         return self._execute(
-            f"SELECT first, second FROM pairs_named "
-            f"WHERE episode IN {_among(episodes)} ORDER BY id LIMIT 1"
-            ).fetchone()
+            f"SELECT first, second FROM pairs_named CROSS JOIN episodes "
+            f"ON episodes.id = episode WHERE episode IN {_among(episodes)} "
+            f"AND lasting ORDER BY pairs_named.id LIMIT 1").fetchone()
 
     def begin_to_wait(self, *, episodes: Collection[int] = (),
                       events: Collection[int] = ()) -> None:

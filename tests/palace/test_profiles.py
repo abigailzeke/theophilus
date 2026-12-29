@@ -587,8 +587,9 @@ def test_a_thing_goes_to_one_profile_or_to_none(people, asked, goes_to):
 
 def test_an_event_stays_with_whom_it_was_first_told_of(people):
     """Whomever its other episodes are about, until a decision names two for
-    one of them; and of the pairs of several it is that of the one that was
-    named first. Where one asks for something for good it goes to none."""
+    one of them that lasts; and of the pairs of several it is that of the one
+    that was named first. Where one asks for something for good it goes to
+    none."""
     def goes_to(event=1):
         with people.reading(60, lambda: False) as unit:
             return whose(unit, unit.event(event))
@@ -598,6 +599,12 @@ def test_an_event_stays_with_whom_it_was_first_told_of(people):
         joined(people, told(people, messages=(4,), about=about, lasting=True),
                event="event:1")
         assert goes_to() == (MARA,)
+    # What is told of a day alone is for no pair either, though it was named
+    # before any other.
+    joined(people, told(people, messages=(4,), about=(MARA, JOAN)),
+           event="event:1")
+    _write(people, "name_pair", 7, MARA, JOAN)
+    assert goes_to() == (MARA,)
     _write(people, "name_pair", 6, JOAN, 2)
     _write(people, "name_pair", 1, 1, 2)
     assert goes_to() == (2, JOAN)
@@ -697,7 +704,7 @@ def test_an_event_waits_in_the_place_of_its_episodes(people):
     _joined_and_flagged(people, "episode:3")
     assert _waits(people) == {"event:1": (MARA,), "episode:4": (MARA,)}
     _write(people, "refuse_waiting", 1, events=[1], episodes=[4])
-    joins = told(people, messages=(3,), about=(JOAN,))
+    joins = told(people, messages=(3,), about=(JOAN,), lasting=True)
     _write(people, "name_pair", 5, MARA, JOAN)
     _joined_and_flagged(people, joins)
     assert _waits(people) == {"event:1": (MARA, JOAN), "episode:4": (MARA,)}
