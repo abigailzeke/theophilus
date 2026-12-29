@@ -6,8 +6,7 @@ next. No message holds a value it was given, nor anything that is stored,
 but for a LIMIT_REACHED, which gives the agent the moments to choose from, an
 UNKNOWN_NAME, which gives it the names that are nearest, and an
 INVALID_ARGUMENT for a name that several people have, which gives it the line
-of each. A character that
-cannot be seen is named by its code point."""
+of each. A character that cannot be seen is named by its code point."""
 
 INVALID_ARGUMENT = "invalid_argument"
 KEY_CONFLICT = "key_conflict"

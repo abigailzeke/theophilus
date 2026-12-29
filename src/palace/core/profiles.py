@@ -47,10 +47,8 @@ def asked_for(unit: Unit, people: Mapping[int, Entity],
         each, another = (shown_id(ENTITY, person.number)
                          for person in (one, *other))
         raise Failure(UNKNOWN_RECORD, f"{each} and {another} have no profile "
-                                      f"together, since nothing is known that "
-                                      f"is about the two of them. Each has "
-                                      f"one alone: ask for {each}, or for "
-                                      f"{another}.")
+                                      f"together yet. Each has one alone: ask "
+                                      f"for {each}, or for {another}.")
     return pair
 
 
