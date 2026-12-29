@@ -116,17 +116,18 @@ ATTEMPTS = 3
 # own, before nothing but its user's hand begins it again.
 FAULTS = 3
 
-# How many messages in a row, each asked about by itself, come to no answer
-# before a run takes it that the provider does not give one, or, where it has
-# had one or nothing new was among them, asks no more about what was set aside
-# before it.
+# How many messages in a row, each asked about by itself, or how many profiles,
+# come to no answer before a run takes it that the provider does not give one,
+# or, where it has had one or nothing new was among them, asks no more about
+# what was set aside before it.
 UNANSWERED = 3
 
 # The messages set aside that a run may have whatever it takes in, and of how
 # many of its messages one more may be one; and the same of the batches that
-# nothing could be kept of. Of the episodes, or of the joins, that are asked
-# about again a run asks about no more once AGAIN of them were refused once
-# more, however many there are.
+# nothing could be kept of, and of the profiles. Of the episodes, of the joins,
+# or of what the profiles are to be told, that are asked about again, a run
+# asks about no more once AGAIN of them were refused once more, however many
+# there are.
 ASIDE = 3
 ASIDE_IN = 20
 AGAIN = 30
@@ -157,7 +158,8 @@ CUTS = 2
 BESIDE = 3
 
 # The episodes of an event that decide_event is given all of, those that join
-# it now among them, and how many of a larger one's it is given beside these.
+# it now among them, and how many of a larger one's it is given beside these;
+# and by how many of those that a profile took in it is told how an event was.
 EVENT_EPISODES = 20
 NEWEST_EPISODES = 10
 

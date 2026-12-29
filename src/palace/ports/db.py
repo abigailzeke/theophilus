@@ -239,9 +239,9 @@ Whose = tuple[int, ...]
 
 
 class Source(NamedTuple):
-    """A record that a version of a profile says something by, or that has
-    changed under one: an event, by its number and by that of its version, or
-    an episode, by its number."""
+    """A record that a version of a profile says something by, or that marks
+    one: an event, by its number and by that of its version, or an episode, by
+    its number."""
 
     event: int | None = None
     version: int | None = None
@@ -829,9 +829,9 @@ class Unit(Protocol):
 
     def mark(self, whose: Whose, cause: Source, by: int | str) -> None:
         """Mark the current version of a profile as stale, by what has changed
-        under it. by is the number of the run that raises the mark, or the
-        name of the command that does. One that was marked for the same cause
-        stays as it was."""
+        under it, or by what it is to take in and was refused. by is the
+        number of the run that raises the mark, or the name of the command
+        that does. One that was marked for the same cause stays as it was."""
         ...
 
     def keep_marks(self, whose: Whose, version: int) -> None:
@@ -845,7 +845,7 @@ class Unit(Protocol):
 
     def marks(self, whose: Whose) -> list[Source]:
         """By what the current version of a profile is marked, in the order in
-        which that changed."""
+        which the marks were raised."""
         ...
 
     def marked(self) -> list[Whose]:
