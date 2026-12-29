@@ -776,6 +776,19 @@ class Unit(Protocol):
         order of their numbers."""
         ...
 
+    def newest_relationship(self) -> int:
+        """The number of the newest relationship, or 0 when there is none."""
+        ...
+
+    def pairs_of(self, entity: int, *, newest: int, newest_episode: int,
+                 skip: int, most: int) -> list[Pair]:
+        """The relationships of an entity, of those numbered up to newest: the
+        one first that both are named in by the last episode in the order of
+        the log, of the episodes numbered up to newest_episode, and those
+        that none names both of last. Among equals the newest comes first.
+        Skips the first skip of them, and gives at most `most`."""
+        ...
+
     # What a profile rests on, whether it is stale, and what it has still to
     # take in. What rests on a version of an event rests on the event, and a
     # version rests on what each before it says something by, as far back as

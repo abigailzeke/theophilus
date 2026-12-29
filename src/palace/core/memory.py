@@ -22,7 +22,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-from palace.core import limits
+from palace.core import limits, profiles
 from palace.core.cursors import cursor_of, longest, places_of
 from palace.core.edits import edited
 from palace.core.episodes import (
@@ -55,6 +55,7 @@ from palace.core.ids import (
     EVENT,
     MESSAGE,
     MOMENT,
+    RELATIONSHIP,
     number_of,
     shown_id,
 )
@@ -288,6 +289,47 @@ class Memory:
              joined], cursor, gone, about, lambda unit: unit.episodes,
             first=first, last=last, kind=kind, lasting=lasting,
             joined=joined)
+
+    def read_profile(self, names: Sequence[str], version: int | None = None,
+                     cursor: str | None = None, *, gone: Gone = waiting
+                     ) -> dict[str, Any]:
+        """What is known now of a person, or of two together, or what that
+        version of it says; and of a person a page of the pairs that they are
+        in, the one that was last spoken of first. A page after the first has
+        the pairs alone, since a profile may fill a result by itself."""
+        asked = ["read_profile", names, version]
+        before = None if cursor is None else \
+            places_of(asked, profiles.KINDS, cursor)
+        with read(_KEPT_LATE), self._database.reading(limits.READING,
+                                                       gone) as unit:
+            people = {each.number: each for each in unit.entities()}
+            current = profiles.asked_for(unit, people, names)
+            held = profiles.as_of(unit, current, version)
+            whose = profiles.whose_is(held)
+            result = {"profile": None, "relationships": _EMPTY}
+            if before is None:
+                result["profile"] = profiles.profile_row(
+                    held, people, unit.is_marked(whose, held.version),
+                    _room(profiles.KINDS, result))
+            if len(whose) > 1:
+                return result
+            places = before or {
+                RELATIONSHIP: (unit.newest_relationship(), 0),
+                EPISODE: (unit.newest_episode(), 0)}
+            newest, given = places[RELATIONSHIP]
+            newest_episode, _ = places[EPISODE]
+            pairs = unit.pairs_of(
+                held.number, newest=newest, newest_episode=newest_episode,
+                skip=given, most=limits.PAGE + 1)
+            found = [profiles.pair_row(
+                each, held.number, people, unit.is_marked(
+                    profiles.whose_is(each), each.version))
+                for each in pairs[:limits.PAGE]]
+        rows = _fitting(found, profiles.KINDS, result)
+        return {**result, "relationships": {"rows": rows, "next": cursor_of(
+            asked, {RELATIONSHIP: (newest, given + len(rows)),
+                    EPISODE: (newest_episode, 0)})
+            if len(rows) < len(pairs) else None}}
 
     def list_what_happened(self, about: Sequence[str] = (),
                            first_day: str | None = None,

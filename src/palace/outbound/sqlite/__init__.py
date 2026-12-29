@@ -210,6 +210,18 @@ _MARKED = f"""SELECT id AS entity, NULL AS other FROM entities
 # What a mark is of, and what it is marked by.
 _CAUSED = "entity, relationship, version, event, event_version, episode"
 
+# The last episode by the order of the log that names both of a relationship,
+# of those numbered up to one. It is looked for from the end of what names the
+# second of the two, whom the memory has known for less long, and who is named
+# by fewer episodes than a party is.
+_NAMING_BOTH = """SELECT one.episode FROM episode_entities AS one
+                    INDEXED BY episode_entities_in_the_log
+                WHERE one.entity = second AND one.episode <= :newest_episode
+                    AND EXISTS (SELECT 1 FROM episode_entities AS other
+                        WHERE other.episode = one.episode
+                            AND other.entity = first)
+                ORDER BY one.message DESC, one.episode DESC LIMIT 1"""
+
 # People before pairs, and each of the two by their numbers.
 _PEOPLE_FIRST = "other IS NOT NULL, entity, other"
 
@@ -623,10 +635,23 @@ class SqliteUnit(Unit):
         return self._pair("(first, second) = (?, ?)", None,
                           *sorted((one, other)))
 
+    def newest_relationship(self) -> int:
+        return self._execute("SELECT coalesce(max(id), 0) "
+                             "FROM relationships").fetchone()[0]
+
+    def pairs_of(self, entity: int, *, newest: int, newest_episode: int,
+                 skip: int, most: int) -> list[Pair]:
+        return [self.pair(number) for number, in self._execute(
+            f"""SELECT relationships.id FROM relationships
+            LEFT JOIN episodes AS latest ON latest.id = ({_NAMING_BOTH})
+            WHERE (first = :entity OR second = :entity)
+                AND relationships.id <= :newest
+            ORDER BY latest.first_message DESC, latest.id DESC,
+                relationships.id DESC LIMIT :most OFFSET :skip""",
+            {"entity": entity, "newest": newest, "most": most, "skip": skip,
+             "newest_episode": newest_episode}).fetchall()]
+
     def relationships(self, among: Collection[int]) -> list[Relationship]:
-        # Of the two that a relationship is of, the second is the one the
-        # memory has known for less long, and is named by fewer episodes than
-        # a party is.
         return [Relationship(number, first, second, line, None if last is None
                              else Place(message, last))
                 for number, first, second, line, message, last
@@ -637,15 +662,9 @@ class SqliteUnit(Unit):
                 ON relationship = relationships.id AND version = (
                     SELECT max(version) FROM relationship_profile_versions
                     WHERE relationship = relationships.id)
-            LEFT JOIN episodes AS latest ON latest.id = (
-                SELECT episodes.id FROM episode_entities AS one
-                    CROSS JOIN episode_entities AS other
-                        ON other.episode = one.episode AND other.entity = first
-                    CROSS JOIN episodes ON episodes.id = one.episode
-                WHERE one.entity = second
-                ORDER BY {_LAST_FIRST} LIMIT 1)
+            LEFT JOIN episodes AS latest ON latest.id = ({_NAMING_BOTH})
             WHERE first IN {_among(among)} AND second IN {_among(among)}
-            ORDER BY relationships.id""")]
+            ORDER BY relationships.id""", {"newest_episode": sys.maxsize})]
 
     def add_sources(self, whose: Whose, version: int,
                     sources: Collection[Source]) -> None:

@@ -8,12 +8,13 @@ the ID, and in that of an event's episodes the version that they are of. In a
 list by the order of the log, of episodes, of what happened or of requests,
 where one written between two pages may belong among those that were given, the
 ID of the last that was given stands for how many were, or of an event that of
-the episode at which it stands. Its form is the base64 of a short JSON list,
-behind a digest of that list and of what was asked: a cursor that was damaged,
-and one given with another search or to another tool, are both refused. The
-digest is a check against damage and no protection, since anyone can work it
-out, so what the cursor holds is checked too. It holds nothing of what was
-searched for."""
+the episode at which it stands. That of a person's relationships has the
+newest episode too, since they are in the order of the last that names both.
+Its form is the base64 of a short JSON list, behind a digest of that list and
+of what was asked: a cursor that was damaged, and one given with another
+search or to another tool, are both refused. The digest is a check against
+damage and no protection, since anyone can work it out, so what the cursor
+holds is checked too. It holds nothing of what was searched for."""
 
 import base64
 import binascii

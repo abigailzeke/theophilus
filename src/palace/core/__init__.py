@@ -12,6 +12,7 @@ the MCP server does, and the command restore. They know the ports alone.
   requests    a request that waits to be kept in the instructions
   parties     the user and the agent, made and named by their messages
   people      whom a name or an ID stands for
+  profiles    a profile as the agent asks for it and is given it
   edits       the edits of a text
   texts       the text that the agent writes to be kept
   emoji       the emoji made with characters that show nothing
