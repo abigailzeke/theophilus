@@ -1,6 +1,8 @@
 """The memory's limits. A token is four characters, rounded up, and a
 character is one Unicode code point."""
 
+from typing import NamedTuple
+
 TOKEN = 4
 
 # A message, in characters.
@@ -148,9 +150,20 @@ EVENT_EPISODES = 20
 NEWEST_EPISODES = 10
 
 # What is given of the first line of a message that is cut, in characters, and
-# how many other names a person's line gives.
+# how many other names a person's line gives, which are all that a party keeps.
 FIRST_LINE = 200
 OTHER_NAMES = 10
+
+
+class ProfileTokens(NamedTuple):
+    """The most tokens of a profile, of its line and its parts together, by
+    whose it is: the agent's, the user's, that of the relationship of the two,
+    and that of anybody else or of any other two. They are settings."""
+
+    agent: int
+    user: int
+    parties: int
+    other: int
 
 
 def tokens(text: str) -> int:

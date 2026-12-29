@@ -212,7 +212,7 @@ def _strings(source):
 
 # What the functions of a run call their steps.
 FUNCTIONS = re.compile("|".join(
-    rf"\b{name}\b" for each in functions(1) for name in each.names))
+    rf"\b{name}\b" for each in functions(1, None) for name in each.names))
 
 
 def names_a_function(source):

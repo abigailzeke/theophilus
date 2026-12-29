@@ -110,10 +110,11 @@ def in_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def functions(segment_tokens: int, clock: Clock = in_utc
-              ) -> tuple[Function, ...]:
+def functions(segment_tokens: int, profile_tokens: limits.ProfileTokens,
+              clock: Clock = in_utc) -> tuple[Function, ...]:
     """The functions of a run, in their order. segment_tokens is the size of a
-    segment, and clock gives the time that what they write is made at."""
+    segment, profile_tokens the most of each profile, which none of them
+    writes yet, and clock gives the time that what they write is made at."""
     return Extract(segment_tokens, clock), Decide(clock)
 
 

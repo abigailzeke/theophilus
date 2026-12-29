@@ -20,6 +20,10 @@ is separated by commas.
   claude_program     Claude Code's program, by its name or its whole path
   claude_config_dir  the folder of Claude Code's sign-in, or none for its own
   segment_tokens     the most tokens of a segment, from 500 to 1590
+  agent_profile_tokens, user_profile_tokens, parties_profile_tokens,
+  profile_tokens     the most tokens of the agent's profile, of the user's, of
+                     that of the two together and of any other, each from 500
+                     to 7000
 
 A model stands in the file in one place, with its provider, so that each
 provider keeps its own, and its variable sets that of whichever provider is
@@ -107,6 +111,10 @@ class Settings:
     claude_program: str
     claude_config_dir: str | None
     segment_tokens: int
+    agent_profile_tokens: int
+    user_profile_tokens: int
+    parties_profile_tokens: int
+    profile_tokens: int
     set_by: Mapping[str, str]
     faults: tuple[Fault, ...] = ()
 
@@ -211,6 +219,12 @@ def _program(value: Any) -> str:
     return _path(value)
 
 
+def _of_a_profile(default: int) -> _Setting:
+    """How the most tokens of a profile are read, whosever it is."""
+    return _Setting(default, "a whole number from 500 to 7000",
+                    _whole(500, 7000), _digits)
+
+
 _MODEL_IS = (f"the name of a model, of 1 to {MODEL_NAME} characters with no "
              f"space among them and no hyphen before them")
 
@@ -248,6 +262,10 @@ _SETTINGS = {
                                   str),
     "segment_tokens": _Setting(1500, "a whole number from 500 to 1590",
                                _whole(500, 1590), _digits),
+    "agent_profile_tokens": _of_a_profile(4000),
+    "user_profile_tokens": _of_a_profile(4000),
+    "parties_profile_tokens": _of_a_profile(6000),
+    "profile_tokens": _of_a_profile(2000),
 }
 
 _IN_FILE = {name: each for name, each in _SETTINGS.items() if each.in_file}

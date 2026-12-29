@@ -25,7 +25,7 @@ from palace.ports.provider import (
     Tokens,
 )
 from palace.settings import SettingsReader
-from support import Lines, record
+from support import PROFILE_TOKENS, Lines, record
 
 STATUS = next(tool.result for tool in TOOLS
               if tool.name == "consolidation_status")
@@ -333,8 +333,8 @@ class Runs:
         self.choices = Choices(self.settings, {"claude_code": self.model},
                                self.log, self.memory)
         self.itself = Consolidation(
-            database, self.choices, functions(segment, clock), self.log,
-            release, self.told.append, clock, self.waits)
+            database, self.choices, functions(segment, PROFILE_TOKENS, clock),
+            self.log, release, self.told.append, clock, self.waits)
 
     def start(self):
         self.itself.start()
