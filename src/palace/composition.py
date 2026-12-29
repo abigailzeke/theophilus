@@ -46,6 +46,7 @@ from palace.core import versions
 from palace.core.choices import Choices
 from palace.core.consolidation import Consolidation, functions
 from palace.core.failures import Failure
+from palace.core.limits import ProfileTokens
 from palace.core.log_entries import LogEntries
 from palace.core.memory import Memory
 from palace.folder import Folder, FolderRefused
@@ -210,7 +211,11 @@ def _serve(folder: Folder, environ: Mapping[str, str]) -> int:
     providers = _providers(folder, environ, read)
     choices = Choices(settings, providers, log, memory)
     consolidation = Consolidation(database, choices,
-                                  functions(read.segment_tokens), log,
+                                  functions(read.segment_tokens, ProfileTokens(
+                                      agent=read.agent_profile_tokens,
+                                      user=read.user_profile_tokens,
+                                      parties=read.parties_profile_tokens,
+                                      other=read.profile_tokens)), log,
                                   release(), tell)
     stopping = threading.Event()
     # A signal is met by this thread, which may be half-way into its wait and

@@ -48,8 +48,8 @@ def test_it_opens_and_finds_the_agents_tools(send):
     status, held = send("list")
     assert status == 200
     assert [tool["name"] for tool in held["result"]["tools"]] == \
-        ["search_text", "read_message", "list_what_happened", "read_event",
-         "list_episodes", "read_episode", "read_moments",
+        ["search_text", "read_message", "read_profile", "list_what_happened",
+         "read_event", "list_episodes", "read_episode", "read_moments",
          "read_instructions", "keep_moment", "edit_instructions"]
 
 

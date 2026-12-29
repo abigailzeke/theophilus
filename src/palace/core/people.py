@@ -51,6 +51,6 @@ def _unknown(people: Sequence[Entity], wanted: str,
     return Failure(
         UNKNOWN_NAME, f"{argument} is a name that no person here has. "
         f"{f'The nearest are: {told}. ' if told else ''}Only a person has a "
-        f"profile and is looked for by about. For anything else, such as a "
-        f"place, an animal or a thing, give its name to search_text, which "
-        f"finds it.")
+        f"profile, and only people are looked for here. For anything else, "
+        f"such as a place, an animal or a thing, give its name to "
+        f"search_text, which finds it.")

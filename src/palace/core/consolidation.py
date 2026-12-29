@@ -9,11 +9,14 @@ database says of it: one that a stop or the end of the service cut off is
 still working there, and goes on by itself at the next start.
 
 A run reads first. It has all that is unread read, and only then all that is
-undecided decided about, and what a failed run before it had left has no turn
-of its own before what is new. In either function what nobody has asked about
-comes before what was refused once and is asked about again, but for the
-moments, which all come last; and what the provider did not take, or the model
-declined, is given beside nothing else until there is an answer about it. What
+undecided decided about, and the profiles brought up to date last, with all
+that lasts of what was decided and with what has changed under them; and what a
+failed run before it had left has no turn of its own before what is new. In
+each function what nobody has asked about comes before what was refused once
+and is asked about again, but for the moments, which all come last in the
+deciding, and the profiles that take nothing in, which come last of all. What
+the provider did not take, or the model declined, is given beside nothing else
+that is to be read or decided about until there is an answer about it. What
 is not taken for something else that stands beside it is asked about without
 that. So one thing that is taken nowhere, or that only the model before took,
 keeps the memory from nothing that was said beside it or since: neither a
@@ -25,9 +28,10 @@ waits already, nothing is lost, and the run completes, though it may then say
 that it did none of what it asked about. One step alone comes before that
 order, whichever function it is of: the one that is counted.
 
-What is unread or undecided waits in the memory, whichever run left it, and a
-request makes a run wherever a function has any of it to ask about again, as
-after a change of the model.
+What is unread or undecided, or is still to be taken in by a profile, waits in
+the memory, whichever run left it, and so does a profile that is out of date. A
+request makes a run wherever a function has any of it to do, as after a change
+of the model, though nothing is new.
 
 No run stays as working for ever. Whatever ends its work, but a stop, ends the
 run and says why. Where that itself cannot be written, as on a full disk, it
@@ -61,6 +65,7 @@ from palace.core.failures import (
     invalid,
 )
 from palace.core.ids import MESSAGE, number_of, shown_id
+from palace.core.owed import refused_and_not_there
 from palace.core.running import (
     SERVICE_FAULT,
     SETTINGS_UNREADABLE,
@@ -73,6 +78,7 @@ from palace.core.running import (
 from palace.core.segments import set_aside, unread
 from palace.core.storage import read, stored, waiting
 from palace.core.times import given_time, shown_time
+from palace.core.update import Update
 from palace.core.versions import Clock
 from palace.ports.db import (
     OPENING,
@@ -110,11 +116,13 @@ def in_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def functions(segment_tokens: int, clock: Clock = in_utc
-              ) -> tuple[Function, ...]:
+def functions(segment_tokens: int, profile_tokens: limits.ProfileTokens,
+              clock: Clock = in_utc) -> tuple[Function, ...]:
     """The functions of a run, in their order. segment_tokens is the size of a
-    segment, and clock gives the time that what they write is made at."""
-    return Extract(segment_tokens, clock), Decide(clock)
+    segment, profile_tokens the most of each profile, and clock gives the time
+    that what they write is made at."""
+    return (Extract(segment_tokens, clock), Decide(clock),
+            Update(profile_tokens, clock))
 
 
 @dataclass(frozen=True)
@@ -237,7 +245,8 @@ class Consolidation:
                 for each in self._functions):
             raise Failure(NOTHING_TO_CONSOLIDATE,
                           "There is no new message up to through, no run that "
-                          "failed, and nothing left to try again.")
+                          "failed, nothing left to try again, and no profile "
+                          "that is out of date.")
         chosen = self._choices.chosen()
         return NewRun(
             task=secrets.token_hex(16), requested_by=requested_by,
@@ -279,7 +288,7 @@ class Consolidation:
             "usage": shown_usage(run.usage and replace(
                 run.usage, resets_at=run.usage.resets_at.astimezone(at))),
             "failure": run.failure and _shown(run, at),
-            "left_stale": 0, "set_aside": aside,
+            "left_stale": run.left_stale, "set_aside": aside,
             "poll_interval_ms": POLL_INTERVAL_MS}
 
     # The service's start and its stop.
@@ -428,7 +437,8 @@ class Consolidation:
 def _written(unit: Unit, end: _End) -> tuple[Run, int]:
     """Write the end of a run, and return the run as it then is, and how many
     messages it set aside."""
-    unit.end_run(end.run.number, end.ended, end.failure, end.count)
+    unit.end_run(end.run.number, end.ended, end.failure, end.count,
+                 refused_and_not_there(unit))
     run = unit.last_run()
     return run, set_aside(unit, run)
 

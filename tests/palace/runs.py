@@ -9,6 +9,7 @@ import time
 from collections import deque
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from itertools import zip_longest
 from typing import NamedTuple
 
 import jsonschema
@@ -25,7 +26,7 @@ from palace.ports.provider import (
     Tokens,
 )
 from palace.settings import SettingsReader
-from support import Lines, record
+from support import PROFILE_TOKENS, Lines, record
 
 STATUS = next(tool.result for tool in TOOLS
               if tool.name == "consolidation_status")
@@ -67,6 +68,15 @@ class Asked(NamedTuple):
     def episodes(self):
         """The numbers of the episodes that are to be decided about."""
         return [number_of(line) for line in self.part("episodes")]
+
+    @property
+    def told(self):
+        """The IDs of the records that an update is given, those of what has
+        changed first, and each once."""
+        return [*dict.fromkeys(
+            line[1:line.index("]")] for tag in ("changed_records",
+                                                "new_records")
+            for line in self.part(tag) if line.startswith("["))]
 
     @property
     def joins(self):
@@ -136,6 +146,51 @@ def nothing_joined(asked):
     return known(asked) if asked.function == "decide_event" else decision()
 
 
+def edit(find, replace, *because, part="facts"):
+    return {"part": part, "find": find, "replace": replace,
+            "because": list(because)}
+
+
+def updated(asked, *edits, line=None, left_out=None, **names):
+    """An answer of either update. What no edit is a reason for is left out,
+    where the test does not say otherwise, and two who have no profile yet are
+    given a line."""
+    because = {id for each in edits for id in each["because"]}
+    named = {} if asked.function == "update_relationship_profile" else {
+        "name": None, "other_names": None, **names}
+    return {"edits": list(edits), **named, "line": line or (
+        None if asked.part("profile_line") else "Two who met."),
+        "left_out": [id for id in asked.told if id not in because]
+        if left_out is None else left_out}
+
+
+def taken_in(asked):
+    """An answer by which a profile says each thing that it is told of, a
+    paragraph of the facts for each, and nothing more of what it is not to say
+    any longer. What has changed takes the place of what the facts say by
+    it."""
+    facts, was, edits = asked.part("profile_facts"), [], []
+    lines = [*filter(None, asked.part("changed_records"))]
+    for line, after in zip_longest(lines, lines[1:], fillvalue=""):
+        id, said = line[1:].split("] ", 1)
+        told, _, text = said.partition(": ")
+        if told in ("was", "its day has passed"):
+            was.append((id, text))
+        # How it is now is followed by with whom it is kept, where it has gone.
+        if told == "was" or "] is kept " in after:
+            continue
+        gone = told.startswith(("is kept", "its day"))
+        finds = [each for each in was if each[1] in facts] or [(id, "")] * (
+            not gone)
+        edits += [edit(before, "" if gone or place else text, each)
+                  for place, (each, before) in enumerate(finds)]
+        was = []
+    for line in filter(None, asked.part("new_records")):
+        id, said = line[1:].split("] ", 1)
+        edits.append(edit("", said.split(": ", 1)[1], id))
+    return updated(asked, *edits)
+
+
 def unless(word, error, answer):
     """An answer as this one is, but for a prompt that holds the word: to that
     the error, wherever in it the word stands and whatever else is asked. So a
@@ -181,28 +236,35 @@ def by_topic(asked):
 
 class Model(Provider):
     """A provider that answers each call of extract with the next of its
-    answers, and once they are used up with otherwise; and each call of decide
+    answers, and once they are used up with otherwise; each call of decide
     and of decide_event with the next of decides, and then with
-    decides_otherwise. An answer is an output, an error to raise, or a
-    function of what was asked that gives either. asked has the calls of
-    extract, decided the others, and calls all of them in their order."""
+    decides_otherwise; and each of an update of a profile with the next of
+    updates, and then with updates_otherwise. An answer is an output, an error
+    to raise, or a function of what was asked that gives either. asked has the
+    calls of extract, decided those of the deciding, updated those of the
+    updates, and calls all of them in their order."""
 
     label = "The stand-in"
 
     def __init__(self, *answers, otherwise=each_told, decides=(),
-                 decides_otherwise=nothing_joined):
+                 decides_otherwise=nothing_joined, updates=(),
+                 updates_otherwise=updated):
         self.answers = deque(answers)
         self.otherwise = otherwise
         self.decides = deque(decides)
         self.decides_otherwise = decides_otherwise
+        self.updates = deque(updates)
+        self.updates_otherwise = updates_otherwise
         self.asked = []
         self.decided = []
+        self.updated = []
         self.calls = []
         self.usage = None
         self.named = "small"
         self._stopped = threading.Event()
         self._begun = threading.Semaphore(0)
         self._deciding = threading.Semaphore(0)
+        self._updating = threading.Semaphore(0)
 
     def ready(self):
         return True
@@ -215,11 +277,15 @@ class Model(Provider):
             raise ProviderUnavailable("The service is stopping.")
         asked = Asked(function, prompt, schema, deadline, model)
         self.calls.append(asked)
-        reads = function == "extract"
-        (self.asked if reads else self.decided).append(asked)
-        (self._begun if reads else self._deciding).release()
-        answers, otherwise = (self.answers, self.otherwise) if reads else (
-            self.decides, self.decides_otherwise)
+        calls, begun, answers, otherwise = (
+            self.asked, self._begun, self.answers, self.otherwise
+            ) if function == "extract" else (
+            self.decided, self._deciding, self.decides, self.decides_otherwise
+            ) if function.startswith("decide") else (
+            self.updated, self._updating, self.updates,
+            self.updates_otherwise)
+        calls.append(asked)
+        begun.release()
         answer = answers.popleft() if answers else otherwise
         if callable(answer) and not isinstance(answer, type):
             answer = answer(asked)
@@ -240,8 +306,12 @@ class Model(Provider):
         assert self._begun.acquire(timeout=30)
 
     def deciding(self):
-        """Wait until one call more of the other two has."""
+        """Wait until one call more of the deciding has."""
         assert self._deciding.acquire(timeout=30)
+
+    def updating(self):
+        """Wait until one call more of an update has."""
+        assert self._updating.acquire(timeout=30)
 
 
 class Gate:
@@ -333,8 +403,8 @@ class Runs:
         self.choices = Choices(self.settings, {"claude_code": self.model},
                                self.log, self.memory)
         self.itself = Consolidation(
-            database, self.choices, functions(segment, clock), self.log,
-            release, self.told.append, clock, self.waits)
+            database, self.choices, functions(segment, PROFILE_TOKENS, clock),
+            self.log, release, self.told.append, clock, self.waits)
 
     def start(self):
         self.itself.start()

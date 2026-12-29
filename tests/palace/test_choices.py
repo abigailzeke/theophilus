@@ -166,6 +166,9 @@ def test_null_is_a_settings_default(host, settings_file, held):
     ({"claude_program": "/a"}, "setting_fixed", "claude_program"),
     ({"claude_config_dir": "/a"}, "setting_fixed", "claude_config_dir"),
     ({"segment_tokens": 2000}, "setting_fixed", "segment_tokens"),
+    *(({name: 2000}, "setting_fixed", name) for name in (
+        "agent_profile_tokens", "user_profile_tokens",
+        "parties_profile_tokens", "profile_tokens")),
     ({"zelda": 5}, "unknown_name", "provider, model, day_start_hour"),
     ({"": 5}, "unknown_name", "no setting"),
     ({"dir": "/a"}, "unknown_name", "no setting"),

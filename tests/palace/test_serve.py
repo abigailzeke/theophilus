@@ -311,7 +311,7 @@ def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
     (service.folder / f".{COPY}.new").mkdir()
     before = (service.folder / "memory.db").read_bytes()
     service.start()
-    assert len(service.agent.ask("tools/list").result["tools"]) == 10
+    assert len(service.agent.ask("tools/list").result["tools"]) == 11
     told = json.loads(service.host.call("record_message",
                                         **said("k", "a")).failure)
     assert (told["kind"], told["reason"]) == ("storage_unavailable",
@@ -319,6 +319,7 @@ def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
     for tool, given in (("read_moments", {}), ("read_instructions", {}),
                         ("search_text", {"words": "a"}),
                         ("read_message", {"id": "message:1"}),
+                        ("read_profile", {"names": ["Ines"]}),
                         ("list_what_happened", {}),
                         ("read_event", {"id": "event:1"}),
                         ("list_episodes", {}),
@@ -464,6 +465,30 @@ def test_a_choice_is_kept_through_a_restart_and_told_in_the_log(service):
         == [(1, "started"), (2, "settings_changed"), (3, "stopped"),
             (4, "started")]
     assert "haiku" not in (service.folder / "log.jsonl").read_text()
+
+
+def test_the_most_of_each_profile_reaches_the_runs_of_a_start(tmp_path,
+                                                              monkeypatch):
+    """From the file and from the variables, as the size of a segment does.
+    What the functions are given is seen as they are asked for, before the
+    service answers anybody."""
+    class Asked(Exception):
+        pass
+
+    def functions(*given):
+        raise Asked(*given)
+
+    monkeypatch.setattr(composition, "functions", functions)
+    (tmp_path / "settings.json").write_text(json.dumps({
+        "segment_tokens": 1501, "agent_profile_tokens": 501,
+        "user_profile_tokens": 502, "profile_tokens": 503}))
+    tmp_path.chmod(0o700)
+    with pytest.raises(Asked) as asked:
+        composition.main(["serve"], {
+            "PALACE_DIR": str(tmp_path), "PALACE_PROFILE_TOKENS": "504"})
+    segment, profiles = asked.value.args
+    assert (segment, profiles._asdict()) == (1501, {
+        "agent": 501, "user": 502, "parties": 6000, "other": 504})
 
 
 def test_the_hour_that_is_chosen_is_the_memorys_at_once(service):

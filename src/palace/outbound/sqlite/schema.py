@@ -6,7 +6,8 @@ user_version is the schema's version. STEPS has for each version the
 statements that make it out of the version before, the first out of an empty
 file. A new file takes every step and an older one those it lacks, so that
 both end alike, and whatever it takes is one transaction. A step that a
-release has had is never edited: what changes is a step of its own. A file
+release has had is never edited, and neither is the seventh, by which a memory
+in use was made before one had it: what changes is a step of its own. A file
 of a later version, or of another program, is refused as it is.
 
 Version 1. messages is the session log, one row a message, in the order they
@@ -249,7 +250,61 @@ before a message is found at once, however many do, and by
 episode_mentions_said_to_be, which now has the same order and the words
 themselves, what the last to say it said that the thing is. By
 episode_entities_in_the_log, which takes the place of the index by the entity
-alone, the last that names a person is."""
+alone, the last that names a person is.
+
+Version 7. What a version of a profile was made from, whether it is out of
+date, and what a profile has still to take in. sources has a row for each
+record that a version says something by, and stale_marks one for each that has
+changed under it since:
+
+  entity, relationship
+                 whose profile it is, one of the two
+  version        the version of that profile
+  event, event_version
+                 the event, as this version of it has it
+  episode        or the episode
+  run, command   in stale_marks alone, which of the two raised the mark
+
+Of either side one kind is set, which a trigger holds and no CHECK, since a
+later version may bring others. A row of either is never changed and never
+deleted: a mark is of one version, and the next has none but those that are
+raised of it anew, for what has changed and it was not told of. What a profile
+refused to take in marks it too, though it does not rest on that. What it rests
+on are the sources of its current version and of each back along the line of
+those that they were made from, and not those of a version that is no more on
+it. sources_by_event and sources_by_episode find what rests on a record, and
+sources_of_a_version and stale_marks_of_a_version what a version has.
+
+pairs_named has the pair whose relationship decide said that an episode
+changes, for each such episode, in the order in which they were said. The step
+of decide says it no more. The step that brings the table fills it from those
+that are there.
+
+to_take_in has each event, and each episode that none holds, that lasts and
+that a profile has still to take in; with what it was refused by last, as
+refused_episodes has it, or with nothing while nobody has asked about it; and
+with late, whether that was since no answer about it by itself came in time.
+Whose profile that is is said nowhere, since the next version of an event may
+move it. refused_profiles has a row of the same kind for a profile that was
+marked, had nothing to take in, and could not be made again, by its one person
+or its two. A row of either goes once there is an answer. The step that brings
+to_take_in fills it with what the runs since the last that completed have
+decided about, so that one which is gone on with has all of its own.
+
+steps and runs gain entity and other, and at_entity and at_other, the one
+person or the two whose profile a step is of, none for a step that is of no
+profile. A relationship is named by its two, since it may not be there yet.
+Such a step has no message, and its answer holds what the profile was told of
+by the IDs of the records, those that were changed and those that were new; the
+model's answer, or null where every one was refused; and whether it was asked
+about again, and whether the profile was made again with nothing to take in.
+runs gains left_stale, how many profiles were out of date as the run ended,
+and 0 until then: those that were marked in their current version, and those
+of two who had none yet and were refused what waits for them.
+
+A part of a profile is paragraphs of one line each, with one empty line
+between two, and holds nothing else that controls a text. A version that has
+it otherwise is refused."""
 
 from collections.abc import Callable
 
@@ -1008,8 +1063,203 @@ _VERSION_6 = (
     WHERE what IS NOT NULL""",
 )
 
+# A version of a profile, by whose it is, and a record beside it: one that it
+# says something by, or one that has changed under it.
+_OF_A_PROFILE = """entity INTEGER,
+        relationship INTEGER,
+        version INTEGER NOT NULL,
+        event INTEGER,
+        event_version INTEGER,
+        episode INTEGER REFERENCES episodes (id)"""
+_BY_THEIR_VERSIONS = """FOREIGN KEY (entity, version)
+            REFERENCES entity_profile_versions (entity, version),
+        FOREIGN KEY (relationship, version)
+            REFERENCES relationship_profile_versions (relationship, version),
+        FOREIGN KEY (event, event_version)
+            REFERENCES event_versions (event, version)"""
+
+# That what a run called is there where it was refused, and only then.
+_REFUSED_OR_NOT = """run INTEGER REFERENCES runs (id),
+        tries INTEGER CHECK (tries > 0),
+        provider TEXT CHECK (provider <> ''),
+        model TEXT CHECK (
+            model IS NULL OR model <> '' AND run IS NOT NULL),
+        CHECK ((run IS NULL) = (tries IS NULL)),
+        CHECK ((run IS NULL) = (provider IS NULL))"""
+
+
+def _of_one_kind(table: str, what: str, once: str) -> str:
+    """The trigger that refuses a row which is of no profile or of two, or of
+    no record or of two, and one that is there already, by the columns once."""
+    return f"""CREATE TRIGGER {table}_of_one_kind BEFORE INSERT ON {table}
+    BEGIN
+        SELECT RAISE(ABORT, '{what} is of one profile')
+            WHERE (NEW.entity IS NULL) = (NEW.relationship IS NULL);
+        SELECT RAISE(ABORT, '{what} is an event by its version or an episode')
+            WHERE (NEW.event IS NULL) = (NEW.episode IS NULL)
+                OR (NEW.event IS NULL) <> (NEW.event_version IS NULL);
+        SELECT RAISE(ABORT, '{what} is there once')
+            WHERE EXISTS (SELECT 1 FROM {table} WHERE ({once})
+                IS ({', '.join(f'NEW.{each}' for each in once.split(', '))}));
+    END"""
+
+
+def _in_paragraphs(table: str, parts: tuple[str, ...]) -> str:
+    """The trigger that refuses a version one of whose parts is not in
+    paragraphs of one line each, with one empty line between two."""
+    return f"""CREATE TRIGGER {table}_parts BEFORE INSERT ON {table}
+    BEGIN
+        SELECT RAISE(ABORT, 'a part is paragraphs, each of one line')
+            FROM (SELECT {' UNION ALL SELECT '.join(
+                f'NEW.{part} AS part' for part in parts)})
+            WHERE part GLOB '*[' || char(1) || '-' || char(9, 11) || '-' ||
+                    char(31, 127) || '-' || char(159, 8232, 8233) || ']*'
+                OR instr(part, char(0)) > 0
+                OR instr(replace(part, char(10, 10), ''), char(10)) > 0
+                OR instr(part, char(10, 10, 10)) > 0
+                OR part GLOB char(10) || '*' OR part GLOB '*' || char(10);
+    END"""
+
+
+# The runs since the last that completed, and what of the decisions stands
+# that they have stored: of a step of a decision the batch is a list, and only
+# one that writes events says of itself which joins it was about.
+_SINCE = "(SELECT coalesce(max(id), 0) FROM runs WHERE state = 'completed')"
+
+_VERSION_7 = (
+    f"""CREATE TABLE sources (
+        id INTEGER PRIMARY KEY,
+        {_OF_A_PROFILE},
+        {_BY_THEIR_VERSIONS}
+    ) STRICT""",
+    _of_one_kind("sources", "a source",
+                 "entity, relationship, version, event, episode"),
+    *_unchanged("sources", "a source"),
+    """CREATE INDEX sources_by_event
+    ON sources (event, entity, relationship, version)""",
+    """CREATE INDEX sources_by_episode
+    ON sources (episode, entity, relationship, version)""",
+    """CREATE INDEX sources_of_a_version
+    ON sources (entity, relationship, version)""",
+    f"""CREATE TABLE stale_marks (
+        id INTEGER PRIMARY KEY,
+        {_OF_A_PROFILE},
+        run INTEGER REFERENCES runs (id),
+        command TEXT CHECK (command <> ''),
+        {_BY_THEIR_VERSIONS},
+        CHECK ((run IS NULL) <> (command IS NULL))
+    ) STRICT""",
+    _of_one_kind("stale_marks", "a mark", "entity, relationship, version, "
+                                          "event, event_version, episode"),
+    *_unchanged("stale_marks", "a mark"),
+    """CREATE INDEX stale_marks_of_a_version
+    ON stale_marks (entity, relationship, version)""",
+    """CREATE TABLE pairs_named (
+        id INTEGER PRIMARY KEY,
+        episode INTEGER NOT NULL UNIQUE REFERENCES episodes (id),
+        first INTEGER NOT NULL REFERENCES entities (id),
+        second INTEGER NOT NULL REFERENCES entities (id),
+        CHECK (first < second)
+    ) STRICT""",
+    *_unchanged("pairs_named", "the pair of an episode"),
+    # An episode is decided about once, and changes the first pair alone that
+    # it is given for.
+    """INSERT INTO pairs_named (episode, first, second)
+    SELECT substr(because.value, 9), min(pair.value ->> '$.first',
+            pair.value ->> '$.second'), max(pair.value ->> '$.first',
+            pair.value ->> '$.second')
+    FROM steps, json_each(answer, '$.kept.relationships') AS pair,
+        json_each(pair.value, '$.because') AS because
+    ORDER BY steps.id, pair.key, because.key""",
+    f"""CREATE TABLE to_take_in (
+        event INTEGER UNIQUE,
+        episode INTEGER UNIQUE REFERENCES episodes (id),
+        first_version INTEGER NOT NULL AS (1),
+        late INTEGER NOT NULL DEFAULT 0
+            CHECK (late IN (0, 1) AND (run IS NOT NULL OR NOT late)),
+        {_REFUSED_OR_NOT},
+        CHECK ((event IS NULL) <> (episode IS NULL)),
+        FOREIGN KEY (event, first_version)
+            REFERENCES event_versions (event, version)
+    ) STRICT""",
+    # What lasts, is no request and is about somebody, an event by what of it
+    # lasts. The decision of a step that writes events is known as version 6
+    # knows it.
+    f"""INSERT INTO to_take_in (episode)
+    SELECT id FROM (SELECT DISTINCT asked.value AS decided
+            FROM steps, json_each(answer, '$.episodes') AS asked
+            WHERE run > {_SINCE} AND json_type(answer, '$.batch') = 'array'
+                AND json_type(answer, '$.answer') <> 'null')
+        JOIN episodes ON id = decided
+    WHERE lasting AND kind <> 'asked'
+        AND NOT EXISTS (SELECT 1 FROM joined WHERE episode = id)
+        AND EXISTS (SELECT 1 FROM episode_entities
+            WHERE episode = id AND subject)""",
+    f"""INSERT INTO to_take_in (event)
+    WITH decided AS MATERIALIZED (
+        SELECT first_message, answer ->> '$.episodes[0]' AS episode,
+            answer -> '$.kept.joins' AS joins
+        FROM steps WHERE json_type(answer, '$.batch') = 'array'
+            AND json_type(answer, '$.answer') <> 'null'),
+    held AS MATERIALIZED (
+        SELECT DISTINCT joined.event
+        FROM steps AS written
+            JOIN json_each(written.answer, '$.joins') AS asked
+            JOIN decided ON decided.first_message = written.first_message
+                AND decided.episode = written.answer ->> '$.episode'
+            JOIN json_each(joins, '$[' || (asked.value - 1) || '].episodes')
+                AS one
+            CROSS JOIN joined ON joined.episode = one.value
+        WHERE written.run > {_SINCE}
+            AND json_type(written.answer, '$.answer') <> 'null')
+    SELECT held.event FROM held CROSS JOIN events ON events.id = held.event
+        CROSS JOIN event_episodes ON event_episodes.event = held.event
+            AND event_episodes.version = events.version
+        CROSS JOIN episodes ON episodes.id = event_episodes.episode
+        LEFT JOIN episode_entities AS about
+            ON about.episode = episodes.id AND subject AND lasting
+    GROUP BY held.event
+    HAVING max(lasting) AND NOT max(lasting AND kind = 'asked')
+        AND count(entity)""",
+    f"""CREATE TABLE refused_profiles (
+        entity INTEGER NOT NULL REFERENCES entities (id),
+        other INTEGER REFERENCES entities (id) CHECK (entity < other),
+        {_REFUSED},
+        late INTEGER NOT NULL DEFAULT 0 CHECK (late IN (0, 1))
+    ) STRICT""",
+    """CREATE UNIQUE INDEX refused_profiles_once
+    ON refused_profiles (entity, ifnull(other, 0))""",
+    """ALTER TABLE steps ADD COLUMN entity INTEGER REFERENCES entities (id)
+        CHECK (entity IS NULL OR first_message IS NULL)""",
+    """ALTER TABLE steps ADD COLUMN other INTEGER REFERENCES entities (id)
+        CHECK (other IS NULL OR entity IS NOT NULL AND entity < other)""",
+    """ALTER TABLE runs ADD COLUMN at_entity INTEGER REFERENCES entities (id)
+        CHECK (at_entity IS NULL OR
+            function IS NOT NULL AND at_message IS NULL)""",
+    """ALTER TABLE runs ADD COLUMN at_other INTEGER REFERENCES entities (id)
+        CHECK (at_other IS NULL OR
+            at_entity IS NOT NULL AND at_entity < at_other)""",
+    """ALTER TABLE runs ADD COLUMN left_stale INTEGER NOT NULL DEFAULT 0
+        CHECK (left_stale >= 0)""",
+    "DROP TRIGGER runs_not_changed_once_ended",
+    """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
+        id, task, state, requested_by, requested_at, requested_offset,
+        through, after, started_at, started_offset, ended_at, ended_offset,
+        provider, model, last_model, usage, total, unanswered, leaves_aside,
+        not_valid, waited, function, at_message, at_part, at_call, at_entity,
+        at_other, left_stale, failure, failure_message, failure_until,
+        failure_until_offset, day_start_hour, day_start_set_by
+    ON runs WHEN OLD.state <> 'working'
+    BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
+    _in_paragraphs("entity_profile_versions", ("facts", "state", "essence")),
+    _in_paragraphs("relationship_profile_versions",
+                   ("facts", "state", "essence", "for_each_other")),
+    """CREATE INDEX relationships_by_the_second
+    ON relationships (second, first)""",
+)
+
 STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5,
-         _VERSION_6)
+         _VERSION_6, _VERSION_7)
 
 VERSION = len(STEPS)
 

@@ -419,6 +419,7 @@ def test_a_run_is_added_as_it_starts(connection, database):
         "model": "a-model", "last_model": None, "usage": None,
         "total": 0, "unanswered": 0, "function": None,
         "at_message": None, "at_part": None, "at_call": None,
+        "at_entity": None, "at_other": None, "left_stale": 0,
         "count": 0, "counted_by": "0.5.0", "failure": None,
         "failure_message": None, "failure_until": None,
         "failure_until_offset": None, "day_start_hour": 4,

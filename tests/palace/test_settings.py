@@ -23,10 +23,12 @@ from support import at_once, state_of
 
 NAMES = ("address", "port", "hosts", "day_start_hour", "provider", "model",
          "providers", "claude_program", "claude_config_dir",
-         "segment_tokens")
+         "segment_tokens", "agent_profile_tokens", "user_profile_tokens",
+         "parties_profile_tokens", "profile_tokens")
 
 DEFAULTS = Settings("127.0.0.1", 8643, (), 4, "claude_code", None, {},
-                    "claude", None, 1500, dict.fromkeys(NAMES, "default"))
+                    "claude", None, 1500, 4000, 4000, 6000, 2000,
+                    dict.fromkeys(NAMES, "default"))
 
 
 def _set(by, **values):
@@ -77,19 +79,34 @@ def test_a_variable_is_taken_before_the_file(read):
     held = {"address": "0.0.0.0", "port": 9000, "hosts": ["palace:9000"],
             "day_start_hour": 0, "provider": "claude_code",
             "providers": {"claude_code": entry}, "claude_program": "/a b/c",
-            "claude_config_dir": "/d", "segment_tokens": 500}
+            "claude_config_dir": "/d", "segment_tokens": 500,
+            "agent_profile_tokens": 500, "user_profile_tokens": 501,
+            "parties_profile_tokens": 502, "profile_tokens": 503}
     values = {**held, "hosts": ("palace:9000",), "model": "opus"}
     assert read(held) == _set("file", **values)
     changed = {"address": "::1", "port": 9001, "hosts": ("a:1", "b"),
                "day_start_hour": 23, "provider": "claude_code",
                "model": "haiku", "claude_program": "claude-2",
-               "claude_config_dir": "/e", "segment_tokens": 1590}
+               "claude_config_dir": "/e", "segment_tokens": 1590,
+               "agent_profile_tokens": 7000, "user_profile_tokens": 6999,
+               "parties_profile_tokens": 6998, "profile_tokens": 6997}
     found = read(held, **{
         **{f"PALACE_{name.upper()}": str(value)
            for name, value in changed.items()}, "PALACE_HOSTS": "a:1, b"})
     assert found == replace(
         _set("variable", **changed), providers={"claude_code": entry},
         set_by={**dict.fromkeys(NAMES, "variable"), "providers": "file"})
+
+
+@pytest.mark.parametrize("name", [
+    "agent_profile_tokens", "user_profile_tokens", "parties_profile_tokens",
+    "profile_tokens"])
+@pytest.mark.parametrize("value", [500, 7000])
+def test_the_most_of_a_profile_is_taken_at_both_its_ends(read, name, value):
+    """By the file and by its variable."""
+    assert read({name: value}) == _set("file", **{name: value})
+    assert read({}, **{f"PALACE_{name.upper()}": str(value)}) == _set(
+        "variable", **{name: value})
 
 
 def test_every_setting_is_told_by_its_name_with_what_set_it(read):
@@ -124,7 +141,9 @@ def test_a_variable_set_to_nothing_is_not_set(read):
     ("claude_config_dir", ""), ("claude_config_dir", None),
     ("claude_config_dir", "/a\ud800"), ("claude_config_dir", "/a\udc80"),
     ("segment_tokens", 499), ("segment_tokens", 1591),
-    ("segment_tokens", 1500.0), ("claude_code", {})])
+    ("segment_tokens", 1500.0), ("claude_code", {}),
+    *((name, value) for name in NAMES if name.endswith("profile_tokens")
+      for value in (499, 7001, "2000", None))])
 def test_a_value_that_does_not_fit_leaves_its_default_and_the_others(
         read, name, value):
     other = {"port": 9000} if name != "port" else {"day_start_hour": 5}
@@ -147,14 +166,18 @@ def test_a_value_that_does_not_fit_leaves_its_default_and_the_others(
     ("ADDRESS", "localhost"), ("HOSTS", "a b"), ("DAY_START_HOUR", "4.5"),
     ("PROVIDER", "other"), ("MODEL", "--model"), ("MODEL", "a b"),
     ("CLAUDE_PROGRAM", "bin/claude"), ("CLAUDE_CONFIG_DIR", "sign-in"),
-    ("SEGMENT_TOKENS", "499"), ("SEGMENT_TOKENS", "1591")])
+    ("SEGMENT_TOKENS", "499"), ("SEGMENT_TOKENS", "1591"),
+    *((name.upper(), text) for name in NAMES
+      if name.endswith("profile_tokens") for text in ("499", "7001"))])
 def test_a_variable_that_does_not_fit_leaves_what_the_file_says(read, name,
                                                                 text):
     held = {"address": "::1", "port": 9000, "hosts": ["c"],
             "day_start_hour": 5, "provider": "claude_code",
             "providers": {"claude_code": {"model": "haiku"}},
             "claude_program": "/c", "claude_config_dir": "/d",
-            "segment_tokens": 1590}
+            "segment_tokens": 1590, "agent_profile_tokens": 510,
+            "user_profile_tokens": 520, "parties_profile_tokens": 530,
+            "profile_tokens": 540}
     found = read(held, **{f"PALACE_{name}": text})
     [fault] = found.faults
     assert fault.said.startswith(f"PALACE_{name} is not ")

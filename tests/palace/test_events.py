@@ -319,7 +319,7 @@ def test_an_event_is_what_its_episodes_are(memory, database):
         (date(2026, 11, 1), date(2026, 12, 1)), (1, 4, 3, 2), 1, 1, True,
         (date(2026, 12, 7), date(2026, 12, 8), date(2026, 12, 9)),
         {joan: "Joan", mara: "Mara", 1: "Ines"},
-        ("oslo", "Bergen", "The Petrel"))
+        ("oslo", "Bergen", "The Petrel"), {}, (1,), False, True)
     assert [*held.names] == [joan, mara, 1]
     memory.record_message(**said("k", "a", name="Zoe"))
     assert _held(database).names[1] == "Zoe"
@@ -361,6 +361,63 @@ def test_an_event_is_lasting_when_one_of_its_episodes_is(memory, database):
     # Its latest episode decides nothing.
     joined(database, ids[2], event=event)
     assert _held(database).lasting is True
+
+
+def test_an_event_is_about_whom_its_first_telling_that_lasts_is(memory,
+                                                                database):
+    """And not whom that only names, nor whom one of a day alone is about,
+    though this was told before it. Whatever joins it since changes nothing of
+    that, though it was said before all the others, or was known before them
+    and was in no event."""
+    _on_days(memory, 7, 8, 9)
+    mara, joan = person(database, "Mara"), person(database, "Joan")
+    ids = [told(database, messages=(message,), about=about, names=names,
+                lasting=lasting)
+           for message, about, names, lasting in (
+               (2, (1, joan), (), True), (2, (mara,), (), False),
+               (3, (joan,), (mara,), True),
+               # Of a message that was read late.
+               (1, (mara, joan), (), True), (3, (1,), (), True))]
+    event = joined(database, *ids[1:4])
+    assert _held(database).episodes == (4, 2, 3)
+    for joins in ((), (ids[4],), (ids[0],)):
+        joined(database, *joins, event=event)
+        assert _held(database).about == (joan,)
+    assert _held(database).episodes == (4, 1, 2, 3, 5)
+
+
+def test_an_event_about_things_alone_comes_to_be_about_the_first_that_is_named(
+        memory, database):
+    """By a telling that lasts, as before. One of a day alone gives nobody."""
+    record(memory, "a")
+    mara, joan = person(database, "Mara"), person(database, "Joan")
+    event = joined(database, told(database, about=(joan,)), *(
+        told(database, about=(), names=(mara,), mentions=("Oslo",),
+             lasting=True) for _ in range(2)))
+    for about, lasting, now in (((joan,), False, ()),
+                                ((mara, 1), True, (1, mara)),
+                                ((joan,), True, (1, mara))):
+        assert _held(database, 1, 1).about == ()
+        joined(database, told(database, about=about, lasting=lasting),
+               event=event)
+        assert _held(database).about == now
+
+
+@pytest.mark.parametrize("kinds, asks, happened", [
+    ((("said", True), ("said", False)), False, False),
+    ((("said", True), ("happened", False)), False, True),
+    # What is asked for that day alone is no lasting request, though the
+    # event lasts by another of its episodes.
+    ((("asked", False), ("said", True)), False, False),
+    ((("asked", True), ("said", False)), True, False),
+    ((("asked", True), ("happened", False)), True, True)])
+def test_an_event_says_whether_it_asks_and_whether_it_happened(
+        memory, database, kinds, asks, happened):
+    record(memory, "a")
+    joined(database, *(told(database, kind=kind, lasting=lasting)
+                       for kind, lasting in kinds))
+    assert (_held(database).asks, _held(database).happened) == (
+        asks, happened)
 
 
 def test_the_next_version_has_every_episode_of_the_one_before(memory,

@@ -63,6 +63,7 @@ from palace.ports.db import (
     NewRun,
     NewStep,
     OutOfTime,
+    Pair,
     Person,
     Place,
     Profile,
@@ -70,12 +71,16 @@ from palace.ports.db import (
     RefusedJoin,
     Refusal,
     Relationship,
+    RelationshipProfile,
     Run,
     RunFailure,
     SaidToBe,
+    Source,
     StorageUnavailable,
     Stored,
     Unit,
+    Waiting,
+    Whose,
 )
 from palace.ports.names import alike, in_turn
 from palace.ports.provider import Usage
@@ -96,6 +101,8 @@ _CURRENT_MOMENT = "what, note, time, utc_offset, last_message, id, version"
 
 _ENTITY = ("id, role, version, name, other_names, line, facts, state, "
            "essence")
+_PAIR = ("relationships.id, first, second, version, line, facts, state, "
+         "essence, for_each_other")
 
 # A run, with what is worked out of the others and of its steps, by the names
 # that each has in _run.
@@ -109,8 +116,8 @@ _OF_A_RUN = {
         "started_offset", "ended_at", "ended_offset", "provider", "model",
         "last_model", "usage", "total", "unanswered", "not_valid",
         "leaves_aside", "waited", "function", "at_message",
-        "at_part", "at_call", "count", "counted_by", "failure",
-        "failure_message",
+        "at_part", "at_call", "at_entity", "at_other", "left_stale", "count",
+        "counted_by", "failure", "failure_message",
         "day_start_hour", "day_start_set_by")},
     "until_at": "failure_until", "until_offset": "failure_until_offset",
     "begins_after": _BEGINS_AFTER,
@@ -121,7 +128,7 @@ _RUN = f"SELECT {', '.join(_OF_A_RUN.values())} FROM runs"
 
 # A step, whole, by what _stored makes of it.
 _STEP = ("steps.run, function, first_message, last_message, part, cut_by, "
-         "answer, call, steps.id")
+         "answer, call, entity, other, steps.id")
 
 # What is set aside, with the last step that was about it.
 _ASIDE = """SELECT message, part, cut_by, tries, provider, model, late,
@@ -184,12 +191,61 @@ _BY_ITS_OWN_DAYS = f"""((:first IS NULL OR events.told_last_day >= :first)
                     AND (:first IS NULL OR day >= :first)
                     AND (:last IS NULL OR day <= :last)))"""
 
+# The current version of the profile of an entity, and of a relationship, of
+# the number given; and those of them that are marked in it.
+_CURRENT = "(SELECT max(version) FROM {0}_profile_versions WHERE {0} = {1})"
+_IS_MARKED = """EXISTS (SELECT 1 FROM stale_marks WHERE entity IS {0}
+                    AND relationship IS {1} AND version = {2})"""
+_MARKED = {
+    "entity": f"""SELECT id FROM entities
+                WHERE {_IS_MARKED.format('entities.id', 'NULL',
+                                         _CURRENT.format('entity',
+                                                         'entities.id'))}""",
+    "relationship": f"""SELECT id FROM relationships
+                WHERE {_IS_MARKED.format('NULL', 'relationships.id',
+                                         _CURRENT.format(
+                                             'relationship',
+                                             'relationships.id'))}"""}
+
+# What a mark is of, and what it is marked by.
+_CAUSED = "entity, relationship, version, event, event_version, episode"
+
+# The last episode by the order of the log that names both of a relationship,
+# of those numbered up to one. It is looked for from the end of what names the
+# second of the two, whom the memory has known for less long, and who is named
+# by fewer episodes than a party is.
+_NAMING_BOTH = """SELECT one.episode FROM episode_entities AS one
+                    INDEXED BY episode_entities_in_the_log
+                WHERE one.entity = second AND one.episode <= :newest_episode
+                    AND EXISTS (SELECT 1 FROM episode_entities AS other
+                        WHERE other.episode = one.episode
+                            AND other.entity = first)
+                ORDER BY one.message DESC, one.episode DESC LIMIT 1"""
+
+# People before pairs, and each of the two by their numbers.
+_PEOPLE_FIRST = "other IS NOT NULL, entity, other"
+
 # That an entity is named by an episode, and by one of an event's.
 _NAMED = """SELECT 1 FROM episode_entities
                     WHERE episode_entities.episode = episodes.id"""
 _NAMED_IN_IT = f"""SELECT 1 FROM event_episodes
                     JOIN episode_entities USING (episode)
                     WHERE {_OF_ITS_OWN}"""
+
+
+def _line_of(kind: str, begins: str) -> str:
+    """The versions that the current one of a profile was made from, each from
+    the next, as far back as they go, itself the first; a table line of the
+    record and the version, for each record that begins gives. kind is entity
+    or relationship."""
+    return f"""line (record, version) AS (
+                SELECT record, {_CURRENT.format(kind, 'record')}
+                    FROM ({begins})
+                UNION ALL
+                SELECT record, made_from
+                    FROM line CROSS JOIN {kind}_profile_versions AS held
+                        ON {kind} = record AND held.version = line.version
+                    WHERE made_from IS NOT NULL)"""
 
 
 def _said_to_be(name: str, columns: str = "what",
@@ -543,23 +599,59 @@ class SqliteUnit(Unit):
                     ORDER BY every.message DESC, every.episode DESC LIMIT 1)
             ORDER BY id""")]
 
-    def add_relationship(self, one: int, other: int, line: str,
-                         making: Making) -> int:
+    def entity(self, number: int, version: int | None = None
+               ) -> Entity | None:
+        row = self._execute(
+            f"SELECT {_ENTITY} FROM entities JOIN entity_profile_versions "
+            f"ON entity = id WHERE id = ? AND version = coalesce(?, "
+            f"{_CURRENT.format('entity', 'id')})",
+            (number, version)).fetchone()
+        return None if row is None else _entity(row)
+
+    def add_relationship(self, one: int, other: int,
+                         profile: RelationshipProfile, making: Making) -> int:
         [[number]] = self._execute(
             "INSERT INTO relationships (first, second) VALUES (?, ?) "
             "RETURNING id", sorted((one, other))).fetchall()
+        self.add_relationship_profile(number, 1, profile, making)
+        return number
+
+    def add_relationship_profile(self, relationship: int, version: int,
+                                 profile: RelationshipProfile, making: Making
+                                 ) -> None:
         self._execute(
             "INSERT INTO relationship_profile_versions (relationship, "
             "version, made_at, made_offset, made_by, made_from, line, facts, "
             "state, essence, for_each_other) "
-            "VALUES (?, 1, ?, ?, ?, ?, ?, '', '', '', '')",
-            (number, *_columns(making.time), making.by, making.source, line))
-        return number
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (relationship, version, *_columns(making.time), making.by,
+             making.source, profile.line, profile.facts, profile.state,
+             profile.essence, profile.for_each_other))
+
+    def pair(self, number: int, version: int | None = None) -> Pair | None:
+        return self._pair("relationships.id = ?", version, number)
+
+    def pair_of(self, one: int, other: int) -> Pair | None:
+        return self._pair("(first, second) = (?, ?)", None,
+                          *sorted((one, other)))
+
+    def newest_relationship(self) -> int:
+        return self._execute("SELECT coalesce(max(id), 0) "
+                             "FROM relationships").fetchone()[0]
+
+    def pairs_of(self, entity: int, *, newest: int, newest_episode: int,
+                 skip: int, most: int) -> list[Pair]:
+        return [self.pair(number) for number, in self._execute(
+            f"""SELECT relationships.id FROM relationships
+            LEFT JOIN episodes AS latest ON latest.id = ({_NAMING_BOTH})
+            WHERE (first = :entity OR second = :entity)
+                AND relationships.id <= :newest
+            ORDER BY latest.first_message DESC, latest.id DESC,
+                relationships.id DESC LIMIT :most OFFSET :skip""",
+            {"entity": entity, "newest": newest, "most": most, "skip": skip,
+             "newest_episode": newest_episode}).fetchall()]
 
     def relationships(self, among: Collection[int]) -> list[Relationship]:
-        # Of the two that a relationship is of, the second is the one the
-        # memory has known for less long, and is named by fewer episodes than
-        # a party is.
         return [Relationship(number, first, second, line, None if last is None
                              else Place(message, last))
                 for number, first, second, line, message, last
@@ -570,24 +662,242 @@ class SqliteUnit(Unit):
                 ON relationship = relationships.id AND version = (
                     SELECT max(version) FROM relationship_profile_versions
                     WHERE relationship = relationships.id)
-            LEFT JOIN episodes AS latest ON latest.id = (
-                SELECT episodes.id FROM episode_entities AS one
-                    CROSS JOIN episode_entities AS other
-                        ON other.episode = one.episode AND other.entity = first
-                    CROSS JOIN episodes ON episodes.id = one.episode
-                WHERE one.entity = second
-                ORDER BY {_LAST_FIRST} LIMIT 1)
+            LEFT JOIN episodes AS latest ON latest.id = ({_NAMING_BOTH})
             WHERE first IN {_among(among)} AND second IN {_among(among)}
-            ORDER BY relationships.id""")]
+            ORDER BY relationships.id""", {"newest_episode": sys.maxsize})]
+
+    def add_sources(self, whose: Whose, version: int,
+                    sources: Collection[Source]) -> None:
+        for source in sources:
+            self._execute(
+                "INSERT INTO sources (entity, relationship, version, event, "
+                "event_version, episode) VALUES (?, ?, ?, ?, ?, ?)",
+                (*self._record_of(whose), version, *source))
+
+    def rests_on(self, whose: Whose) -> list[tuple[int, Source]]:
+        entity, relationship = self._record_of(whose)
+        return [(version, Source(*source)) for version, *source in
+                self._execute(f"""
+            WITH RECURSIVE {_line_of(_kind(whose), 'SELECT :record AS record')}
+            SELECT version, event, event_version, episode
+            FROM line CROSS JOIN sources USING (version)
+            WHERE entity IS :entity AND relationship IS :relationship
+            ORDER BY version DESC, sources.id""", {
+                    "record": entity or relationship, "entity": entity,
+                    "relationship": relationship})]
+
+    def last_made(self, whose: Whose, by: Collection[str]
+                  ) -> datetime | None:
+        kind, (entity, relationship) = _kind(whose), self._record_of(whose)
+        row = self._execute(f"""
+            WITH RECURSIVE {_line_of(kind, 'SELECT ? AS record')}
+            SELECT made_at, made_offset
+            FROM line CROSS JOIN {kind}_profile_versions AS held
+                ON held.{kind} = record AND held.version = line.version
+            WHERE made_by IN ({', '.join('?' * len(by))})
+            ORDER BY line.version DESC LIMIT 1""",
+                            (entity or relationship, *by)).fetchone()
+        return None if row is None else _time(*row)
+
+    def told_until(self, whose: Whose, first: date,
+                   last: date) -> list[Event | Episode]:
+        kind, (entity, relationship) = _kind(whose), self._record_of(whose)
+        return [self.episode(episode) if event is None else self.event(event)
+                for event, episode in self._execute(f"""
+            WITH RECURSIVE {_line_of(kind, 'SELECT :record AS record')},
+            rests (event, episode) AS MATERIALIZED (
+                SELECT DISTINCT ifnull(event, held_by),
+                    iif(held_by IS NULL, episode, NULL)
+                FROM (SELECT event, episode, (SELECT event FROM joined
+                        WHERE episode = sources.episode) AS held_by
+                    FROM line CROSS JOIN sources USING (version)
+                    WHERE entity IS :entity AND relationship IS :relationship))
+            SELECT event, NULL FROM rests CROSS JOIN events ON id = event
+                WHERE told_last_day BETWEEN :first AND :last
+            UNION ALL
+            SELECT NULL, episode FROM rests CROSS JOIN episodes ON id = episode
+                WHERE told_last_day BETWEEN :first AND :last""", {
+                    "record": entity or relationship, "entity": entity,
+                    "relationship": relationship, "first": _day(first),
+                    "last": _day(last)}).fetchall()]
+
+    def resting_on(self, event: int, version: int) -> list[Whose]:
+        found: list[Whose] = []
+        for kind, whose in (("entity", "record"), (
+                "relationship", "first, second")):
+            # What rests on the event, and on an episode of this version.
+            found += self._execute(f"""
+            WITH RECURSIVE found (record, version) AS MATERIALIZED (
+                SELECT {kind}, version FROM sources
+                    WHERE event = :event AND {kind} IS NOT NULL
+                UNION
+                SELECT {kind}, sources.version
+                    FROM event_episodes CROSS JOIN sources USING (episode)
+                    WHERE event_episodes.event = :event
+                        AND event_episodes.version = :version
+                        AND {kind} IS NOT NULL),
+            {_line_of(kind, 'SELECT DISTINCT record FROM found')}
+            SELECT DISTINCT {whose}
+            FROM line CROSS JOIN found USING (record, version)
+                {'CROSS JOIN relationships ON id = record'
+                 if kind == 'relationship' else ''}
+            ORDER BY {whose}""", {"event": event, "version": version})
+        return found
+
+    def mark(self, whose: Whose, cause: Source, by: int | str) -> None:
+        entity, relationship = self._record_of(whose)
+        [[version]] = self._execute(
+            f"SELECT {_CURRENT.format(_kind(whose), '?')}",
+            (entity or relationship,)).fetchall()
+        mark = entity, relationship, version, *cause
+        if self._execute(f"SELECT 1 FROM stale_marks WHERE ({_CAUSED}) IS "
+                         f"(?, ?, ?, ?, ?, ?)", mark).fetchone() is None:
+            self._execute(
+                f"INSERT INTO stale_marks ({_CAUSED}, run, command) "
+                f"VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (*mark, *(
+                    (by, None) if isinstance(by, int) else (None, by))))
+
+    def keep_marks(self, whose: Whose, version: int) -> None:
+        self._execute(
+            f"INSERT INTO stale_marks ({_CAUSED}, run, command) "
+            f"SELECT entity, relationship, version + 1, event, event_version, "
+            f"episode, run, command FROM stale_marks "
+            f"WHERE entity IS ? AND relationship IS ? AND version = ? "
+            f"ORDER BY id", (*self._record_of(whose), version - 1))
+
+    def is_marked(self, whose: Whose, version: int) -> bool:
+        return bool(self._execute(
+            f"SELECT {_IS_MARKED.format('?', '?', '?')}",
+            (*self._record_of(whose), version)).fetchone()[0])
+
+    def marks(self, whose: Whose) -> list[Source]:
+        entity, relationship = self._record_of(whose)
+        return [Source(*cause) for cause in self._execute(
+            f"SELECT event, event_version, episode FROM stale_marks "
+            f"WHERE entity IS :entity AND relationship IS :relationship "
+            f"AND version = {_CURRENT.format(_kind(whose), ':record')} "
+            f"ORDER BY id", {"entity": entity, "relationship": relationship,
+                             "record": entity or relationship})]
+
+    def marked(self) -> list[Whose]:
+        last: dict[Whose, Place] = {}
+        for kind, other, whose in (
+                ("entity", "relationship", "record, NULL"),
+                ("relationship", "entity", "first, second")):
+            # Each beside the last episode of each thing that it rests on.
+            for *people, message, episode in self._execute(f"""
+            WITH RECURSIVE {_line_of(kind, f'SELECT id AS record '
+                                           f'FROM ({_MARKED[kind]})')},
+            rests (record, event, episode) AS MATERIALIZED (
+                SELECT DISTINCT record, event, episode
+                FROM line LEFT JOIN sources ON {kind} = record
+                    AND {other} IS NULL AND sources.version = line.version),
+            told (event, last) AS MATERIALIZED (
+                SELECT event, (SELECT episodes.id FROM {_OF_AN_EVENT}
+                    WHERE event = each.event AND event_episodes.version = (
+                        SELECT max(version) FROM event_versions
+                        WHERE event_versions.event = each.event)
+                    ORDER BY {_LAST_FIRST} LIMIT 1)
+                FROM (SELECT DISTINCT event FROM rests
+                    WHERE event IS NOT NULL) AS each)
+            SELECT {whose}, ifnull(first_message, 0), ifnull(episodes.id, 0)
+            FROM rests LEFT JOIN told ON told.event = rests.event
+                LEFT JOIN episodes ON episodes.id = ifnull(rests.episode, last)
+                {'CROSS JOIN relationships ON relationships.id = record'
+                 if kind == 'relationship' else ''}
+            ORDER BY {whose}"""):
+                of, place = _whose(people), Place(message, episode)
+                last[of] = max(last.get(of, place), place)
+        # What is alike stays in the order it was found in.
+        return sorted(last, key=last.get, reverse=True)
+
+    def name_pair(self, episode: int, one: int, other: int) -> None:
+        self._execute("INSERT INTO pairs_named (episode, first, second) "
+                      "VALUES (?, ?, ?)", (episode, *sorted((one, other))))
+
+    def pair_named(self, episodes: Collection[int]) -> Whose | None:
+        return self._execute(
+            f"SELECT first, second FROM pairs_named CROSS JOIN episodes "
+            f"ON episodes.id = episode WHERE episode IN {_among(episodes)} "
+            f"AND lasting ORDER BY pairs_named.id LIMIT 1").fetchone()
+
+    def begin_to_wait(self, *, episodes: Collection[int] = (),
+                      events: Collection[int] = ()) -> None:
+        for kind, numbers in (("episode", episodes), ("event", events)):
+            for number in numbers:
+                self._execute(
+                    f"INSERT INTO to_take_in ({kind}) VALUES (?) "
+                    f"ON CONFLICT ({kind}) DO UPDATE SET run = NULL, "
+                    f"tries = NULL, provider = NULL, model = NULL, late = 0",
+                    (number,))
+
+    def waiting(self) -> list[Waiting]:
+        return [Waiting(Place(message, episode), event, None
+                        if refusal[0] is None else Refusal(*refusal,
+                                                           bool(late)))
+                for message, episode, event, *refusal, late in self._execute(
+                    f"""SELECT first_message, episodes.id, event, waits.run,
+                tries, provider, model, late
+            FROM (SELECT event, run, tries, provider, model, late,
+                ifnull(episode, (
+                    SELECT episodes.id FROM {_OF_AN_EVENT}
+                    WHERE event_episodes.event = to_take_in.event
+                        AND event_episodes.version = (
+                            SELECT max(version) FROM event_versions
+                            WHERE event = to_take_in.event)
+                    ORDER BY {_LAST_FIRST} LIMIT 1)) AS stands
+                FROM to_take_in) AS waits
+                CROSS JOIN episodes ON episodes.id = stands
+            ORDER BY {_IN_THE_LOG}""")]
+
+    def wait_no_more(self, *, episodes: Collection[int] = (),
+                     events: Collection[int] = ()) -> None:
+        self._execute(f"DELETE FROM to_take_in "
+                      f"WHERE {_one_of(episodes, events)}")
+
+    def refuse_waiting(self, run: int, *, episodes: Collection[int] = (),
+                       events: Collection[int] = (), late: bool = False
+                       ) -> None:
+        self._execute(
+            f"UPDATE to_take_in SET run = runs.id, "
+            f"tries = iif(late > :late, 0, ifnull(tries, 0)) + 1, "
+            f"provider = runs.provider, model = runs.model, late = :late "
+            f"FROM runs "
+            f"WHERE runs.id = :run AND ({_one_of(episodes, events)})",
+            {"run": run, "late": late})
+
+    def refuse_profile(self, run: int, whose: Whose,
+                       late: bool = False) -> None:
+        self._execute(
+            "INSERT INTO refused_profiles (entity, other, run, tries, "
+            "provider, model, late) SELECT ?, ?, id, 1, provider, model, ? "
+            "FROM runs WHERE id = ? "
+            "ON CONFLICT (entity, ifnull(other, 0)) DO UPDATE SET "
+            "tries = iif(run = excluded.run, tries, "
+            "iif(late > excluded.late, 0, tries) + 1), "
+            "late = excluded.late OR late AND run = excluded.run, "
+            "run = excluded.run, provider = excluded.provider, "
+            "model = excluded.model", (*_people(whose), late, run))
+
+    def refused_profiles(self) -> dict[Whose, Refusal]:
+        return {_whose((entity, other)): Refusal(*refusal, bool(late))
+                for entity, other, *refusal, late in self._execute(
+                    f"SELECT entity, other, run, tries, provider, model, late "
+                    f"FROM refused_profiles ORDER BY {_PEOPLE_FIRST}")}
+
+    def answer_profile(self, whose: Whose) -> None:
+        self._execute("DELETE FROM refused_profiles WHERE entity = ? "
+                      "AND ifnull(other, 0) = ifnull(?, 0)", _people(whose))
 
     def add_run(self, run: NewRun) -> int:
         return self._execute(
             "INSERT INTO runs (task, state, requested_by, requested_at, "
             "requested_offset, through, after, started_at, started_offset, "
-            "provider, model, function, at_message, at_part, at_call, count, "
-            "counted_by, day_start_hour, day_start_set_by) "
+            "provider, model, function, at_message, at_part, at_call, "
+            "at_entity, at_other, count, counted_by, day_start_hour, "
+            "day_start_set_by) "
             "VALUES (?, 'working', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-            "?, ?, ?) RETURNING id",
+            "?, ?, ?, ?, ?) RETURNING id",
             (run.task, run.requested_by, *_columns(run.requested),
              run.through, run.after, *_columns(run.started), run.provider,
              run.model, *_at(run.at), run.count, run.release,
@@ -602,6 +912,9 @@ class SqliteUnit(Unit):
 
     def run(self, task: str) -> Run | None:
         return self._run("task = ?", task)
+
+    def run_before(self, run: int) -> Run | None:
+        return self._run("id = (SELECT max(id) FROM runs WHERE id < ?)", run)
 
     def consolidated(self) -> int | None:
         return self._execute("SELECT max(through) FROM runs WHERE state = "
@@ -618,7 +931,8 @@ class SqliteUnit(Unit):
                    total: int) -> None:
         self._execute(
             "UPDATE runs SET function = ?, at_message = ?, at_part = ?, "
-            "at_call = ?, count = ?, counted_by = ?, total = ? WHERE id = ?",
+            "at_call = ?, at_entity = ?, at_other = ?, count = ?, "
+            "counted_by = ?, total = ? WHERE id = ?",
             (*_at(at), count, release, total, run))
 
     def clear_count(self, run: int, release: str) -> None:
@@ -654,10 +968,11 @@ class SqliteUnit(Unit):
         self._execute("UPDATE runs SET count = 0 WHERE id = ?", (run,))
         return self._execute(
             "INSERT INTO steps (run, function, first_message, last_message, "
-            "part, cut_by, answer, call) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-            "RETURNING id",
+            "part, cut_by, answer, call, entity, other) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (run, step.function, step.first, step.last, step.part,
-             step.cut_by, _json(step.answer), step.call)).fetchall()[0][0]
+             step.cut_by, _json(step.answer), step.call, *_people(step.whose))
+            ).fetchall()[0][0]
 
     def covered(self, run: int, function: str) -> list[Covered]:
         return [Covered(*held, read != "null", bool(late), number)
@@ -713,21 +1028,23 @@ class SqliteUnit(Unit):
                     WHERE state = 'completed' ORDER BY id LIMIT 1)""")
 
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
-                count: int) -> None:
+                count: int, not_there: int = 0) -> None:
         until = (None, None) if failure is None or failure.until is None \
             else _columns(failure.until)
         if failure is None:
             # It is at no step any more.
             self._execute("UPDATE runs SET function = NULL, at_message = "
-                          "NULL, at_part = NULL, at_call = NULL WHERE id = ?",
-                          (run,))
+                          "NULL, at_part = NULL, at_call = NULL, at_entity = "
+                          "NULL, at_other = NULL WHERE id = ?", (run,))
         self._execute(
-            "UPDATE runs SET state = ?, ended_at = ?, ended_offset = ?, "
-            "failure = ?, failure_message = ?, failure_until = ?, "
-            "failure_until_offset = ?, count = ? WHERE id = ?",
+            f"UPDATE runs SET state = ?, ended_at = ?, ended_offset = ?, "
+            f"failure = ?, failure_message = ?, failure_until = ?, "
+            f"failure_until_offset = ?, count = ?, "
+            f"left_stale = ? + (SELECT count(*) FROM ("
+            f"{' UNION ALL '.join(_MARKED.values())})) WHERE id = ?",
             ("failed" if failure else "completed", *_columns(ended),
              failure and failure.kind, failure and failure.message, *until,
-             count, run))
+             count, not_there, run))
 
     def day_start(self) -> DayStart | None:
         row = self._execute("SELECT hour, set_by FROM day_start").fetchone()
@@ -905,9 +1222,30 @@ class SqliteUnit(Unit):
         version, text, told_from, told_to, *told = row
         this = number, version
         episodes = self._execute(
-            f"SELECT episodes.id, lasting, day FROM {_OF_AN_EVENT} "
+            f"SELECT episodes.id, lasting, day, kind FROM {_OF_AN_EVENT} "
             f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}",
             this).fetchall()
+        people = self._execute(
+            f"SELECT entity, name FROM {_OF_AN_EVENT} "
+            f"JOIN episode_entities AS named ON named.episode = episodes.id "
+            f"JOIN entity_profiles ON entity_profiles.id = entity "
+            f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
+            this).fetchall()
+        # By those that last alone. An episode's number says when the memory
+        # was told it, and the log when it was said, which for one that was
+        # read late is another.
+        about = tuple(entity for entity, in self._execute(
+            """SELECT entity FROM episode_entities
+            WHERE subject AND episode = (
+                SELECT episode FROM event_episodes AS held
+                    JOIN episodes ON episodes.id = episode
+                    JOIN episode_entities AS named USING (episode)
+                WHERE event = ? AND version = ? AND lasting AND subject
+                ORDER BY EXISTS (SELECT 1 FROM event_episodes AS made
+                    WHERE (made.event, made.version, made.episode)
+                        = (held.event, 1, held.episode)) DESC, episode
+                LIMIT 1)
+            ORDER BY entity""", this))
         mentions = tuple(in_turn(name for name, in self._execute(
             f"SELECT name FROM {_OF_AN_EVENT} "
             f"JOIN episode_mentions AS named "
@@ -917,20 +1255,19 @@ class SqliteUnit(Unit):
         return Event(
             text, told_from, told_to,
             tuple(map(date.fromisoformat, told)) if told[0] else None,
-            tuple(episode for episode, _, _ in episodes), number, version,
-            any(lasting for _, lasting, _ in episodes),
+            tuple(episode for episode, *_ in episodes), number, version,
+            any(lasting for _, lasting, _, _ in episodes),
             tuple(map(date.fromisoformat, _last_had(
-                (day, day) for _, _, day in episodes))),
-            _last_had(self._execute(
-                f"SELECT entity, name FROM {_OF_AN_EVENT} "
-                f"JOIN episode_entities AS named "
-                f"ON named.episode = episodes.id "
-                f"JOIN entity_profiles ON entity_profiles.id = entity "
-                f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
-                this)), mentions, _said(self._execute(
-                    f"SELECT value ->> 0, "
-                    f"({_said_to_be('value ->> 1')}) FROM json_each(?)",
-                    (_json([(name, alike(name)) for name in mentions]),))))
+                (day, day) for _, _, day, _ in episodes))),
+            _last_had(people),
+            mentions, _said(self._execute(
+                f"SELECT value ->> 0, "
+                f"({_said_to_be('value ->> 1')}) FROM json_each(?)",
+                (_json([(name, alike(name)) for name in mentions]),))),
+            about,
+            any(lasting and kind == "asked"
+                for _, lasting, _, kind in episodes),
+            any(kind == "happened" for *_, kind in episodes))
 
     def search_events(self, words: Sequence[str], *, newest: int, skip: int,
                       most: int, first: date | None = None,
@@ -1161,6 +1498,27 @@ class SqliteUnit(Unit):
                 (f"{table}_text", f"{table}_characters"),
                 search.expressions(words), strict=True)]
 
+    def _pair(self, where: str, version: int | None, *values: int
+              ) -> Pair | None:
+        row = self._execute(
+            f"SELECT {_PAIR} FROM relationships "
+            f"JOIN relationship_profile_versions "
+            f"ON relationship = relationships.id WHERE {where} "
+            f"AND version = coalesce(?, "
+            f"{_CURRENT.format('relationship', 'relationships.id')})",
+            (*values, version)).fetchone()
+        return None if row is None else _pair(row)
+
+    def _record_of(self, whose: Whose) -> tuple[int | None, int | None]:
+        """The entity and the relationship of a profile, as two columns name
+        it, one of which it has."""
+        if len(whose) == 1:
+            return whose[0], None
+        [[relationship]] = self._execute(
+            "SELECT id FROM relationships WHERE (first, second) = (?, ?)",
+            whose).fetchall()
+        return None, relationship
+
     def _refuse(self, table: str, run: int, key: Mapping[str, int],
                 **more: int) -> None:
         """Write that what has this key in a table was refused by what a run
@@ -1172,7 +1530,8 @@ class SqliteUnit(Unit):
         self._execute(
             f"INSERT INTO {table} ({', '.join(held)}, run, tries, provider, "
             f"model) SELECT {', '.join('?' * len(held))}, id, 1, provider, "
-            f"model FROM runs WHERE id = ? ON CONFLICT ({', '.join(key)}) "
+            f"model FROM runs WHERE id = ? "
+            f"ON CONFLICT ({', '.join(key)}) "
             f"DO UPDATE SET tries = tries + 1, {changed}",
             (*held.values(), run))
 
@@ -1196,7 +1555,7 @@ class SqliteUnit(Unit):
         return [self.episode(number) for number, in
                 self._execute(statement, values).fetchall()]
 
-    def _run(self, where: str, *values: str) -> Run | None:
+    def _run(self, where: str, *values: str | int) -> Run | None:
         row = self._execute(f"{_RUN} WHERE {where}", values).fetchone()
         return None if row is None else _run(row)
 
@@ -1229,7 +1588,7 @@ def _run(row: Sequence[Any]) -> Run:
         provider=held["provider"], model=held["model"],
         at=None if held["function"] is None else At(
             held["function"], held["at_message"], held["at_part"],
-            held["at_call"]),
+            held["at_call"], _whose((held["at_entity"], held["at_other"]))),
         count=held["count"], release=held["counted_by"],
         day_start=DayStart(held["day_start_hour"], held["day_start_set_by"]),
         number=held["id"], state=held["state"],
@@ -1241,19 +1600,37 @@ def _run(row: Sequence[Any]) -> Run:
             **usage, "resets_at": datetime.fromisoformat(
                 usage["resets_at"])}),
         ended=time("ended"), failure=None if held["failure"] is None else
-        RunFailure(held["failure"], held["failure_message"], time("until")))
+        RunFailure(held["failure"], held["failure_message"], time("until")),
+        left_stale=held["left_stale"])
 
 
 def _stored(row: Sequence[Any]) -> Stored:
-    run, *held, answer, call, number = row
-    return Stored(run, NewStep(*held, json.loads(answer), call), number)
+    run, *held, answer, call, entity, other, number = row
+    return Stored(run, NewStep(*held, json.loads(answer), call,
+                               _whose((entity, other))), number)
 
 
-def _at(at: At | None
-        ) -> tuple[str | None, int | None, int | None, int | None]:
-    """Where a run is as four columns hold it."""
-    return (None, None, None, None) if at is None else \
-        (at.function, at.message, at.part, at.call)
+def _at(at: At | None) -> tuple[str | int | None, ...]:
+    """Where a run is as six columns hold it."""
+    return (None,) * 6 if at is None else \
+        (at.function, at.message, at.part, at.call, *_people(at.whose))
+
+
+def _people(whose: Whose) -> tuple[int | None, int | None]:
+    """Whose a profile is as two columns hold it, either of which may be
+    empty."""
+    one, other, *_ = (*whose, None, None)
+    return one, other
+
+
+def _whose(people: Sequence[int | None]) -> Whose:
+    """Whose a profile is, by those two columns."""
+    return tuple(each for each in people if each is not None)
+
+
+def _kind(whose: Whose) -> str:
+    """What the tables call the record that this is the profile of."""
+    return "entity" if len(whose) == 1 else "relationship"
 
 
 def _entity(row: Sequence[Any]) -> Entity:
@@ -1261,6 +1638,12 @@ def _entity(row: Sequence[Any]) -> Entity:
     number, role, version, name, others, *rest = row
     return Entity(number, role, version, Profile(
         name, tuple(json.loads(others)), *rest))
+
+
+def _pair(row: Sequence[Any]) -> Pair:
+    """A relationship from its row, by the columns of _PAIR."""
+    number, first, second, version, *held = row
+    return Pair(number, first, second, version, RelationshipProfile(*held))
 
 
 def _ranking(index: str, table: str, within: str) -> str:
@@ -1281,6 +1664,11 @@ def _among(numbers: Collection[int]) -> str:
     """Numbers as a statement has them. They are written into it, since there
     may be more than it takes values."""
     return f"({', '.join(map(str, numbers))})"
+
+
+def _one_of(episodes: Collection[int], events: Collection[int]) -> str:
+    """That what waits is one of these episodes or of these events."""
+    return f"episode IN {_among(episodes)} OR event IN {_among(events)}"
 
 
 def _each_of(about: Sequence[Collection[int]], named: str) -> str:

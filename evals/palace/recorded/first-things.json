@@ -1,0 +1,69 @@
+{
+ "calls": [
+  {
+   "function": "update_entity_profile",
+   "seconds": 13.3,
+   "prompt_characters": 7477,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3850,
+    "written": 1252
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "facts",
+      "find": "",
+      "replace": "Ambrose Tully was a ship's cook for thirty years. His wife, Concetta, died in 2019.",
+      "because": [
+       "episode:52",
+       "episode:54"
+      ]
+     },
+     {
+      "part": "facts",
+      "find": "",
+      "replace": "A letter of Ambrose Tully's that Nadia showed Orrin says that whoever keeps notes on him is to write them in capital letters, and to leave out his wife.",
+      "because": [
+       "episode:59"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "",
+      "replace": "Ambrose Tully is in hospital at Harrow with pneumonia.",
+      "because": [
+       "episode:53"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "",
+      "replace": "He has to have the roof of Nadia's building mended by 31 October 2027. Orrin told Nadia that by her lease Ambrose Tully cannot raise her rent before 2028.",
+      "because": [
+       "episode:55",
+       "episode:57"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "",
+      "replace": "He is taking driving lessons, at the age of seventy-one. He feeds every cat in the street before he has his own breakfast.",
+      "because": [
+       "episode:58",
+       "episode:56"
+      ]
+     }
+    ],
+    "name": "Ambrose Tully",
+    "other_names": [
+     "Nadia's landlord"
+    ],
+    "line": "Nadia's landlord, a ship's cook for thirty years, whose wife Concetta died in 2019.",
+    "left_out": [
+     "episode:51"
+    ]
+   }
+  }
+ ]
+}

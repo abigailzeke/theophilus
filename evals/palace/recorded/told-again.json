@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "decide",
-   "seconds": 6.0,
-   "prompt_characters": 8834,
+   "seconds": 6.6,
+   "prompt_characters": 8952,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4559,
-    "written": 447
+    "read": 4589,
+    "written": 455
    },
    "answer": {
     "joins": [

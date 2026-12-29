@@ -12,12 +12,16 @@ from typing import Any
 
 from palace.core import episodes, events
 from palace.core.ids import shown_id
+from palace.core.limits import ProfileTokens
 from palace.outbound.sqlite import driver
 from palace.ports.db import DayStart, Making, NewEpisode, NewRun, Profile
 
 HOST_KEY = "a1" * 32
 AGENT_KEY = "b2" * 32
 MEMORY_KEY = "c3" * 32
+
+# The most tokens of each profile, as the settings have them by default.
+PROFILE_TOKENS = ProfileTokens(4000, 4000, 6000, 2000)
 
 REVISION = "2026-07-28"
 VERSION = "io.modelcontextprotocol/protocolVersion"
@@ -337,9 +341,10 @@ def joined(database, *ids, text="What is known now.", event=None,
         return int(id.split(":")[1])
 
     with database.writing() as unit:
-        return shown_id("event", events.written(
+        written, _ = events.written(
             unit, lambda: MADE, "decide_event", text, told_from, told_to,
-            [*map(number, ids)], event and number(event)))
+            [*map(number, ids)], event and number(event))
+    return shown_id("event", written)
 
 
 def pages_of(call, **asked):

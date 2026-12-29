@@ -47,6 +47,7 @@ from palace.core.lines import (
     size,
 )
 from palace.core.running import (
+    LATE,
     NOT_VALID,
     OUTPUT_REFUSED,
     PROVIDER_UNAVAILABLE,
@@ -312,11 +313,10 @@ def _see_whether_to_go_on(running: Running) -> None:
 def _why(run: Run) -> str:
     """Why the calls in a row came to no answer, as the middle of a
     sentence."""
-    late = "did not answer in time"
     if not run.not_valid:
-        return late
+        return LATE
     return NOT_VALID if run.not_valid == run.unanswered else \
-        f"{late}, or {NOT_VALID}"
+        f"{LATE}, or {NOT_VALID}"
 
 
 def _messages(running: Running) -> Iterator[Message]:

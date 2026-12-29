@@ -9,7 +9,11 @@ episode is in two events, no version of an event says again what the one
 before it did, and what is in an event is one thing. No episode is decided
 about twice, none is of two batches, and every request waits once. A run that
 completes leaves none that nobody was asked about, and no join: what is loose
-for want of an answer waits, and a host is told how many do. What a thing is,
+for want of an answer waits, and a host is told how many do. What lasts and is
+about somebody waits for a profile to take it in, each thing once, an event in
+the place of its episodes, from when it is decided about on, until there is an
+answer about it for the profile that it goes to; and what that says it says by
+the records that its updates named. What a thing is,
 is what the last message in the log that said it says, in whatever order the
 messages were read; and what is asked of the names that were mentioned before
 a message, and of the people, is answered as by the statements that numbered
@@ -17,8 +21,9 @@ every one there is. Once every call is answered, the next run completes, and
 nothing is left that there was no answer about.
 
 Some messages and some episodes no provider takes, wherever in a prompt they
-stand. What stands beside them is read and decided about all the same, and
-they are all that is left in the end.
+stand, and some that last no profile takes in. What stands beside them is read,
+decided about and taken in all the same, and they are all that is left in the
+end.
 
 Each chain is made of its number alone, so that one that fails is the same
 chain when it is made again."""
@@ -34,6 +39,8 @@ from palace.core import limits
 from palace.core.decided import undecided
 from palace.core.episodes import place_of
 from palace.core.failures import Failure
+from palace.core.lines import id_of
+from palace.core.whose import whose
 from palace.ports.provider import (
     AnswerCutOff,
     CallFailed,
@@ -50,7 +57,9 @@ from runs import (
     known,
     new,
     number_of,
+    taken_in,
     told_in,
+    updated,
 )
 from support import (
     assert_mentioned_as_when_all_were_numbered,
@@ -60,9 +69,9 @@ from test_consolidation import Ended
 
 BAD = answered(told_in(999_999))
 
-# A word of a message that no prompt of extract may hold, and one of an
-# episode that none of decide may.
-UNREADABLE, UNDECIDABLE = "okapi", "quagga"
+# A word of a message that no prompt of extract may hold, one of an episode
+# that none of decide may, and one of what lasts that none of an update may.
+UNREADABLE, UNDECIDABLE, UNKEPT = "okapi", "quagga", "numbat"
 
 
 def _part(line):
@@ -77,22 +86,25 @@ def _said(number, part):
         ("a ferry", "a tug", None))
 
 
-def _told(number, part, beyond=None, **who):
+def _told(number, part, beyond=None, unkept=None, **who):
     name, what = _said(number, part)
     beyond = f" {UNDECIDABLE}" if beyond and number % beyond == 0 else ""
+    if unkept and number % unkept == 0:
+        beyond += f" {UNKEPT}"
     return told_in(
         number, f"Of {number}, {part},{beyond} thing{number % 5}",
         mentions=[name],
         things=[] if what is None else [{"name": name, "what": what}],
-        **{"kind": "asked", "lasting": True} if number % 7 == 0 else {},
+        **{"kind": "asked", "lasting": True} if number % 7 == 0 else {
+            "lasting": number % 4 == 0},
         **who)
 
 
-def _each_part(asked, beyond=None):
+def _each_part(asked, beyond=None, unkept=None):
     """An episode for each message or part, whose text says which it is, and
     then which of five things it tells of. Every seventh message asks, every
-    third names one of two people, and what every so many tell of is beyond
-    any model."""
+    third names one of two people, and is about them too where it is an even
+    one, and what every so many tell of is beyond any model."""
     known = {line.split("] ")[1].split(":")[0]: number_of(line)
              for line in asked.part("entities") if line}
     people = {}
@@ -100,17 +112,42 @@ def _each_part(asked, beyond=None):
     def names(number):
         if number % 3:
             return {}
-        name = f"Mara {number % 2}"
+        name, about = f"Mara {number % 2}", number % 6 == 0
         if name in known:
-            return {"entities": [1, known[name]]}
+            both = [1, known[name]]
+            return {"entities": both, "subjects": both if about else [1]}
         people[name] = new(name)
-        return {"new_entities": [name]}
+        return {"new_entities": [name],
+                "named_subjects": [name] if about else []}
 
     return answered(*(
-        _told(number, _part(line), beyond, **names(number)) for number, line in
+        _told(number, _part(line), beyond, unkept, **names(number))
+        for number, line in
         zip(asked.numbers, (line for line in asked.part("messages")
                             if line.startswith("[")), strict=True)),
         people=people.values())
+
+
+def _one_thing(asked):
+    """As by_topic, where each version of an event says how many tell of it,
+    and what no profile takes stays in it. Every other episode that names the
+    user and somebody else changes what the two are to each other, so that an
+    event which it joins goes to them."""
+    answer = by_topic(asked)
+    if asked.function == "decide":
+        answer["relationships"] = [
+            {"first": 1, "second": int(other[1]),
+             "because": [f"episode:{number_of(line)}"]}
+            for line in asked.part("episodes") if number_of(line) % 2 and
+            (other := re.search(r", entities 1 (\d+)", line))]
+    for each in answer.get("events", ()):
+        told = asked.joins[each["join"]]
+        lines = [line for line in asked.part("joins") if UNKEPT in line]
+        kept = {number_of(line) for line in lines if line[:1] == "["}
+        each["text"] = (f"By {told[-1]}, {len(told)}"
+                        f"{f' {UNKEPT}' if kept.intersection(told) else ''} "
+                        f"tell of the {each['text'].rsplit(' ', 1)[1]}")
+    return answer
 
 
 class Chain:
@@ -127,6 +164,7 @@ class Chain:
         self.unread = beyond.choice((0, 0, 0.05, 0.3))
         self.refusal = beyond.choice((RefusedByModel("No."),
                                       RequestInvalid("Not valid.")))
+        self.unkept = beyond.choice((None, None, 4, 12))
         self.said = random.Random(f"said {seed}")
         self.runs = runs
         self.run = None
@@ -134,15 +172,15 @@ class Chain:
 
     def start(self):
         self.run = self.runs(Model(otherwise=self.answer,
-                                   decides_otherwise=self.answer),
+                                   decides_otherwise=self.answer,
+                                   updates_otherwise=self.answer),
                              segment=self.chance.choice((4, 8, 20))
                              ).start()
 
     def answer(self, asked):
         reads = asked.function == "extract"
-        if (UNREADABLE if reads else UNDECIDABLE) in asked.prompt:
-            return self.refusal
-        good = _each_part(asked, self.beyond) if reads else by_topic(asked)
+        if (good := self.answers_all_but_the_words(asked)) is self.refusal:
+            return good
         what = self.chance.random()
         if what < 0.1:
             # A stop, before the answer has come or just as it does; or an end
@@ -162,7 +200,9 @@ class Chain:
 
     def wrong(self, asked):
         """An answer that is refused, or that says of nothing that it is one
-        thing with another."""
+        thing with another, or that it changes anything."""
+        if asked.function.startswith("update"):
+            return self.chance.choice(({"edits": []}, updated(asked)))
         return self.chance.choice((decision((None, 999_999)), decision())) \
             if asked.function == "decide" else self.chance.choice(
             (known(asked, text=" "), known(asked, *asked.joins)))
@@ -279,10 +319,89 @@ class Chain:
         with self.run.database.reading(60, lambda: False) as unit:
             assert undecided(unit) == len((made - stands).union(
                 *refused_joins.values()) - held.keys())
+        self.waits_for_a_profile(stands, self.made(read, held))
+        self.rests_on_what_its_updates_named(read, held)
         if run.state == "completed":
             assert made == stands | waits and not unwritten
             assert asks == {episode for episode, in read(
                 "SELECT id FROM episodes WHERE kind = 'asked'")}
+
+    def made(self, read, held):
+        """By which step each episode came to be as it is: the one that
+        decided about it, or for one that an event holds the last that asked
+        about a join of it."""
+        by, joins = {}, {}
+        for step, function, answer in read(
+                "SELECT id, function, answer FROM steps WHERE function LIKE "
+                "'decide%' ORDER BY id").fetchall():
+            answer = json.loads(answer)
+            if answer["answer"] is None:
+                continue
+            if function == "decide":
+                by.update(dict.fromkeys(answer["episodes"], step))
+                for number, join in enumerate(answer["kept"]["joins"], 1):
+                    joins[answer["episodes"][:1] and answer["episodes"][0],
+                          number] = join["episodes"]
+            else:
+                for number in answer["joins"]:
+                    by.update((episode, step) for episode in joins[
+                        answer["episode"], number] if episode in held)
+        return by
+
+    def updates(self, read):
+        """Each step of an update that was answered: its number, whose profile
+        it is of, what that was told of, and what its edits named."""
+        for step, one, other, answer in read(
+                "SELECT id, entity, other, answer FROM steps "
+                "WHERE entity IS NOT NULL ORDER BY id").fetchall():
+            answer = json.loads(answer)
+            if answer["answer"] is not None:
+                yield (step, (one,) if other is None else (one, other),
+                       {*answer["changed"], *answer["new"]}, {
+                    id for each in answer["answer"]["edits"]
+                    for id in each["because"]})
+
+    def waits_for_a_profile(self, decided, made):
+        """What does is each event, and each of these episodes that none
+        holds, that goes to a profile, but for those that this was told of
+        since they are as they are now, which is once."""
+        with self.run.database.reading(60, lambda: False) as unit:
+            things = [unit.event(number)
+                      for number in range(1, unit.newest_event() + 1)] + [
+                each for each in map(unit.episode, decided)
+                if each.event is None]
+            goes_to = {id_of(each): (place, max(
+                made[number] for number in getattr(
+                    each, "episodes", [each.number])))
+                for each in things if (place := whose(unit, each))}
+            waits = {f"event:{each.event}" if each.event else
+                     f"episode:{each.place.episode}"
+                     for each in unit.waiting()}
+        updates = [*self.updates(self.run.database._connection.execute)]
+        told = {id: [step for step, of, ids, _ in updates
+                     if of == place and step > by and id in ids]
+                for id, (place, by) in goes_to.items()}
+        assert all(len(steps) < 2 for steps in told.values()), told
+        assert waits == {id for id, steps in told.items() if not steps}
+
+    def rests_on_what_its_updates_named(self, read, held):
+        """Of each profile, in the order of its versions. An episode that an
+        event has joined since it was taken in is that event."""
+        named, rests = {}, {}
+        for _, of, told, because in self.updates(read):
+            if because:
+                named.setdefault(of, []).append({
+                    id if id in told else
+                    f"event:{held[int(id.split(':')[1])]}" for id in because})
+        for one, other, version, event, episode in read("""
+                SELECT ifnull(entity, first), second, version, event, episode
+                FROM sources LEFT JOIN relationships
+                    ON relationships.id = relationship"""):
+            rests.setdefault((one,) if other is None else (one, other), {}
+                             ).setdefault(version, set()).add(
+                f"event:{event}" if event else f"episode:{episode}")
+        assert {of: [each[version] for version in sorted(each)]
+                for of, each in rests.items()} == named
 
     def joins(self, read, held):
         """Of the joins of every decision, each by its step and its number
@@ -311,10 +430,13 @@ class Chain:
         return unwritten, refused
 
     def answers_all_but_the_words(self, asked):
-        reads = asked.function == "extract"
-        return self.refusal if (UNREADABLE if reads else UNDECIDABLE) in \
-            asked.prompt else _each_part(asked, self.beyond) if reads else \
-            by_topic(asked)
+        word, answer = {
+            "extract": (UNREADABLE, lambda asked: _each_part(
+                asked, self.beyond, self.unkept)),
+            "decide": (UNDECIDABLE, _one_thing),
+            "decide_event": (UNDECIDABLE, _one_thing)}.get(
+            asked.function, (UNKEPT, taken_in))
+        return self.refusal if word in asked.prompt else answer(asked)
 
     def ends_but_for_the_words(self):
         """What is left once a model has answered all that it was asked about
@@ -324,7 +446,8 @@ class Chain:
         self.run.stop()
         self.run = self.runs(Model(
             otherwise=self.answers_all_but_the_words,
-            decides_otherwise=self.answers_all_but_the_words), segment=20
+            decides_otherwise=self.answers_all_but_the_words,
+            updates_otherwise=self.answers_all_but_the_words), segment=20
             ).start()
         self.run.choices.change_settings({"model": "well"})
         for _ in range(30):
@@ -354,13 +477,23 @@ class Chain:
             each.number for each in self.run.episodes()
             if UNDECIDABLE in each.text]
         assert state["undecided"] == len(self.run.loose())
+        with self.run.database.reading(60, lambda: False) as unit:
+            assert all(UNKEPT in (
+                unit.event(each.event) if each.event else
+                unit.episode(each.place.episode)).text
+                for each in unit.waiting())
+            assert state["left_stale"] == len(unit.marked()) + len({
+                of for each in unit.waiting() if len(of := whose(
+                    unit, unit.event(each.event) if each.event else
+                    unit.episode(each.place.episode))) > 1 and
+                not unit.pair_of(*of)})
         return state
 
     def ends_well(self):
         self.run.stop()
-        self.run = self.runs(Model(otherwise=_each_part,
-                                   decides_otherwise=by_topic), segment=20
-                             ).start()
+        self.run = self.runs(Model(
+            otherwise=_each_part, decides_otherwise=_one_thing,
+            updates_otherwise=taken_in), segment=20).start()
         self.run.choices.change_settings({"model": "last"})
         self.run.say("w")
         given = self.run.ask()
@@ -368,6 +501,11 @@ class Chain:
         assert (state["state"], state["unread"], state["undecided"]) == (
             "completed", 0, 0)
         self.held(given)
+        while state["left_stale"]:
+            state = self.run.ended(self.run.ask())
+        self.held(given)
+        with self.run.database.reading(60, lambda: False) as unit:
+            assert unit.waiting() == unit.marked() == []
         assert self.named == 3
         # But for what stands before an after that a later request named, and
         # that no run takes in any more.

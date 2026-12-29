@@ -1,0 +1,38 @@
+{
+ "calls": [
+  {
+   "function": "update_entity_profile",
+   "seconds": 4.4,
+   "prompt_characters": 7283,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3703,
+    "written": 224
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "facts",
+      "find": "operated on her left knee",
+      "replace": "operated on her right knee",
+      "because": [
+       "event:18"
+      ]
+     },
+     {
+      "part": "facts",
+      "find": "on 17 November 2026",
+      "replace": "on 14 November 2026",
+      "because": [
+       "event:19"
+      ]
+     }
+    ],
+    "name": null,
+    "other_names": null,
+    "line": null,
+    "left_out": []
+   }
+  }
+ ]
+}

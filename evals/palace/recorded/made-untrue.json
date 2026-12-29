@@ -1,0 +1,79 @@
+{
+ "calls": [
+  {
+   "function": "update_entity_profile",
+   "seconds": 17.3,
+   "prompt_characters": 9755,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 4548,
+    "written": 1783
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "facts",
+      "find": "His home is two rooms above the chandler's shop in Kell. ",
+      "replace": "",
+      "because": [
+       "episode:32"
+      ]
+     },
+     {
+      "part": "facts",
+      "find": "He has been round Cape Wrath in a gale, and does not talk of it.",
+      "replace": "He has been round Cape Wrath in a gale, and does not talk of it. He was the second engineer of the ferry Petrel at Kell.",
+      "because": [
+       "episode:33"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "He lives over the chandler's, with a view of the lock.",
+      "replace": "He lives in a cottage of his own beside the mill at Dunhollow. He teaches engines at the technical school at Pell.",
+      "because": [
+       "episode:32",
+       "episode:33"
+      ]
+     },
+     {
+      "part": "state",
+      "find": " His left wrist is in plaster after a fall from the quay wall.",
+      "replace": "",
+      "because": [
+       "episode:31"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "He rents a boat shed at Kell from the harbour office, until the end of 2028.",
+      "replace": "He owns a boat shed at Kell, which he bought from the harbour office.",
+      "because": [
+       "event:5"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "On Saturdays he rows on the reservoir, and on Sundays he bakes bread for the week.",
+      "replace": "On Sundays he bakes bread for the week.",
+      "because": [
+       "episode:34"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "He has been asked to judge the sand castles at the summer fair, and has said yes.",
+      "replace": "He has been asked to judge the sand castles at the summer fair, and has said yes. He is learning Norwegian for a walk from Bergen to Oslo, which he plans for the summer of 2028.",
+      "because": [
+       "episode:35"
+      ]
+     }
+    ],
+    "name": null,
+    "other_names": null,
+    "line": "Nadia's younger brother, a ship's engineer by training, who teaches engines at the technical school at Pell.",
+    "left_out": []
+   }
+  }
+ ]
+}

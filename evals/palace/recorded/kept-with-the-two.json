@@ -1,0 +1,47 @@
+{
+ "calls": [
+  {
+   "function": "update_entity_profile",
+   "seconds": 8.2,
+   "prompt_characters": 7241,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3704,
+    "written": 717
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "state",
+      "find": "He has lent Linnea his lathe, which she is to give back by 1 May 2027. ",
+      "replace": "",
+      "because": [
+       "episode:82",
+       "event:17"
+      ]
+     },
+     {
+      "part": "facts",
+      "find": "his old van for nine hundred pounds.",
+      "replace": "his old van for four hundred pounds.",
+      "because": [
+       "event:16"
+      ]
+     },
+     {
+      "part": "facts",
+      "find": "He once pushed a wheelbarrow from Pell to the sea.",
+      "replace": "He once pushed a wheelbarrow from Pell to the sea. He has given Linnea his lathe for good.",
+      "because": [
+       "event:17"
+      ]
+     }
+    ],
+    "name": null,
+    "other_names": null,
+    "line": null,
+    "left_out": []
+   }
+  }
+ ]
+}

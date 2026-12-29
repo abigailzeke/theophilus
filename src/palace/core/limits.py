@@ -1,6 +1,8 @@
 """The memory's limits. A token is four characters, rounded up, and a
 character is one Unicode code point."""
 
+from typing import NamedTuple
+
 TOKEN = 4
 
 # A message, in characters.
@@ -77,6 +79,18 @@ CANDIDATES_MOST = 8_000
 # Of decide_event, the joins of one call.
 JOINS = 16_000
 
+# Of an update of a profile, the most that the profile's own limit may be, by
+# its line and its parts; the records that it takes in; and what the people
+# are called, with who they are. Where more of a profile is broken than stands
+# in the most that it may be, the records have what is left.
+PROFILE = 7_000
+RECORDS = 8_000
+NAMED = 1_000
+
+# How many of the profiles that have nothing to take in, and that something has
+# changed under, one run makes again.
+MADE_AGAIN = 20
+
 # An answer, as its JSON is written.
 ANSWER = 13_500
 
@@ -102,17 +116,18 @@ ATTEMPTS = 3
 # own, before nothing but its user's hand begins it again.
 FAULTS = 3
 
-# How many messages in a row, each asked about by itself, come to no answer
-# before a run takes it that the provider does not give one, or, where it has
-# had one or nothing new was among them, asks no more about what was set aside
-# before it.
+# How many messages in a row, each asked about by itself, or how many profiles,
+# come to no answer before a run takes it that the provider does not give one,
+# or, where it has had one or nothing new was among them, asks no more about
+# what was set aside before it.
 UNANSWERED = 3
 
 # The messages set aside that a run may have whatever it takes in, and of how
 # many of its messages one more may be one; and the same of the batches that
-# nothing could be kept of. Of the episodes, or of the joins, that are asked
-# about again a run asks about no more once AGAIN of them were refused once
-# more, however many there are.
+# nothing could be kept of, and of the profiles. Of the episodes, of the joins,
+# or of what the profiles are to be told, that are asked about again, a run
+# asks about no more once AGAIN of them were refused once more, however many
+# there are.
 ASIDE = 3
 ASIDE_IN = 20
 AGAIN = 30
@@ -135,22 +150,39 @@ BATCH = 30
 BY_WORDS = 4
 BY_NAME = 3
 
-# How often a batch whose answers are refused is cut in two, where it is asked
-# about for the first time; and for how many of what stands beside a batch,
-# each of which is why that is not taken, a run looks before it leaves the
-# batch to the next.
+# How often a batch whose answers are refused is cut in two, or what one update
+# of a profile is told, where it is asked about for the first time; and for how
+# many of what stands beside a batch, each of which is why that is not taken, a
+# run looks before it leaves the batch to the next.
 CUTS = 2
 BESIDE = 3
 
 # The episodes of an event that decide_event is given all of, those that join
-# it now among them, and how many of a larger one's it is given beside these.
+# it now among them, and how many of a larger one's it is given beside these;
+# and by how many of those that a profile took in it is told how an event was.
 EVENT_EPISODES = 20
 NEWEST_EPISODES = 10
 
 # What is given of the first line of a message that is cut, in characters, and
-# how many other names a person's line gives.
+# how many other names a person's line gives, which are all that a party keeps.
 FIRST_LINE = 200
 OTHER_NAMES = 10
+
+# What a profile's line and its parts may take of a result, in characters, as
+# its JSON is written, so that its names and all else of its row have room
+# beside them.
+PROFILE_WRITTEN = RESULT - 3_000
+
+
+class ProfileTokens(NamedTuple):
+    """The most tokens of a profile, of its line and its parts together, by
+    whose it is: the agent's, the user's, that of the relationship of the two,
+    and that of anybody else or of any other two. They are settings."""
+
+    agent: int
+    user: int
+    parties: int
+    other: int
 
 
 def tokens(text: str) -> int:
