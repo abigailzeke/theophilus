@@ -73,6 +73,7 @@ from palace.core.running import (
 from palace.core.segments import set_aside, unread
 from palace.core.storage import read, stored, waiting
 from palace.core.times import given_time, shown_time
+from palace.core.update import Update
 from palace.core.versions import Clock
 from palace.ports.db import (
     OPENING,
@@ -113,9 +114,10 @@ def in_utc() -> datetime:
 def functions(segment_tokens: int, profile_tokens: limits.ProfileTokens,
               clock: Clock = in_utc) -> tuple[Function, ...]:
     """The functions of a run, in their order. segment_tokens is the size of a
-    segment, profile_tokens the most of each profile, which none of them
-    writes yet, and clock gives the time that what they write is made at."""
-    return Extract(segment_tokens, clock), Decide(clock)
+    segment, profile_tokens the most of each profile, and clock gives the time
+    that what they write is made at."""
+    return (Extract(segment_tokens, clock), Decide(clock),
+            Update(profile_tokens, clock))
 
 
 @dataclass(frozen=True)
@@ -280,7 +282,7 @@ class Consolidation:
             "usage": shown_usage(run.usage and replace(
                 run.usage, resets_at=run.usage.resets_at.astimezone(at))),
             "failure": run.failure and _shown(run, at),
-            "left_stale": 0, "set_aside": aside,
+            "left_stale": run.left_stale, "set_aside": aside,
             "poll_interval_ms": POLL_INTERVAL_MS}
 
     # The service's start and its stop.

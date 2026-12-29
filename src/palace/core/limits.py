@@ -87,6 +87,10 @@ PROFILE = 7_000
 RECORDS = 8_000
 NAMED = 1_000
 
+# How many of the profiles that have nothing to take in, and that something has
+# changed under, one run makes again.
+MADE_AGAIN = 20
+
 # An answer, as its JSON is written.
 ANSWER = 13_500
 
@@ -145,8 +149,8 @@ BATCH = 30
 BY_WORDS = 4
 BY_NAME = 3
 
-# How often a batch whose answers are refused is cut in two, where it is asked
-# about for the first time; and for how many of what stands beside a batch,
+# How often a batch whose answers are refused is cut in two, or what one update
+# of a profile is told, where it is asked about for the first time; and for how many of what stands beside a batch,
 # each of which is why that is not taken, a run looks before it leaves the
 # batch to the next.
 CUTS = 2

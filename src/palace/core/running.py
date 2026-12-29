@@ -58,8 +58,9 @@ FAILURES = (PROVIDER_UNAVAILABLE, MODEL_UNAVAILABLE, PROVIDER_LIMITED,
             OUTPUT_REFUSED, SETTINGS_UNREADABLE, STORAGE_FAILED,
             SERVICE_FAULT)
 
-# What a provider did that took no request for a valid one, for the sentence of
-# a failure.
+# What a provider did that gave no answer in time, and one that took no request
+# for a valid one, for the sentence of a failure.
+LATE = "did not answer in time"
 NOT_VALID = "took what it was asked for a request that is not valid"
 
 _NO_ANSWER = Reason("There was no answer in the form that was asked for.")
@@ -186,6 +187,11 @@ class Running:
         that is not valid, nobody can tell whether what was asked or the
         provider is why."""
         return not self._answered.isdisjoint(names)
+
+    @property
+    def was_answered(self) -> bool:
+        """The same of any call of the run at all."""
+        return bool(self._answered)
 
     def is_counted(self, step: Step) -> bool:
         """Whether it is this step that has ended the service."""
