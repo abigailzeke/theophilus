@@ -38,13 +38,14 @@ const LINE = { wide: ['A self-hosted', 'personal AI agent', 'that never forgets.
 const header = doorway(onPhone('conversation', 785), 'Theophilus', LINE)
 
 // Each picture: what stands in it, wide and narrow. A window is as high as leaves
-// no word cut by the App's top, though the edge of a tile may show there; and the
-// conversation's ends, on a phone, between two of its messages.
+// no word cut by the App's top or by the bar at its foot, though the edge of a tile
+// may show there; the dashboard's ends under a row of its tiles; and the
+// conversation's, on a phone, between two of its messages.
 const PICTURES = {
   header: { wide: header, narrow: header },
-  dashboard: { wide: row(inWindow('dashboard', 900, 508)), narrow: row(onPhone('dashboard', 852)) },
+  dashboard: { wide: row(inWindow('dashboard', 900, 652)), narrow: row(onPhone('dashboard', 932)) },
   conversation: { wide: row(inWindow('recalled', 900, 672)), narrow: row(onPhone('recalling', 898)) },
-  arranging: { wide: row(inWindow('moving', 760, 640), onPhone('sizing', 771)), narrow: row(onPhone('sizing', 771)) },
+  arranging: { wide: row(inWindow('moving', 760, 640), onPhone('sizing', 758)), narrow: row(onPhone('sizing', 758)) },
   answering: { wide: row(onPhone('answering', 597), onPhone('stopping', 585)), narrow: row(onPhone('answering', 597)) },
 }
 const FORMS = [

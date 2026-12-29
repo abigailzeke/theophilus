@@ -74,26 +74,29 @@ const VIEWS = {
   // of the morning, whole.
   recalled: { moment: 'asked', reach: async () => {} },
   dashboard: { reach: dashboard },
-  // A tile in the hand, over the place that it would take.
+  // The planner's tile in the hand, over the first place, which it would take. It is
+  // held as far from there as shows that place, and hides the whole head of the tile
+  // beneath, so that no word there is cut or too deep in its shadow to be read.
   moving: {
     reach: async (context) => {
       await editing(context)
       const { mouse } = context.page
       await sleep(TAKES)
-      await mouse.move(...await middleOf(context.page, `${tileOf('files')} [data-testid=tile-pick]`))
+      await mouse.move(...await middleOf(context.page, `${tileOf('hudson.planner')} [data-testid=tile-pick]`))
       await mouse.down()
-      const [x, y] = await middleOf(context.page, tileOf('usage'))
-      await mouse.move(x + 90, y + 34, { steps: 20 })
+      const [x, y] = await middleOf(context.page, tileOf('queue'))
+      await mouse.move(x - 10, y + 46, { steps: 20 })
     },
   },
-  // A tile picked, with the sizes it can have; and the words of the tile over the
-  // first that is seen, gone from beneath the App's top.
+  // The planner's tile picked, with the sizes it can have, and made tall; and the
+  // words of the tile over it gone from beneath the App's top.
   sizing: {
     reach: async (context) => {
       await editing(context)
-      await press(context.page, `${tileOf('files')} [data-testid=tile-pick]`)
-      await context.page.waitForSelector('[data-testid=arrange-bar]')
-      await scrolledTo(context.page, DASHBOARD, tileOf('memory'), 11)
+      await press(context.page, `${tileOf('hudson.planner')} [data-testid=tile-pick]`)
+      await press(context.page, '[data-testid=arrange-tall]')
+      await sleep(SETTLED)
+      await scrolledTo(context.page, DASHBOARD, tileOf('hudson.planner'), 9)
     },
   },
   // The first question, quoted in the message box, and what the agent suggests

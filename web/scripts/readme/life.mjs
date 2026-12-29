@@ -3,14 +3,17 @@
 // 2027, 08:16 in London, in every picture.
 //
 // Alex's mother has a birthday on Saturday. What was said, what the agent asks,
-// what it has made and what its subagents are doing are all of that one week, so
-// that each picture bears out the others.
+// what is planned for today, what the agent has made and what its subagents are
+// doing are all of that one week, so that each picture bears out the others.
 
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 export const ZONE = 'Europe/London'
-export const NOW = Date.parse('2027-04-15T08:16:00+01:00')
+const TODAY = '2027-04-15'
+export const NOW = Date.parse(`${TODAY}T08:16:00+01:00`)
 const at = (time) => new Date(`2027-04-${time}+01:00`).toISOString()
+const today = (hour) => `${TODAY}T${hour}+01:00`
 const drawn = (name) => fileURLToPath(new URL(name, import.meta.url))
 
 // The agent's portrait, as the repository has shown it since its first readme.
@@ -65,6 +68,31 @@ const SUBAGENTS = [
   { title: 'Find a table for lunch', step: 'Reading the café’s menu', state: 'working', started_at: at('15T08:13:00'), ended_at: null },
 ]
 
+// What Alex has planned for today, in order, as Hudson gives a day's plans to the
+// dashboard (hudson/core/schedule.py): each with when it begins and, where a plan
+// has one, when it ends. One is done, one is under way, and one is to post the card
+// that the agent asks about.
+const PLANS = [
+  { number: 1, title: 'Put the bins out', time: today('07:30'), done: true },
+  { number: 2, title: 'Walk the dog', time: today('08:00'), until: today('08:30') },
+  { number: 3, title: 'Team meeting', time: today('09:30'), until: today('10:15') },
+  { number: 4, title: 'Lunch with Sam', time: today('12:30'), until: today('13:30') },
+  { number: 5, title: 'Post Mum’s card', time: today('17:00') },
+  { number: 6, title: 'Call Mum', time: today('18:30') },
+]
+
+// Hudson, the service that is installed with the server, and its planner's panel:
+// its title, its icon, its size and its rows as the definition that Hudson ships
+// has them, and the plans as what it holds of today.
+const shipped = (name) => readFileSync(new URL(`../../../src/hudson/core/collections/${name}`, import.meta.url))
+const { id, title, shown: { icon, size, shown, rows, empty } } = JSON.parse(shipped('planner.json'))
+const PLANNER = {
+  id, title, size, shown, rows, empty,
+  icon: `data:image/svg+xml;base64,${shipped(icon).toString('base64')}`,
+  days: { [TODAY]: [{ kind: 'schedule', day: TODAY, total: PLANS.length, groups: [{ items: PLANS }] }] },
+}
+const HUDSON = { id: 'hudson', title: 'Hudson', panels: [PLANNER], listed: [PLANNER], missed: null }
+
 // The files under outputs/, the newest first, each with its words or the drawing
 // that its picture is made from.
 export const FILES = [
@@ -79,6 +107,11 @@ const CONNECTORS = {
   'claude.ai Google Calendar': ['list_calendars', 'list_events', 'get_event', 'search_events', 'suggest_time', 'create_event', 'update_event'],
   'claude.ai Gmail': ['search_threads', 'get_thread', 'create_draft', 'send_message'],
 }
+
+// The order that Alex has put the dashboard's panels in, which a new install has
+// otherwise: the planner next to what the agent asks, and not last, and the newest
+// files before the usage. The connectors' follow.
+const ORDER = ['queue', 'hudson.planner', 'memory', 'context', 'files', 'usage', 'subagents']
 
 // The moments of the morning that a picture may show, by what was said by then.
 const MOMENTS = {
@@ -104,6 +137,8 @@ export function lifeOf(outputs, moment) {
     subagents: structuredClone(SUBAGENTS),
     outputs: structuredClone(outputs),
     mcpServers: { servers: Object.entries(CONNECTORS).map(([name, tools]) => ({ name, status: 'connected', from: 'account', tools })), seen_at: at('15T08:04:10'), connectors: true },
+    services: [HUDSON],
+    panelsOrder: ORDER,
     panelsShown: Object.fromEntries(Object.keys(CONNECTORS).map((name) => [`account:${name}`, true])),
   }
 }
