@@ -896,6 +896,212 @@ VERSION_6 = (
     ON episode_mentions (alike, message, episode, what)
     WHERE what IS NOT NULL""")
 
+
+# Version 7's, in the same way.
+VERSION_7 = (
+    """CREATE TABLE sources (
+        id INTEGER PRIMARY KEY,
+        entity INTEGER,
+        relationship INTEGER,
+        version INTEGER NOT NULL,
+        event INTEGER,
+        event_version INTEGER,
+        episode INTEGER REFERENCES episodes (id),
+        FOREIGN KEY (entity, version)
+            REFERENCES entity_profile_versions (entity, version),
+        FOREIGN KEY (relationship, version)
+            REFERENCES relationship_profile_versions (relationship, version),
+        FOREIGN KEY (event, event_version)
+            REFERENCES event_versions (event, version)
+    ) STRICT""",
+    """CREATE TRIGGER sources_of_one_kind BEFORE INSERT ON sources
+    BEGIN
+        SELECT RAISE(ABORT, 'a source is of one profile')
+            WHERE (NEW.entity IS NULL) = (NEW.relationship IS NULL);
+        SELECT RAISE(ABORT, 'a source is an event by its version or an episode')
+            WHERE (NEW.event IS NULL) = (NEW.episode IS NULL)
+                OR (NEW.event IS NULL) <> (NEW.event_version IS NULL);
+        SELECT RAISE(ABORT, 'a source is there once')
+            WHERE EXISTS (SELECT 1 FROM sources WHERE (entity, relationship, version, event, episode)
+                IS (NEW.entity, NEW.relationship, NEW.version, NEW.event, NEW.episode));
+    END""",
+    """CREATE TRIGGER sources_not_deleted
+    BEFORE DELETE ON sources
+    BEGIN SELECT RAISE(ABORT, 'a source is never deleted'); END""",
+    """CREATE TRIGGER sources_not_changed
+    BEFORE UPDATE ON sources
+    BEGIN SELECT RAISE(ABORT, 'a source is never changed'); END""",
+    """CREATE INDEX sources_by_event
+    ON sources (event, entity, relationship, version)""",
+    """CREATE INDEX sources_by_episode
+    ON sources (episode, entity, relationship, version)""",
+    """CREATE INDEX sources_of_a_version
+    ON sources (entity, relationship, version)""",
+    """CREATE TABLE stale_marks (
+        id INTEGER PRIMARY KEY,
+        entity INTEGER,
+        relationship INTEGER,
+        version INTEGER NOT NULL,
+        event INTEGER,
+        event_version INTEGER,
+        episode INTEGER REFERENCES episodes (id),
+        run INTEGER REFERENCES runs (id),
+        command TEXT CHECK (command <> ''),
+        FOREIGN KEY (entity, version)
+            REFERENCES entity_profile_versions (entity, version),
+        FOREIGN KEY (relationship, version)
+            REFERENCES relationship_profile_versions (relationship, version),
+        FOREIGN KEY (event, event_version)
+            REFERENCES event_versions (event, version),
+        CHECK ((run IS NULL) <> (command IS NULL))
+    ) STRICT""",
+    """CREATE TRIGGER stale_marks_of_one_kind BEFORE INSERT ON stale_marks
+    BEGIN
+        SELECT RAISE(ABORT, 'a mark is of one profile')
+            WHERE (NEW.entity IS NULL) = (NEW.relationship IS NULL);
+        SELECT RAISE(ABORT, 'a mark is an event by its version or an episode')
+            WHERE (NEW.event IS NULL) = (NEW.episode IS NULL)
+                OR (NEW.event IS NULL) <> (NEW.event_version IS NULL);
+        SELECT RAISE(ABORT, 'a mark is there once')
+            WHERE EXISTS (SELECT 1 FROM stale_marks WHERE (entity, relationship, version, event, event_version, episode)
+                IS (NEW.entity, NEW.relationship, NEW.version, NEW.event, NEW.event_version, NEW.episode));
+    END""",
+    """CREATE TRIGGER stale_marks_not_deleted
+    BEFORE DELETE ON stale_marks
+    BEGIN SELECT RAISE(ABORT, 'a mark is never deleted'); END""",
+    """CREATE TRIGGER stale_marks_not_changed
+    BEFORE UPDATE ON stale_marks
+    BEGIN SELECT RAISE(ABORT, 'a mark is never changed'); END""",
+    """CREATE INDEX stale_marks_of_a_version
+    ON stale_marks (entity, relationship, version)""",
+    """CREATE TABLE pairs_named (
+        id INTEGER PRIMARY KEY,
+        episode INTEGER NOT NULL UNIQUE REFERENCES episodes (id),
+        first INTEGER NOT NULL REFERENCES entities (id),
+        second INTEGER NOT NULL REFERENCES entities (id),
+        CHECK (first < second)
+    ) STRICT""",
+    """CREATE TRIGGER pairs_named_not_deleted
+    BEFORE DELETE ON pairs_named
+    BEGIN SELECT RAISE(ABORT, 'the pair of an episode is never deleted'); END""",
+    """CREATE TRIGGER pairs_named_not_changed
+    BEFORE UPDATE ON pairs_named
+    BEGIN SELECT RAISE(ABORT, 'the pair of an episode is never changed'); END""",
+    """INSERT INTO pairs_named (episode, first, second)
+    SELECT substr(because.value, 9), min(pair.value ->> '$.first',
+            pair.value ->> '$.second'), max(pair.value ->> '$.first',
+            pair.value ->> '$.second')
+    FROM steps, json_each(answer, '$.kept.relationships') AS pair,
+        json_each(pair.value, '$.because') AS because
+    ORDER BY steps.id, pair.key, because.key""",
+    """CREATE TABLE to_take_in (
+        event INTEGER UNIQUE,
+        episode INTEGER UNIQUE REFERENCES episodes (id),
+        first_version INTEGER NOT NULL AS (1),
+        run INTEGER REFERENCES runs (id),
+        tries INTEGER CHECK (tries > 0),
+        provider TEXT CHECK (provider <> ''),
+        model TEXT CHECK (
+            model IS NULL OR model <> '' AND run IS NOT NULL),
+        CHECK ((run IS NULL) = (tries IS NULL)),
+        CHECK ((run IS NULL) = (provider IS NULL)),
+        CHECK ((event IS NULL) <> (episode IS NULL)),
+        FOREIGN KEY (event, first_version)
+            REFERENCES event_versions (event, version)
+    ) STRICT""",
+    """INSERT INTO to_take_in (episode)
+    SELECT id FROM (SELECT DISTINCT asked.value AS decided
+            FROM steps, json_each(answer, '$.episodes') AS asked
+            WHERE run > (SELECT coalesce(max(id), 0) FROM runs WHERE state = 'completed') AND json_type(answer, '$.batch') = 'array'
+                AND json_type(answer, '$.answer') <> 'null')
+        JOIN episodes ON id = decided
+    WHERE lasting AND kind <> 'asked'
+        AND NOT EXISTS (SELECT 1 FROM joined WHERE episode = id)
+        AND EXISTS (SELECT 1 FROM episode_entities
+            WHERE episode = id AND subject)""",
+    """INSERT INTO to_take_in (event)
+    WITH decided AS MATERIALIZED (
+        SELECT first_message, answer ->> '$.episodes[0]' AS episode,
+            answer -> '$.kept.joins' AS joins
+        FROM steps WHERE json_type(answer, '$.batch') = 'array'
+            AND json_type(answer, '$.answer') <> 'null'),
+    held AS MATERIALIZED (
+        SELECT DISTINCT joined.event
+        FROM steps AS written
+            JOIN json_each(written.answer, '$.joins') AS asked
+            JOIN decided ON decided.first_message = written.first_message
+                AND decided.episode = written.answer ->> '$.episode'
+            JOIN json_each(joins, '$[' || (asked.value - 1) || '].episodes')
+                AS one
+            CROSS JOIN joined ON joined.episode = one.value
+        WHERE written.run > (SELECT coalesce(max(id), 0) FROM runs WHERE state = 'completed')
+            AND json_type(written.answer, '$.answer') <> 'null')
+    SELECT held.event FROM held CROSS JOIN events ON events.id = held.event
+        CROSS JOIN event_episodes ON event_episodes.event = held.event
+            AND event_episodes.version = events.version
+        CROSS JOIN episodes ON episodes.id = event_episodes.episode
+        LEFT JOIN episode_entities AS about
+            ON about.episode = episodes.id AND subject
+    GROUP BY held.event
+    HAVING max(lasting) AND NOT max(lasting AND kind = 'asked')
+        AND count(entity)""",
+    """CREATE TABLE refused_profiles (
+        entity INTEGER NOT NULL REFERENCES entities (id),
+        other INTEGER REFERENCES entities (id) CHECK (entity < other),
+        run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> '')
+    ) STRICT""",
+    """CREATE UNIQUE INDEX refused_profiles_once
+    ON refused_profiles (entity, ifnull(other, 0))""",
+    """ALTER TABLE steps ADD COLUMN entity INTEGER REFERENCES entities (id)
+        CHECK (entity IS NULL OR first_message IS NULL)""",
+    """ALTER TABLE steps ADD COLUMN other INTEGER REFERENCES entities (id)
+        CHECK (other IS NULL OR entity IS NOT NULL AND entity < other)""",
+    """ALTER TABLE runs ADD COLUMN at_entity INTEGER REFERENCES entities (id)
+        CHECK (at_entity IS NULL OR
+            function IS NOT NULL AND at_message IS NULL)""",
+    """ALTER TABLE runs ADD COLUMN at_other INTEGER REFERENCES entities (id)
+        CHECK (at_other IS NULL OR
+            at_entity IS NOT NULL AND at_entity < at_other)""",
+    """ALTER TABLE runs ADD COLUMN left_stale INTEGER NOT NULL DEFAULT 0
+        CHECK (left_stale >= 0)""",
+    """DROP TRIGGER runs_not_changed_once_ended""",
+    """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
+        id, task, state, requested_by, requested_at, requested_offset,
+        through, after, started_at, started_offset, ended_at, ended_offset,
+        provider, model, last_model, usage, total, unanswered, leaves_aside,
+        not_valid, waited, function, at_message, at_part, at_call, at_entity,
+        at_other, left_stale, failure, failure_message, failure_until,
+        failure_until_offset, day_start_hour, day_start_set_by
+    ON runs WHEN OLD.state <> 'working'
+    BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
+    """CREATE TRIGGER entity_profile_versions_parts BEFORE INSERT ON entity_profile_versions
+    BEGIN
+        SELECT RAISE(ABORT, 'a part is paragraphs, each of one line')
+            FROM (SELECT NEW.facts AS part UNION ALL SELECT NEW.state AS part UNION ALL SELECT NEW.essence AS part)
+            WHERE part GLOB '*[' || char(1) || '-' || char(9, 11) || '-' ||
+                    char(31, 127) || '-' || char(159, 8232, 8233) || ']*'
+                OR instr(part, char(0)) > 0
+                OR instr(replace(part, char(10, 10), ''), char(10)) > 0
+                OR instr(part, char(10, 10, 10)) > 0
+                OR part GLOB char(10) || '*' OR part GLOB '*' || char(10);
+    END""",
+    """CREATE TRIGGER relationship_profile_versions_parts BEFORE INSERT ON relationship_profile_versions
+    BEGIN
+        SELECT RAISE(ABORT, 'a part is paragraphs, each of one line')
+            FROM (SELECT NEW.facts AS part UNION ALL SELECT NEW.state AS part UNION ALL SELECT NEW.essence AS part UNION ALL SELECT NEW.for_each_other AS part)
+            WHERE part GLOB '*[' || char(1) || '-' || char(9, 11) || '-' ||
+                    char(31, 127) || '-' || char(159, 8232, 8233) || ']*'
+                OR instr(part, char(0)) > 0
+                OR instr(replace(part, char(10, 10), ''), char(10)) > 0
+                OR instr(part, char(10, 10, 10)) > 0
+                OR part GLOB char(10) || '*' OR part GLOB '*' || char(10);
+    END""",
+    """CREATE INDEX relationships_by_the_second
+    ON relationships (second, first)""")
+
 TEXTS = ("The harbour at noon", "She walked to the caf\xe9",
          "\u6628\u65e5\u306f\u6771\u4eac\u99c5\u3067\u4f1a\u3063\u305f")
 
@@ -928,7 +1134,8 @@ def make_older(folder, version, *messages):
         "'[]')", [(f"k{place}", *(("user", "Ines", message) if
                                   isinstance(message, str) else message))
                   for place, message in enumerate(messages, 1)])
-    for step in (VERSION_3, VERSION_4, VERSION_5)[:max(0, version - 2)]:
+    for step in (VERSION_3, VERSION_4, VERSION_5, VERSION_6
+                 )[:max(0, version - 2)]:
         for statement in step:
             connection.execute(statement)
     connection.execute("COMMIT")
@@ -988,7 +1195,7 @@ def _keeps_every_message(folder):
 
 def test_the_messages_of_an_older_memory_are_found_and_read_as_before(first):
     _keeps_every_message(first)
-    assert _version(first / "memory.db") == schema.VERSION == 6
+    assert _version(first / "memory.db") == schema.VERSION == 7
     assert _names(first) == [COPY, "memory.db"]
 
 
@@ -1003,10 +1210,10 @@ def test_the_whole_of_an_older_message_is_found_by_character(tmp_path):
 
 def test_the_statements_of_a_version_are_never_edited():
     """What a release has made of a file is not changed by an edit of what
-    made it. A change is a step of its own. Until version 6 is in a release,
+    made it. A change is a step of its own. Until version 7 is in a release,
     its statements may change here and in the code together."""
     assert schema.STEPS == (VERSION_1, VERSION_2, VERSION_3, VERSION_4,
-                            VERSION_5, VERSION_6)
+                            VERSION_5, VERSION_6, VERSION_7)
 
 
 @pytest.mark.parametrize("text, form", [
@@ -1054,7 +1261,7 @@ def test_what_by_character_makes_of_a_text_has_its_number(first, text, form):
 def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
     """Whichever version it is of."""
     held = []
-    for version in range(6):
+    for version in range(7):
         folder = tmp_path / str(version)
         folder.mkdir()
         if version:

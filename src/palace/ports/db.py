@@ -232,6 +232,22 @@ class Pair:
     profile: RelationshipProfile
 
 
+# Whose a profile is: the number of the one person that it is of, or those of
+# the two whose relationship it is of, the lower first. A pair is named so
+# before it has a relationship too.
+Whose = tuple[int, ...]
+
+
+class Source(NamedTuple):
+    """A record that a version of a profile says something by, or that has
+    changed under one: an event, by its number and by that of its version, or
+    an episode, by its number."""
+
+    event: int | None = None
+    version: int | None = None
+    episode: int | None = None
+
+
 @dataclass(frozen=True)
 class Mentioned:
     """A name that episodes mention, as the last of them by the order of the
@@ -265,14 +281,15 @@ class DayStart:
 class At:
     """A step of a run, by where it is: the function; the first of the
     messages it is given, None for one that is given none; of a message that
-    is read in parts the number of the part, from 1; and where several calls
+    is read in parts the number of the part, from 1; where several calls
     of the function may begin at that message, the number of this one, from
-    1."""
+    1; and whose profile it is about, or nobody's."""
 
     function: str
     message: int | None = None
     part: int | None = None
     call: int | None = None
+    whose: Whose = ()
 
 
 @dataclass(frozen=True)
@@ -326,7 +343,9 @@ class Run(NewRun):
     for one that is not valid. leaves_aside is whether it asks no more about
     what a run before it set aside, and leaves that for the next, and waited
     whether a request that was not valid has been waited for, and made again.
-    last_model and usage are what its last call that told of each told."""
+    last_model and usage are what its last call that told of each told.
+    left_stale is how many profiles were marked in their current version as it
+    ended, and 0 until then."""
 
     number: int
     state: str
@@ -342,6 +361,7 @@ class Run(NewRun):
     usage: Usage | None
     ended: datetime | None
     failure: RunFailure | None
+    left_stale: int = 0
 
     @property
     def messages(self) -> int:
@@ -359,7 +379,7 @@ class NewStep:
     of a step that reads messages the model's own, and None where they could
     not be read and were set aside; and of any other what its function keeps
     of the step. call is the number of one of several that begin at one
-    message, as At has it."""
+    message, and whose whose profile it is about, as At has the two."""
 
     function: str
     first: int | None
@@ -368,6 +388,7 @@ class NewStep:
     cut_by: int | None
     answer: Any
     call: int | None = None
+    whose: Whose = ()
 
 
 class Stored(NamedTuple):
@@ -457,6 +478,17 @@ class RefusedJoin(NamedTuple):
     step: Stored
     number: int
     refusal: Refusal
+
+
+class Waiting(NamedTuple):
+    """What a profile has still to take in: an event, which stands at the last
+    of its episodes, or where event is None the episode of the place, which no
+    event holds. refusal is the last there was since it is as it is now, or
+    None while nobody has asked about it."""
+
+    place: Place
+    event: int | None
+    refusal: Refusal | None
 
 
 class BesideNone(NamedTuple):
@@ -710,16 +742,131 @@ class Unit(Protocol):
         episode that names it."""
         ...
 
-    def add_relationship(self, one: int, other: int, line: str,
-                         making: Making) -> int:
+    def entity(self, number: int, version: int | None = None
+               ) -> Entity | None:
+        """The entity of this number, with that version of its profile, or
+        with its current one. None when there is none."""
+        ...
+
+    def add_relationship(self, one: int, other: int,
+                         profile: RelationshipProfile, making: Making) -> int:
         """Add the relationship of two entities, with the first version of
-        its profile, which holds this line and nothing else, and return its
-        number. The two have none yet."""
+        its profile, and return its number. The two have none yet."""
+        ...
+
+    def add_relationship_profile(self, relationship: int, version: int,
+                                 profile: RelationshipProfile, making: Making
+                                 ) -> None:
+        """Write the next version of the profile of a relationship, as
+        add_profile does that of an entity's."""
+        ...
+
+    def pair(self, number: int, version: int | None = None) -> Pair | None:
+        """The relationship of this number, with that version of its profile,
+        or with its current one. None when there is none."""
+        ...
+
+    def pair_of(self, one: int, other: int) -> Pair | None:
+        """The relationship of two entities, whichever of them is given first,
+        or None while they have none."""
         ...
 
     def relationships(self, among: Collection[int]) -> list[Relationship]:
         """The relationships there are between two of these entities, in the
         order of their numbers."""
+        ...
+
+    # What a profile rests on, whether it is stale, and what it has still to
+    # take in. What rests on a version of an event rests on the event, and a
+    # version rests on what each before it says something by, as far back as
+    # one was made from the other.
+
+    def add_sources(self, whose: Whose, version: int,
+                    sources: Collection[Source]) -> None:
+        """Say by which records a version of a profile, which was just
+        written, says what it does, each of them once and for good."""
+        ...
+
+    def rests_on(self, whose: Whose) -> list[tuple[int, Source]]:
+        """The records that the current version of a profile rests on, each
+        with the version that says something by it, the last version first."""
+        ...
+
+    def resting_on(self, event: int, version: int) -> list[Whose]:
+        """Whose profiles rest, in their current version, on this event,
+        whichever version of it, or on an episode that this version of it has:
+        the people's by their numbers, and then the pairs'."""
+        ...
+
+    def mark(self, whose: Whose, cause: Source, by: int | str) -> None:
+        """Mark the current version of a profile as stale, by what has changed
+        under it. by is the number of the run that raises the mark, or the
+        name of the command that does. One that was marked for the same cause
+        stays as it was."""
+        ...
+
+    def keep_marks(self, whose: Whose, version: int) -> None:
+        """Mark a version of a profile, which was just written and says the
+        same as the one before it, by whatever that is marked by."""
+        ...
+
+    def is_marked(self, whose: Whose, version: int) -> bool:
+        """Whether this version of a profile was marked."""
+        ...
+
+    def marked(self) -> list[Whose]:
+        """Whose profiles are marked in their current version, in the order
+        that resting_on has."""
+        ...
+
+    def name_pair(self, episode: int, one: int, other: int) -> None:
+        """Say that an episode changes the relationship of these two, once and
+        for good."""
+        ...
+
+    def pair_named(self, episodes: Collection[int]) -> Whose | None:
+        """The two whose relationship was said to be changed by one of these
+        episodes before that of any other two was, or None where that was said
+        of none."""
+        ...
+
+    def begin_to_wait(self, *, episodes: Collection[int] = (),
+                      events: Collection[int] = ()) -> None:
+        """Have these wait to be taken in by a profile, as what nobody has
+        asked about, though one waited already and was refused: an event has
+        another version then."""
+        ...
+
+    def waiting(self) -> list[Waiting]:
+        """What waits to be taken in by a profile, in the order of the log."""
+        ...
+
+    def wait_no_more(self, *, episodes: Collection[int] = (),
+                     events: Collection[int] = ()) -> None:
+        """Have those of these that wait to be taken in do so no more."""
+        ...
+
+    def refuse_waiting(self, run: int, *, episodes: Collection[int] = (),
+                       events: Collection[int] = ()) -> None:
+        """Say that this run was refused to the end, by what it calls now,
+        what a profile would have made of these, once more for each that was
+        refused before, of those that wait."""
+        ...
+
+    def refuse_profile(self, run: int, whose: Whose) -> None:
+        """Say that this run was refused a marked profile that has nothing to
+        take in, by what it calls now, once more where it was before. It waits
+        to be made again."""
+        ...
+
+    def refused_profiles(self) -> dict[Whose, Refusal]:
+        """The last refusal of each marked profile that waits to be made
+        again, in the order that resting_on has."""
+        ...
+
+    def answer_profile(self, whose: Whose) -> None:
+        """Say no more that a profile waits to be made again, where it
+        does."""
         ...
 
     def add_run(self, run: NewRun) -> int:
@@ -835,8 +982,8 @@ class Unit(Protocol):
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
                 count: int) -> None:
         """End a run that is working, as one that has completed or for this
-        failure. count is that of the step it failed at, and 0 for one that
-        has completed."""
+        failure, with how many profiles are marked then. count is that of the
+        step it failed at, and 0 for one that has completed."""
         ...
 
     def day_start(self) -> DayStart | None:

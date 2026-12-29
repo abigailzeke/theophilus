@@ -4,7 +4,7 @@ out of the log, and named by the messages of each alone."""
 from dataclasses import replace
 
 from palace.core.versions import Clock, made_now
-from palace.ports.db import Profile, Unit
+from palace.ports.db import Profile, RelationshipProfile, Unit
 from palace.ports.names import in_turn
 
 # The roles of the two, in the order in which a prompt gives them.
@@ -30,7 +30,8 @@ def named(unit: Unit, clock: Clock, role: str, name: str) -> None:
                                  making)
         [other] = _LINES.keys() - {role}
         if there := unit.party(other):
-            unit.add_relationship(there.number, number, _LINE, making)
+            unit.add_relationship(there.number, number,
+                                  RelationshipProfile(_LINE), making)
     elif party.profile.name != name:
         held = party.profile
         *others, newest = in_turn([*held.other_names, held.name, name])

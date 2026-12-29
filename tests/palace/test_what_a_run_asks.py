@@ -18,7 +18,9 @@ from palace.ports.db import (
     Place,
     Refusal,
     Relationship,
+    RelationshipProfile,
     RunFailure,
+    Source,
     Stored,
 )
 from support import MAKING, RUN, joined, person, record, said, told
@@ -68,6 +70,30 @@ def test_a_run_stands_at_one_of_the_calls_that_begin_at_a_message(memory,
                      1)
         # The one that finishes a failed run takes up its step.
         unit.add_run(replace(RUN, task="1" * 32, at=at))
+    assert _run(database).at == at
+    with database.writing() as unit:
+        unit.end_run(2, RUN.started, None, 0)
+    assert _run(database).at is None
+
+
+@pytest.mark.parametrize("whose", [(1,), (1, 3)])
+def test_a_run_stands_at_the_profile_of_one_person_or_of_two(memory, database,
+                                                             whose):
+    """And its step says so once it is stored. Two are named so whether or not
+    they have a relationship yet."""
+    record(memory, "a")
+    person(database, "Mara"), person(database, "Joan")
+    at = At("update", whose=whose)
+    step = NewStep("update", None, None, None, None, {"given": []},
+                   whose=whose)
+    with database.writing() as unit:
+        unit.begin_step(unit.add_run(RUN), at, 1, "0.5.0", 3)
+    assert _run(database).at == at
+    with database.writing() as unit:
+        assert unit.add_step(1, step) == 1
+        unit.end_run(1, RUN.started, RunFailure("storage_failed", "a"), 1)
+        unit.add_run(replace(RUN, task="1" * 32, at=at))
+    assert _asked(database, "stored", 2, "update") == [Stored(1, step, 1)]
     assert _run(database).at == at
     with database.writing() as unit:
         unit.end_run(2, RUN.started, None, 0)
@@ -361,9 +387,10 @@ def test_the_relationships_of_some_people_are_those_between_two_of_them(
     record(memory, "4", sender="agent", name="Leo")
     mara, joan = person(database, "Mara"), person(database, "Joan")
     with database.writing() as unit:
-        assert unit.add_relationship(joan, 1, "Joan is Ines's aunt.",
-                                     MAKING) == 2
-        unit.add_relationship(mara, joan, "Sisters.", MAKING)
+        assert unit.add_relationship(joan, 1, RelationshipProfile(
+            "Joan is Ines's aunt."), MAKING) == 2
+        unit.add_relationship(mara, joan, RelationshipProfile("Sisters."),
+                              MAKING)
     for messages, names in (((3,), (joan,)), ((1,), (joan,)), ((4,), ()),
                             ((2,), (joan, mara))):
         told(database, messages=messages, about=(1,), names=names)
@@ -816,6 +843,62 @@ def test_a_moment_is_looked_for_by_itself_and_its_episodes_from_its_message(
     _, steps = _plan(database, lambda unit: unit.episodes_before(9, most=9))
     assert steps == ["SEARCH episodes USING COVERING INDEX "
                      "episodes_in_the_log (first_message<?)"]
+
+
+def test_what_a_profile_rests_on_and_what_waits_is_found_by_its_indexes(
+        memory, database):
+    """Neither the sources nor the marks of years are read through, nor the
+    versions of any profile but those on the line of one that is found."""
+    record(memory, "a")
+    record(memory, "b", sender="agent", name="Leo")
+    joined(database, *(told(database, lasting=True) for _ in range(2)))
+    event = Source(event=1, version=1)
+    with database.writing() as unit:
+        for whose in ((1,), (1, 2)):
+            unit.add_sources(whose, 1, [event])
+            unit.mark(whose, event, 1)
+            unit.refuse_profile(1, whose)
+        unit.name_pair(1, 1, 2)
+        unit.begin_to_wait(events=[1])
+    by_event = "USING COVERING INDEX sources_by_event (event=?"
+    by_episode = "USING COVERING INDEX sources_by_episode (episode=?"
+    marks = ("USING COVERING INDEX stale_marks_of_a_version (entity=? AND "
+             "relationship=? AND version=?)")
+    line = ("SEARCH held USING INDEX sqlite_autoindex_{0}_profile_versions_1 "
+            "({0}=? AND version=?)").format
+    its_own = "event_episodes USING PRIMARY KEY (event=? AND version=?)"
+    sources = ("SEARCH sources USING INDEX sources_of_a_version (entity=? "
+               "AND relationship=? AND version=?)")
+    for ask, by, scans in (
+            (lambda unit: unit.resting_on(1, 1),
+             [by_event, by_episode, its_own, line("entity"),
+              line("relationship")], {"line", "found"}),
+            (lambda unit: unit.rests_on((1,)), [sources, line("entity")],
+             {"line"}),
+            (lambda unit: unit.rests_on((1, 2)),
+             [sources, line("relationship"), "relationships USING COVERING "
+              "INDEX sqlite_autoindex_relationships_1 (first=? AND "
+              "second=?)"], {"line"}),
+            (lambda unit: unit.is_marked((1,), 1), [marks], set()),
+            (lambda unit: unit.marked(), [marks], {
+                "entities", "relationships"}),
+            (lambda unit: unit.pair_named([1, 2]), [
+                "pairs_named USING INDEX sqlite_autoindex_pairs_named_1 "
+                "(episode=?)"], set()),
+            (lambda unit: unit.waiting(), [
+                "event_episodes USING PRIMARY KEY (event=? AND version=?)"],
+             {"to_take_in"}),
+            (lambda unit: unit.pair_of(2, 1), [
+                "relationships USING COVERING INDEX "
+                "sqlite_autoindex_relationships_1 (first=? AND second=?)"],
+             set())):
+        given, steps = _plan(database, ask)
+        assert given
+        for each in by:
+            assert any(each in step for step in steps), (each, steps)
+        assert {name for step in steps if step.startswith("SCAN") and (
+            name := step.split()[1])[0] != "(" and name != "CONSTANT"
+                } == scans, steps
 
 
 def test_when_something_was_last_tried_goes_by_an_index(memory, database):

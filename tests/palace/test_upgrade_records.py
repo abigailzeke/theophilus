@@ -180,13 +180,20 @@ def _rows(connection):
                 "ESCAPE '\\'").fetchall()}
 
 
+# The tables that version 7 brings.
+OF_7 = ("sources", "stale_marks", "pairs_named", "to_take_in",
+        "refused_profiles")
+
+
 def _as_it_is_after(table, row):
     """A row of a table of version 5 as the upgrade leaves it: that a call was
     answered is no more said by the run, and a name stands at the first
     message of its episode, which is here the one of its number. What else a
     row has more says nothing."""
     if table == "runs":
-        return *row[:18], *row[19:], 0, 0, 0
+        return *row[:18], *row[19:], 0, 0, 0, None, None, 0
+    if table == "steps":
+        return *row, None, None
     if table == "set_aside":
         return *row, int(row[4] > 0)
     return (*row, row[0]) if table in ("episode_entities",
@@ -217,7 +224,7 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
                 "event_versions", "event_episodes", "moment_episodes",
                 "pending_requests", "moments_given", "refused_episodes",
                 "refused_moments", "refused_joins", "episodes_left_out",
-                "events_left_out"), []),
+                "events_left_out", *OF_7), []),
                 "functions_answered": [(2, "extract")]}
     for table, rows in before.items():
         # What versions 4 and 5 gave a row says nothing.
@@ -314,6 +321,7 @@ def test_a_memory_of_a_release_before_is_gone_on_with(tmp_path, cut_off,
     assert _rows(connection) == {
         "moments_given": [], "refused_episodes": [], "refused_moments": [],
         "refused_joins": [], "episodes_left_out": [], "events_left_out": [],
+        **dict.fromkeys(OF_7, []),
         "functions_answered": [
             *[(2, "decide")] * ("extract" not in calls), (2, "extract")], **{
             table: [_as_it_is_after(table, (
@@ -600,6 +608,162 @@ def test_the_joins_that_were_refused_are_found_without_a_look_at_every_step(
     database.close()
 
 
+# A memory of version 6, by SQL alone: four messages that a completed run took
+# in, and the rest, of which a second run made an episode of each and decided
+# about most of them.
+def _run_of_6(number, state, through):
+    ended = ("NULL, NULL" if state == "working" else AT)
+    failure = "'model_unavailable', 'Gone.'" if state == "failed" else \
+        "NULL, NULL"
+    return (f"INSERT INTO runs (id, task, state, requested_by, requested_at, "
+            f"requested_offset, through, started_at, started_offset, "
+            f"ended_at, ended_offset, provider, count, counted_by, failure, "
+            f"failure_message, day_start_hour, day_start_set_by) VALUES "
+            f"({number}, '{f'{number}' * 32}', '{state}', 'user', {AT}, "
+            f"{through}, {AT}, {ended}, 'claude_code', 0, '0.5.0', "
+            f"{failure}, 4, 'file')")
+
+
+def _episode_of_6(number, run, *about, kind="said", lasting=1, thing=None):
+    """An episode of the message of its number, which names Ines beside those
+    it is about."""
+    return [f"INSERT INTO episode_messages VALUES ({number}, {number})",
+            *(f"INSERT INTO episode_entities VALUES ({number}, {each}, "
+              f"{int(each in about)}, {number})" for each in {1, *about}),
+            *([f"INSERT INTO episode_mentions VALUES ({number}, 1, '{thing}', "
+               f"'{thing}', 1, NULL, {number})"] if thing else []),
+            f"INSERT INTO episodes (id, run, first_message, day, kind, "
+            f"lasting, said_by, text) VALUES ({number}, {run}, {number}, "
+            f"'2026-12-07', '{kind}', {lasting}, 'user', 'Of {number}.')"]
+
+
+def _event_of_6(number, version, *episodes):
+    return [*(f"INSERT INTO event_episodes VALUES ({number}, {version}, "
+              f"{each})" for each in episodes),
+            f"INSERT INTO event_versions VALUES ({number}, {version}, {AT}, "
+            f"'decide_event', {version - 1 or 'NULL'}, 'Known.', NULL, NULL, "
+            f"NULL, NULL)"]
+
+
+def _decided_of_6(id, run, episodes, joins=(), pairs=(), answered=True):
+    kept = {"joins": [{"event": event, "episodes": list(each)}
+                      for event, *each in joins], "relationships": [
+        {"first": first, "second": second, "because": [
+            f"episode:{each}" for each in because]}
+        for first, second, *because in pairs], "moments": [], "pending": []}
+    return ("INSERT INTO steps VALUES (?, ?, 'decide', ?, ?, NULL, NULL, ?, "
+            "NULL)", (id, run, episodes[0], episodes[-1], json.dumps({
+                "batch": episodes, "episodes": episodes,
+                "answer": kept if answered else None, "kept": kept,
+                "again": False})))
+
+
+def _written_of_6(id, run, episode, answers):
+    """A step of decide_event, by the first episode of the decision, with
+    whether each of its joins is one thing; or with no answer."""
+    return ("INSERT INTO steps VALUES (?, ?, 'decide_event', ?, ?, NULL, "
+            "NULL, ?, ?)", (id, run, episode, episode, json.dumps({
+                "episode": episode, "joins": [*answers],
+                "answer": None if None in answers.values() else {"events": [
+                    {"join": number, "one_thing": one, "text": "Known.",
+                     "from": None, "to": None}
+                    for number, one in answers.items()]}}), id))
+
+
+def _of_6(state):
+    """The statements of that memory, whose second run is as state says."""
+    since = [
+        *_episode_of_6(5, 2, 3), *_episode_of_6(6, 2, 3, kind="asked"),
+        *_episode_of_6(7, 2, 3, lasting=0),
+        *_episode_of_6(8, 2, thing="Rex"),
+        *_episode_of_6(9, 2, 3, thing="Rex"), *_episode_of_6(10, 2, 3),
+        *_episode_of_6(11, 2, 1), *_episode_of_6(12, 2, 3),
+        *_episode_of_6(13, 2, 3), *_episode_of_6(14, 2, 3),
+        *_episode_of_6(15, 2, 3, kind="asked"),
+        *_episode_of_6(16, 2, 3, lasting=0),
+        *_episode_of_6(17, 2, 3, lasting=0),
+        *_episode_of_6(18, 2, thing="Rex"), *_episode_of_6(19, 2, thing="Rex"),
+        *_episode_of_6(20, 2, 3), *_episode_of_6(21, 2, 3)]
+    return [
+        "INSERT INTO day_start VALUES (1, 4, 'file')",
+        "INSERT INTO entities (id) VALUES (3)",
+        f"INSERT INTO entity_profile_versions VALUES (3, 1, {AT}, 'extract', "
+        f"NULL, 'Mara', '[]', 'Somebody.', '', '', '')",
+        _run_of_6(1, "completed", 4), _run_of_6(2, state, 21),
+        *(each for number in range(1, 5)
+          for each in _episode_of_6(number, 1, 3)),
+        *since,
+        # By the completed run: an event, and a join that was refused to it.
+        *_event_of_6(1, 1, 1, 2),
+        _decided_of_6(1, 1, [1, 2, 3, 4], [(None, 1, 2), (None, 3, 4)],
+                      [(3, 1, 2, 4)]),
+        _written_of_6(2, 1, 1, {1: True}), _written_of_6(3, 1, 1, {2: None}),
+        # By the second: that join is written, and of its own one joins the
+        # event there was, two are not one thing, of two the event was
+        # refused, and an event with a request, one of a day alone and one of
+        # a thing alone are written. A batch of one was refused.
+        *_event_of_6(2, 1, 3, 4), *_event_of_6(1, 2, 1, 2, 5),
+        *_event_of_6(3, 1, 14, 15), *_event_of_6(4, 1, 16, 17),
+        *_event_of_6(5, 1, 18, 19),
+        _written_of_6(4, 2, 1, {2: True}),
+        _decided_of_6(5, 2, [*range(5, 20)], [
+            (1, 5), (None, 9, 10), (None, 11, 12), (None, 14, 15),
+            (None, 16, 17), (None, 18, 19)],
+            [(1, 2, 13), (1, 3, 9, 8)]),
+        _written_of_6(6, 2, 5, {1: True, 2: False, 4: True, 5: True,
+                                6: True}),
+        _written_of_6(7, 2, 5, {3: None}),
+        "INSERT INTO refused_joins VALUES (5, 3, 2, 1, 'claude_code', NULL)",
+        _decided_of_6(8, 2, [20], answered=False),
+        "INSERT INTO refused_episodes VALUES (20, 20, 2, 1, 'claude_code', "
+        "NULL, 0, 0)",
+        *([] if state == "working" else [_decided_of_6(9, 2, [21])])]
+
+
+@pytest.mark.parametrize("state, waits", [
+    ("working", [(1, None), (2, None), (None, 9), (None, 10), (None, 11),
+                 (None, 12), (None, 13)]),
+    ("failed", [(1, None), (2, None), (None, 9), (None, 10), (None, 11),
+                (None, 12), (None, 13), (None, 21)]), ("completed", [])])
+def test_what_was_decided_since_the_last_that_completed_waits_for_a_profile(
+        tmp_path, state, waits):
+    """Of a memory of version 6: each thing that lasts and that is about
+    somebody, but for requests, and so also an event whose join a completed
+    run was refused; and none that a completed run had decided about. The
+    pairs are those of every decision there was, whichever run made it."""
+    make_older(tmp_path, 6, *((USER, "Ines", f"{number}")
+                              for number in range(20)), (AGENT, "Leo", "b"))
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in _of_6(state):
+        connection.execute(*([statement] if isinstance(statement, str) else
+                             statement))
+    connection.execute("COMMIT")
+    before = _rows(connection)
+    connection.close()
+    database = _opened(tmp_path)
+    after = _rows(database._connection)
+    assert database._connection.execute(
+        "SELECT event, episode FROM to_take_in WHERE run IS NULL "
+        "ORDER BY event IS NULL, event, episode").fetchall() == waits
+    assert len(after["to_take_in"]) == len(waits)
+    assert after["pairs_named"] == [
+        (1, 2, 1, 3), (2, 4, 1, 3), (3, 13, 1, 2), (4, 9, 1, 3),
+        (5, 8, 1, 3)]
+    # Nothing else is changed, and nothing says that a profile is stale.
+    empty = (None, None)
+    more = {"steps": empty, "runs": (*empty, 0)}
+    assert {table: after[table] for table in before} == {
+        table: [(*row, *more.get(table, ())) for row in rows]
+        for table, rows in before.items()}
+    assert after["sources"] == after["stale_marks"] == after[
+        "refused_profiles"] == []
+    assert database._connection.execute(
+        "PRAGMA foreign_key_check").fetchall() == []
+    database.close()
+
+
 @pytest.mark.parametrize("version, where", [
     *product((1, 2), ("CREATE TABLE episodes ", "INSERT INTO entities ",
                       "INSERT INTO relationship_profile_versions ")),
@@ -619,7 +783,14 @@ def test_the_joins_that_were_refused_are_found_without_a_look_at_every_step(
                          "UPDATE episode_mentions SET message ",
                          "CREATE TRIGGER episodes_where_their_mentions_are",
                          "DROP INDEX episode_entities_by_entity",
-                         "DROP INDEX episode_mentions_said_to_be"))])
+                         "DROP INDEX episode_mentions_said_to_be")),
+    *product((1, 6), ("CREATE TABLE sources ", "INSERT INTO pairs_named ",
+                      "INSERT INTO to_take_in (episode)",
+                      "INSERT INTO to_take_in (event)",
+                      "ALTER TABLE steps ADD COLUMN entity ",
+                      "ALTER TABLE runs ADD COLUMN left_stale ",
+                      "CREATE TRIGGER runs_not_changed_once_ended ",
+                      "CREATE INDEX relationships_by_the_second"))])
 def test_a_process_killed_in_the_upgrade_leaves_the_older_memory(
         tmp_path, version, where):
     """At any statement of a step, and the next start makes the whole."""
