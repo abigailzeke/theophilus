@@ -32,6 +32,7 @@ from palace.core.lines import (
 from palace.core.parties import ROLES
 from palace.core.quoting import quoted
 from palace.core.reasons import Reason
+from palace.core.references import Names, names_of, shown
 from palace.core.standing import standing
 from palace.core.templates import Template
 from palace.ports.db import Episode, Event, Moment, Person, Relationship
@@ -42,13 +43,14 @@ _TEMPLATE = Template(FUNCTION)
 @dataclass(frozen=True)
 class Beside:
     """A batch, and what stands beside it whatever its day is: what the
-    parties are called; the lines of the people and the relationships that
-    have room, and the numbers of these people; the moments that have, and
-    those that have none and are left for another call; and the
-    instructions."""
+    parties are called, by their roles; the names of the day, of everybody;
+    the lines of the people and the relationships that have room, and the
+    numbers of these people; the moments that have, and those that have none
+    and are left for another call; and the instructions."""
 
     batch: Batch
-    names: Mapping[str, str]
+    parties: Mapping[str, str]
+    names: Names
     people: tuple[str, ...]
     relationships: tuple[str, ...]
     numbers: frozenset[int]
@@ -60,10 +62,24 @@ class Beside:
     def room(self) -> int:
         """The tokens that are left for the day and the candidates."""
         return limits.PROMPT - limits.OWN_WORDS - limits.REASONS - sum(
-            map(size, (*map(new_episode_line, self.batch), *self.people,
-                       *self.relationships,
-                       *map(moment_line, self.moments)))) - tokens(
-            quoted(self.instructions))
+            map(size, (*self.new_episodes, *self.people,
+                       *self.relationships, *self.moment_lines))) - tokens(
+            self.as_instructed)
+
+    @property
+    def new_episodes(self) -> tuple[str, ...]:
+        """The lines of the batch."""
+        return tuple(new_episode_line(each, self.names)
+                     for each in self.batch)
+
+    @property
+    def moment_lines(self) -> tuple[str, ...]:
+        return tuple(moment_line(each, self.names) for each in self.moments)
+
+    @property
+    def as_instructed(self) -> str:
+        """The instructions as the prompt has them."""
+        return quoted(shown(self.instructions, self.names))
 
 
 def beside(batch: Batch, people: Sequence[Person],
@@ -73,19 +89,20 @@ def beside(batch: Batch, people: Sequence[Person],
     all the relationships that it holds and the moments that go with the
     batch, in the order they are to be given in."""
     ranked = _of_the_batch(batch, people)
-    lines = [person_line(each.entity.number, each.entity.profile)
-             for each in ranked]
+    names = names_of(each.entity for each in people)
+    lines = [person_line(each.entity, names) for each in ranked]
     count = fitting(lines, limits.PEOPLE)
     numbers = frozenset(each.entity.number for each in ranked[:count])
-    pairs = [relationship_line(each.first, each.second, each.line)
+    pairs = [relationship_line(each.first, each.second, each.line, names)
              for each in sorted(related,
                                 key=lambda each: last_first(each.last))
              if {each.first, each.second} <= numbers]
     # The two share one room, in which everybody comes before any pair.
     pairs = pairs[:fitting(pairs, limits.PEOPLE - sum(map(size, lines)))]
-    kept = fitting(map(moment_line, moments), limits.MOMENTS_GIVEN)
+    kept = fitting((moment_line(each, names) for each in moments),
+                   limits.MOMENTS_GIVEN)
     return Beside(batch, names_of_the_parties(each.entity for each in people),
-                  tuple(lines[:count]), tuple(pairs), numbers,
+                  names, tuple(lines[:count]), tuple(pairs), numbers,
                   tuple(moments[:kept]), tuple(moments[kept:]), instructions)
 
 
@@ -99,9 +116,8 @@ class Day:
     dated: bool
     room: int
 
-    @property
-    def lines(self) -> tuple[str, ...]:
-        return tuple(day_line(each, self.dated) for each in self.given)
+    def lines(self, names: Names) -> tuple[str, ...]:
+        return tuple(day_line(each, self.dated, names) for each in self.given)
 
     def no_candidates(self, episodes_of: Mapping[int, Collection[int]]
                       ) -> tuple[frozenset[int], frozenset[int]]:
@@ -127,7 +143,7 @@ def the_day(around: Beside, before: Sequence[Episode]) -> Day:
     room, and else in turn the last and the first that is left, until one does
     not fit, so that what is left out is the middle."""
     dated = len({each.day for each in around.batch}) > 1
-    sizes = [size(day_line(each, dated)) for each in before]
+    sizes = [size(day_line(each, dated, around.names)) for each in before]
     room = around.room - limits.CANDIDATES_LEAST
     first, last = 0, len(before)
     while first < last:
@@ -156,16 +172,18 @@ class ToDecide:
     def prompt(self, reasons: str) -> str:
         """The prompt, with the reasons for which the answer before was
         refused, or nothing."""
+        around, names = self.around, self.around.names
         return _TEMPLATE.filled(
-            **self.around.names, episodes=_lines(
-                map(new_episode_line, self.around.batch)),
-            same_day=_lines(self.day.lines),
-            earlier_events=_lines(map(candidate_line, self._events)),
-            earlier_episodes=_lines(map(candidate_line, self._loose)),
-            entities=_lines(self.around.people),
-            relationships=_lines(self.around.relationships),
-            moments=_lines(map(moment_line, self.around.moments)),
-            instructions=quoted(self.around.instructions), reasons=reasons)
+            **around.parties, episodes=_lines(around.new_episodes),
+            same_day=_lines(self.day.lines(names)),
+            earlier_events=_lines(candidate_line(each, names)
+                                  for each in self._events),
+            earlier_episodes=_lines(candidate_line(each, names)
+                                    for each in self._loose),
+            entities=_lines(around.people),
+            relationships=_lines(around.relationships),
+            moments=_lines(around.moment_lines),
+            instructions=around.as_instructed, reasons=reasons)
 
     def wrong_with(self, answer: Any) -> list[Reason]:
         """Why an answer is refused, or nothing."""

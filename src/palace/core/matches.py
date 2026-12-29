@@ -15,16 +15,17 @@ from palace.core.cursors import Places
 from palace.core.episodes import mention_rows
 from palace.core.events import event_row
 from palace.core.ids import EPISODE, EVENT, MESSAGE, MOMENT
+from palace.core.references import Names, shown
 from palace.core.times import Days, day_of
 from palace.ports.db import Episode, Event, Message, Moment, Unit
 
 
 @dataclass(frozen=True)
 class Match:
-    """A record that a search found, its text whole. said_by is None for a
-    kind that nobody says, and mentions, each with what it is, for one that
-    has none. by_another is whether the text of another record finds it too,
-    so that its own may hold none of the words."""
+    """A record that a search found, its text whole, as it is given. said_by
+    is None for a kind that nobody says, and mentions, each with what it is,
+    for one that has none. by_another is whether the text of another record
+    finds it too, so that its own may hold none of the words."""
 
     kind: str
     number: int
@@ -35,27 +36,30 @@ class Match:
     by_another: bool = False
 
 
-def _message(found: Message, start_hour: int) -> Match:
+def _message(found: Message, start_hour: int, names: Names) -> Match:
+    """Its text is what somebody said, word for word, and refers to nobody."""
     return Match(MESSAGE, found.number, day_of(found.time, start_hour),
                  found.sender, found.text)
 
 
-def _moment(found: Moment, start_hour: int) -> Match:
+def _moment(found: Moment, start_hour: int, names: Names) -> Match:
     return Match(MOMENT, found.number, day_of(found.kept, start_hour), None,
-                 f"{found.what}\n{found.note}")
+                 shown(f"{found.what}\n{found.note}", names))
 
 
-def _episode(found: Episode, start_hour: int) -> Match:
+def _episode(found: Episode, start_hour: int, names: Names) -> Match:
     """Its day is stored with it."""
-    return Match(EPISODE, found.number, found.day, found.said_by, found.text,
-                 mention_rows(found.mentions, found.what))
+    return Match(EPISODE, found.number, found.day, found.said_by,
+                 shown(found.text, names),
+                 mention_rows(found.mentions, found.what, names))
 
 
-def _event(found: Event, start_hour: int) -> Match:
+def _event(found: Event, start_hour: int, names: Names) -> Match:
     """It is of the day of its last episode. Its episodes find it, and are not
     given: one may say what was put right since."""
-    return Match(EVENT, found.number, found.days[-1], None, found.text,
-                 event_row(found)["mentions"], by_another=True)
+    row = event_row(found, names)
+    return Match(EVENT, found.number, found.days[-1], None, row["text"],
+                 row["mentions"], by_another=True)
 
 
 def _by_the_clock(days: Days) -> dict[str, Any]:
@@ -69,12 +73,12 @@ def _by_the_day(days: Days) -> dict[str, Any]:
 class _Kind(NamedTuple):
     """How a kind of record is searched, by a unit's own operations; what
     bounds that to the days looked in; and what one that is found is as a
-    match, by the hour a day starts."""
+    match, by the hour a day starts and the names of the day."""
 
     newest: Callable[[Unit], int]
     search: Callable[[Unit], Callable[..., Sequence[Any]]]
     bounds: Callable[[Days], dict[str, Any]]
-    match: Callable[[Any, int], Match]
+    match: Callable[[Any, int, Names], Match]
 
 
 _KINDS = {
@@ -102,14 +106,14 @@ def found_in_turn(unit: Unit, places: Places, words: Sequence[str],
     """The matches from places on, of the days looked in, in the order they
     are given in: those of a page and, where there are more, at least one
     after it."""
-    turns = []
+    turns, names = [], unit.names()
     for order, kind in enumerate(kind for kind in KINDS if kind in places):
         newest, given = places[kind]
         held = _KINDS[kind]
         found = held.search(unit)(
             words, newest=newest, skip=given, most=limits.PAGE + 1,
             **held.bounds(days))
-        turns += [((place, order), held.match(each, days.start_hour))
+        turns += [((place, order), held.match(each, days.start_hour, names))
                   for place, each in enumerate(found, given)]
     return [match for _, match in sorted(turns, key=lambda turn: turn[0])]
 

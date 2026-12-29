@@ -29,6 +29,7 @@ from runs import (
     Units,
     answered,
     decision,
+    edit,
     known,
     new,
     number_of,
@@ -37,7 +38,7 @@ from runs import (
     unless,
     updated,
 )
-from support import MADE, MAKING, joined, told
+from support import MADE, MAKING, joined, rows_of, told
 from test_consolidation import Ended, killed_in
 
 LATE = DeadlinePassed("The call was ended at its deadline.")
@@ -648,8 +649,8 @@ def test_a_plan_marks_a_profile_that_has_still_to_be_told_of_it(
     joined(run.database, *ids, text="Ines sails soon.", told_from=day)
     with run.database.writing() as unit:
         unit.wait_no_more(episodes=[1, 2])
-        unit.add_profile(1, 2, Profile("Ines", (), "The user.",
-                                       "Ines sails soon."), replace(
+        unit.add_profile(1, 2, Profile("The user.", "Ines sails soon."),
+                         replace(
             MAKING, by="update_entity_profile", source=1,
             time=MADE.replace(day=3)))
         unit.add_sources((1,), 2, [Source(1, 1)])
@@ -1321,8 +1322,8 @@ def test_an_update_that_fails_is_made_again_after_the_waits(runs):
 # A name that comes between, a stop and an end.
 
 def test_a_name_that_comes_while_the_model_is_asked_is_kept(runs):
-    """The answer is made of the profile as it is by then, which is stale
-    where that was."""
+    """It is in the row of whom it names, and the answer makes the next
+    version of the profile beside it."""
     gate = Gate(taken_in)
     run = runs(mind(gate)).start()
     run.say("I row.")
@@ -1333,11 +1334,57 @@ def test_a_name_that_comes_while_the_model_is_asked_is_kept(runs):
     assert run.ended(given)["state"] == "completed"
     row = profile(run, "Ines Ro")
     assert (row["version"], row["name"], row["other_names"], row["facts"]
-            ) == (3, "Ines Ro", ["Ines"], "I row.")
+            ) == (2, "Ines Ro", ["Ines"], "I row.")
     assert rows(run, "SELECT version, made_from, made_by FROM "
                      "entity_profile_versions WHERE entity = 1") == [
-        (1, None, "record_message"), (2, 1, "record_message"),
-        (3, 2, "update_entity_profile")]
+        (1, None, "record_message"), (2, 1, "update_entity_profile")]
+
+
+def test_a_name_that_an_update_gives_is_in_the_row_of_whom_it_names(runs):
+    """Beside a version of the profile where that says something else then, and
+    alone where the name is all that is new: then no version is written, and
+    none is marked."""
+    run = runs(mind(
+        lambda asked: updated(asked, edit("", "She bakes.", "episode:1"),
+                              name="Mara Lund"),
+        lambda asked: updated(asked, name="Mara Ro"))).start()
+    run.say("Mara: She bakes.")
+    run.run()
+    row = profile(run, "Mara")
+    assert (row["version"], row["name"], row["other_names"], row["facts"]
+            ) == (2, "Mara Lund", ["Mara"], "She bakes.")
+    before = rows_of(run.database._connection)
+    run.say("Mara Lund: She is Mara Ro.")
+    run.model.answers.append(answered(told_in(
+        2, "Mara Lund is Mara Ro.", entities=[2], subjects=[2],
+        lasting=True)))
+    assert run.run()["left_stale"] == 0
+    after = rows_of(run.database._connection)
+    assert [row for row in after["entities"] if row not in before["entities"]
+            ] == [(2, None, 1, "Mara Ro", '["Mara","Mara Lund"]')]
+    for table in ("entity_profile_versions", "sources", "stale_marks"):
+        assert after[table] == before[table]
+    assert waits(run) == {} and nothing_is_due(run)
+    assert profile(run, "Mara", version=1)["name"] == "Mara Ro"
+
+
+def test_a_marked_profile_that_a_name_alone_comes_to_is_written_again(runs):
+    """As one of which nothing else is new, so that nothing marks it."""
+    run = runs(mind(lambda asked: updated(
+        asked, edit("", "She rents.", "event:1")),
+        lambda asked: updated(asked, name="Mara Ro"),
+        decides=[decision((None, 1, 2))])).start()
+    run.say("Mara: She rents.", "Mara: She rents a flat.")
+    run.run()
+    joined(run.database, told(run.database, "Mara rents.", messages=(1,),
+                              about=(2,), lasting=True), event="event:1")
+    with run.database.writing() as unit:
+        flag_stale(unit, 1, 2, "restore")
+    assert run.run()["left_stale"] == 0
+    row = profile(run, "Mara Ro")
+    assert (row["version"], row["facts"], row["stale"]) == (
+        3, "She rents.", False)
+    assert profile(run, "Mara Ro", version=2)["stale"]
 
 
 def test_a_stop_in_a_wait_or_a_call_of_an_update_goes_on_with_it(runs):
@@ -1455,9 +1502,9 @@ def _marked(run, count, first=1):
     last is the one that was told of last."""
     database = run.database
     with database.writing() as unit:
-        people = [unit.add_entity(None, Profile(
-            f"Person {number:02}", (), "Someone."), MAKING)
-            for number in range(first, first + count)]
+        people = [unit.add_entity(None, f"Person {number:02}", (),
+                                  Profile("Someone."), MAKING)
+                  for number in range(first, first + count)]
         by = unit.last_run().number
     for number in people:
         ids = [told(database, f"{number} sings.", messages=(1,),
@@ -1466,8 +1513,7 @@ def _marked(run, count, first=1):
             ":")[1])
         with database.writing() as unit:
             unit.add_profile(number, 2, Profile(
-                unit.entity(number).profile.name, (), "Someone.",
-                f"{number} sang."), replace(
+                "Someone.", f"{number} sang."), replace(
                     MAKING, by="update_entity_profile", source=1))
             unit.add_sources((number,), 2, [Source(event, 1)])
         joined(database, ids[2], event=f"event:{event}",

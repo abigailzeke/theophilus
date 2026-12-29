@@ -26,9 +26,10 @@ from palace.core.decided import (
 from palace.core.deciding import Day, ToDecide, beside, the_day
 from palace.core.episodes import place_of
 from palace.core.joins import Join, LeftOut, Stated, earlier_given
-from palace.core.lines import fitting, moment_line, names_of_the_parties
+from palace.core.lines import fitting, moment_line
+from palace.core.references import names_of
 from palace.core.running import Running, due_again
-from palace.ports.db import Episode, Moment, Unit
+from palace.ports.db import Entity, Episode, Moment, Unit
 
 
 def decided(running: Running) -> Decided:
@@ -95,7 +96,7 @@ def to_decide(running: Running, so_far: Decided, piece: Piece) -> ToDecide:
     found = [read(lambda unit: _found(
         unit, each, to_come.places, events, loose))
         for each in (sought(episode, people) for episode in batch)]
-    return ToDecide(around, day, chosen(found, day.room))
+    return ToDecide(around, day, chosen(found, day.room, around.names))
 
 
 def due_moments(unit: Unit, read_to: int, beside_none: Collection[int],
@@ -133,12 +134,14 @@ def about_moments(running: Running, so_far: Decided
                       unit, so_far.read_to, so_far.beside_none, run.provider,
                       run.model, run.number)))
     together = []
+    people = running.read(lambda unit: unit.people()) if new or again else []
+    names = names_of(each.entity for each in people)
     while new:
-        count = fitting(map(moment_line, new), limits.MOMENTS_GIVEN)
+        count = fitting((moment_line(each, names) for each in new),
+                        limits.MOMENTS_GIVEN)
         together.append((new[:count], limits.ATTEMPTS))
         new = new[count:]
     together += [([each], 1) for each in again]
-    people = running.read(lambda unit: unit.people()) if together else []
     asked = []
     for moments, attempts in together:
         nearest = [running.read(lambda unit: unit.episodes_before(
@@ -149,9 +152,9 @@ def about_moments(running: Running, so_far: Decided
     return asked
 
 
-def parties(running: Running) -> dict[str, str]:
-    """What the user and the agent are called, by their roles."""
-    return names_of_the_parties(running.read(lambda unit: unit.entities()))
+def everybody(running: Running) -> tuple[Entity, ...]:
+    """All whom the memory knows."""
+    return tuple(running.read(lambda unit: unit.entities()))
 
 
 def to_join(running: Running, joins: Mapping[int, Mapping[str, Any]]

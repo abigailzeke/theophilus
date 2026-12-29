@@ -20,6 +20,10 @@ from palace.ports.db import (
 
 ZONE = timezone(timedelta(hours=8))
 
+# The names of the day that a line is made with, of the user and the agent. No
+# text here refers to anybody, unless a test has it so.
+NAMES = {1: "Ines", 2: "Leo"}
+
 # A text that has whatever a prompt stands by: its tags, a heading, the lines
 # of a record, of a join and of what is left out, and a place of a template.
 HOSTILE = "\n".join([
@@ -113,6 +117,6 @@ def moment(number, what="Ines laughed.", note="At last.", kept="12:40"):
 def somebody(number, name=None, line="Someone.", *, role=None, others=(),
              last=None):
     """A person, and where the last episode that names them stands."""
-    return Person(Entity(number, role, 1, Profile(
-        name or f"Person {number}", tuple(others), line)),
-        last and Place(*last))
+    return Person(Entity(number, role, name or f"Person {number}",
+                         tuple(others), 1, Profile(line)),
+                  last and Place(*last))

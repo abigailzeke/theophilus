@@ -8,6 +8,7 @@ from typing import Any, NamedTuple
 from palace.core import limits
 from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
 from palace.core.ids import ENTITY, EPISODE, EVENT, number_of, shown_id
+from palace.core.references import Names, shown
 from palace.core.segments import all_read
 from palace.core.times import day_of, days_told_of, shown_time
 from palace.ports.db import DayStart, Episode, NewEpisode, Place, Unit
@@ -112,26 +113,33 @@ def no_episode() -> Failure:
                                    "and take its ID from there.")
 
 
-def mention_rows(names: Iterable[str], what: Mapping[str, str],
-                 most: int = limits.WHAT) -> list[dict[str, Any]]:
-    """Each of these names, with what the thing is, or None while nothing says
-    it. Of words longer than most the beginning is given, with a mark that
-    says so."""
-    return [{"name": name, "what": None if (held := what.get(name)) is None
-             else held if len(held) <= most else f"{held[:most]}\u2026"}
-            for name in names]
+def mention_rows(mentions: Iterable[str], what: Mapping[str, str],
+                 names: Names, most: int = limits.WHAT
+                 ) -> list[dict[str, Any]]:
+    """Each of these mentions by its name, with what the thing is, or None
+    while nothing says it. Of words longer than most the beginning is given,
+    with a mark that says so."""
+    rows = []
+    for each in mentions:
+        held = shown(what[each], names) if each in what else None
+        rows.append({"name": shown(each, names), "what": held
+                     if held is None or len(held) <= most else
+                     f"{held[:most]}\u2026"})
+    return rows
 
 
-def episode_row(episode: Episode, most: int = limits.WHAT) -> dict[str, Any]:
+def episode_row(episode: Episode, names: Names,
+                most: int = limits.WHAT) -> dict[str, Any]:
     """An episode, with at most so many characters of what each thing is."""
     return {
         "id": shown_id(EPISODE, episode.number),
         "day": episode.day.isoformat(), "time": shown_time(episode.time),
         "from": episode.told_from, "to": episode.told_to,
         "kind": episode.kind, "lasting": episode.lasting,
-        "said_by": episode.said_by, "text": episode.text,
+        "said_by": episode.said_by, "text": shown(episode.text, names),
         "entities": [{"id": shown_id(ENTITY, number), "name": name}
                      for number, name in episode.names.items()],
-        "mentions": mention_rows(episode.mentions, episode.what, most),
+        "mentions": mention_rows(episode.mentions, episode.what, names,
+                                 most),
         "event": None if episode.event is None else
         shown_id(EVENT, episode.event)}

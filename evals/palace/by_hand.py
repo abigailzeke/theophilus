@@ -20,10 +20,10 @@ NADIA, ORRIN = 1, 2
 # The hour at which a day starts.
 START = 4
 
-PARTIES = (Person(Entity(NADIA, "user", 1,
-                         Profile("Nadia", (), "The user.")), None),
-           Person(Entity(ORRIN, "agent", 1,
-                         Profile("Orrin", (), "The agent.")), None))
+PARTIES = (Person(Entity(NADIA, "user", "Nadia", (), 1,
+                         Profile("The user.")), None),
+           Person(Entity(ORRIN, "agent", "Orrin", (), 1,
+                         Profile("The agent.")), None))
 
 
 def _at(told):
@@ -58,7 +58,7 @@ def event(number, days, text, *, lasting=False, tells=None, until=None,
 
 
 def person(number, name, line):
-    return Person(Entity(number, None, 1, Profile(name, (), line)), None)
+    return Person(Entity(number, None, name, (), 1, Profile(line)), None)
 
 
 def relationship(first, second, line):

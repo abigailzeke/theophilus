@@ -11,6 +11,7 @@ from palace.core.failures import (
     invalid,
 )
 from palace.core.ids import EPISODE, MOMENT, number_of, shown_id
+from palace.core.references import Names, shown
 from palace.core.texts import kept_text
 from palace.core.times import shown_time
 from palace.ports.db import Moment
@@ -38,12 +39,14 @@ def said(text: str, name: str) -> str:
     return text
 
 
-def no_room(moments: Sequence[Moment]) -> Failure:
+def no_room(moments: Sequence[Moment], names: Names) -> Failure:
     """That there is no room for another moment, with those there are, each
     on one line, so that none can pass for another or for these words."""
     listed = "\n".join(
-        f"{shown_id(MOMENT, moment.number)}: {' '.join(moment.what.split())} "
-        f"({' '.join(moment.note.split())})" for moment in moments)
+        f"{shown_id(MOMENT, moment.number)}: "
+        f"{' '.join(shown(moment.what, names).split())} "
+        f"({' '.join(shown(moment.note, names).split())})"
+        for moment in moments)
     return Failure(LIMIT_REACHED,
                    f"There are {len(moments)} moments, and there may be no "
                    f"more. Nothing was kept. Choose the one that matters "
@@ -53,8 +56,9 @@ def no_room(moments: Sequence[Moment]) -> Failure:
                    f"\n{listed}")
 
 
-def row_of(moment: Moment) -> dict[str, Any]:
+def row_of(moment: Moment, names: Names) -> dict[str, Any]:
     return {"id": shown_id(MOMENT, moment.number), "version": moment.version,
-            "kept_at": shown_time(moment.kept), "what": moment.what,
-            "note": moment.note, "episodes": [
+            "kept_at": shown_time(moment.kept),
+            "what": shown(moment.what, names),
+            "note": shown(moment.note, names), "episodes": [
                 shown_id(EPISODE, number) for number in moment.episodes]}

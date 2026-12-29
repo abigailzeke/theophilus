@@ -95,7 +95,8 @@ def test_what_was_recorded_is_there_when_the_file_is_opened_again(tmp_path):
     memory = Memory(database, lambda: 4)
     assert memory.search_text("harbour")["rows"][0]["text"] == "The harbour"
     assert memory.record_message(**said("k", "Next")) == {
-        "message_id": "message:2", "created": True}
+        "message_id": "message:2", "created": True,
+        "name_refused": False}
     database.close()
 
 
@@ -115,6 +116,46 @@ def _cut_off(folder, statement):
         os._exit(0)"""
     subprocess.run([sys.executable, "-c", script], check=True, timeout=60)
     assert (folder / "memory.db-wal").stat().st_size > 0
+
+
+def _with_sqlite(monkeypatch, *version):
+    """The driver as one that has this version of SQLite built in."""
+    monkeypatch.setattr(driver._sqlcipher, "sqlite_version_info", version)
+    monkeypatch.setattr(driver._sqlcipher, "sqlite_version",
+                        ".".join(map(str, version)))
+
+
+@pytest.mark.parametrize("there", [False, True])
+def test_a_driver_that_is_too_old_opens_nothing_and_makes_nothing(
+        tmp_path, monkeypatch, there):
+    """Neither a memory that is there nor a new one, for which not even the
+    key is asked, and every call says which version it has and which is
+    needed."""
+    if there:
+        _made(tmp_path, "The harbour")
+    before, asked = _bytes(tmp_path), []
+    _with_sqlite(monkeypatch, 3, 52, 9)
+    database = SqliteDatabase(tmp_path / "memory.db", lambda: asked.append(1))
+    for opening in (database.open,
+                    lambda: database.open_as_it_is(asked.append)):
+        with pytest.raises(StorageUnavailable) as told:
+            opening()
+        assert told.value.reason == "other_version"
+        assert str(told.value) == (
+            "its driver, sqlcipher3, has SQLite 3.52.9 built in, and this "
+            "release needs 3.53.0 or a later one")
+    with pytest.raises(Failure) as failure:
+        Memory(database, lambda: 4).record_message(**said("k", "a"))
+    assert str(told.value) in failure.value.message
+    assert _bytes(tmp_path) == before and asked == []
+
+
+def test_the_first_driver_that_is_new_enough_opens_a_memory(tmp_path,
+                                                            monkeypatch):
+    """3.53.0, with which SQLite's release notes have the statement come."""
+    assert driver.NEEDS == (3, 53, 0)
+    _with_sqlite(monkeypatch, 3, 53, 0)
+    _made(tmp_path, "The harbour")
 
 
 @pytest.mark.parametrize("log", [False, True])
@@ -365,7 +406,8 @@ def test_a_full_disk_refuses_the_write_and_goes_on_reading(tmp_path,
     assert memory.search_text("boat")["rows"] == []
     database._connection.execute("PRAGMA max_page_count = 100000")
     assert memory.record_message(**said("large", "a boat " * 100_000)) == {
-        "message_id": "message:2", "created": True}
+        "message_id": "message:2", "created": True,
+        "name_refused": False}
 
 
 # The rules the schema itself holds, whatever the code above it does.
@@ -512,7 +554,7 @@ def test_a_moment_may_be_kept_in_an_empty_log(connection):
 def test_the_file_says_what_it_is_and_of_which_version(connection):
     assert connection.execute("PRAGMA application_id").fetchone()[0] == \
         int.from_bytes(b"PALC", "big")
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 7
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 8
 
 
 def test_the_index_is_written_in_the_transaction_of_its_row(memory,

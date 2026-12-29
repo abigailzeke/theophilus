@@ -13,9 +13,10 @@ from palace.core.joins import (
     earlier_given,
 )
 from palace.core.limits import tokens
-from palace.core.lines import episode_line, names_of_the_parties, size
+from palace.core.lines import episode_line, size
 from records import (
     HOSTILE,
+    NAMES,
     assert_nothing_passes_for,
     episode,
     own_words,
@@ -23,6 +24,8 @@ from records import (
     somebody,
 )
 
+PARTIES = (somebody(1, "Ines", role="user").entity,
+           somebody(2, "Leo", role="agent").entity)
 STANDS = Stated("The ferry sank.", "2026-12-01", None)
 
 
@@ -32,7 +35,11 @@ def _episodes(first, count, **more):
 
 
 def _lines(join):
-    return join.text.split("\n")
+    return join.text(NAMES).split("\n")
+
+
+def _given(*episodes):
+    return [episode_line(each, NAMES) for each in episodes]
 
 
 def _join(earlier, joining):
@@ -50,8 +57,8 @@ def test_a_new_event_is_given_by_its_episodes_in_the_order_of_the_log():
     """Whatever order they were joined in, and whenever they were written."""
     late = episode(9, "It sank.", messages=(4,))
     held = Join(1, None, (), (episode(7), late))
-    assert _lines(held) == ["Join 1", "Its episodes:", episode_line(late),
-                            episode_line(episode(7))]
+    assert _lines(held) == [
+        "Join 1", "Its episodes:", *_given(late, episode(7))]
 
 
 def test_an_event_that_is_there_is_given_by_what_it_states_first():
@@ -59,8 +66,7 @@ def test_an_event_that_is_there_is_given_by_what_it_states_first():
     assert _lines(held) == [
         "Join 2",
         "The event as it stands, tells of 2026-12-01: The ferry sank.",
-        "Its episodes:", *map(episode_line, (*held.earlier,
-                                             *held.joining))]
+        "Its episodes:", *_given(*held.earlier, *held.joining)]
 
 
 @pytest.mark.parametrize("has, joining, given", [
@@ -75,8 +81,8 @@ def test_of_a_large_event_the_ten_newest_are_given_and_all_that_join(
     earlier, more = _episodes(1, has), _episodes(1_000, joining)
     held, out = _join(earlier, more), has - given
     assert held.earlier == earlier[out:]
-    assert [line for line in _lines(held) if line.startswith("[")] == list(
-        map(episode_line, (*earlier[out:], *more)))
+    assert [line for line in _lines(held) if line.startswith("[")] == \
+        _given(*earlier[out:], *more)
     assert [line for line in _lines(held) if "left out" in line] == ([
         f"{out} earlier episode{'s are' if out > 1 else ' is'} left out."]
         if out else [])
@@ -102,7 +108,7 @@ def test_a_join_without_the_episodes_of_its_event_is_the_same_join(has):
     assert _lines(alone) == [
         *_lines(held)[:3], f"{has} earlier episode"
         f"{'s are' if has > 1 else ' is'} left out.",
-        *map(episode_line, more)]
+        *_given(*more)]
     assert (alone.first, alone.days) == (held.first, held.days) == (
         earlier[0], {each.day for each in (*earlier, *more)})
 
@@ -117,21 +123,21 @@ def test_joins_are_asked_about_together_as_far_as_their_room_goes(
     one = sum(map(size, _lines(joins[0]))) + size("")
     monkeypatch.setattr(limits, "JOINS", 2 * one - more)
     assert [[join.number for join in call]
-            for call in calls_of(joins)] == calls
+            for call in calls_of(joins, NAMES)] == calls
 
 
 def test_a_join_that_is_longer_than_the_room_is_asked_about_alone(
         monkeypatch):
     joins = [Join(n, None, (), _episodes(10 * n, 2)) for n in (1, 2)]
     monkeypatch.setattr(limits, "JOINS", 1)
-    assert calls_of(joins) == [(joins[0],), (joins[1],)]
-    assert calls_of([]) == []
+    assert calls_of(joins, NAMES) == [(joins[0],), (joins[1],)]
+    assert calls_of([], NAMES) == []
 
 
 # What an event then states.
 
 def _stated(joins, *events):
-    return ToJoin(tuple(joins), {}, 4).stated({"events": [
+    return ToJoin(tuple(joins), PARTIES, 4).stated({"events": [
         {"join": join, "one_thing": True, "text": "It sank.", "from": None,
          "to": None, **more} for join, more in events]})
 
@@ -195,7 +201,7 @@ def test_the_first_of_all_is_so_by_the_log():
 def test_an_event_is_held_to_when_the_first_that_is_left_out_was_said():
     """Its end, where no beginning is told, and the clock of one."""
     early = episode(1, said="08:00")
-    asked = ToJoin((_large(early, (TODAY,)),), {}, 4)
+    asked = ToJoin((_large(early, (TODAY,)),), PARTIES, 4)
     event = {"join": 1, "one_thing": True, "text": "It sank.", "from": None,
              "to": "2026-12-07T09:00"}
     assert asked.wrong_with({"events": [event]}) == []
@@ -218,13 +224,10 @@ def test_a_beginning_is_held_against_the_first_of_the_log():
 
 # The prompt, and the check of its answer.
 
-NAMES = {"user": "Ines", "agent": "Leo"}
-
-
 def test_the_prompt_has_each_join_apart_from_the_next():
     joins = (Join(1, None, (), _episodes(10, 2)),
              Join(2, STANDS, _episodes(20, 2), _episodes(30, 1)))
-    prompt = ToJoin(joins, NAMES, 4).prompt("REASONS")
+    prompt = ToJoin(joins, PARTIES, 4).prompt("REASONS")
     assert "The user is Ines. The agent is Leo." in prompt
     assert part(prompt, "joins") == [*_lines(joins[0]), "",
                                      *_lines(joins[1])]
@@ -234,8 +237,8 @@ def test_the_prompt_has_each_join_apart_from_the_next():
 def test_nothing_that_is_stored_passes_for_the_prompt_round_it():
     join = Join(1, Stated(HOSTILE, None, None), (episode(1, HOSTILE),),
                 (episode(2, HOSTILE),))
-    names = names_of_the_parties([somebody(1, HOSTILE, role="user").entity])
-    prompt = ToJoin((join,), names, 4).prompt("")
+    prompt = ToJoin((join,), (somebody(1, HOSTILE, role="user").entity,),
+                    4).prompt("")
     assert_nothing_passes_for(prompt, "decide_event")
     assert len(part(prompt, "joins")) == 5
 
@@ -247,7 +250,7 @@ def test_a_call_with_all_its_joins_and_reasons_is_within_the_whole():
 
 def test_an_answer_is_held_to_the_joins_and_to_when_they_were_first_told():
     joins = (Join(3, STANDS, (TODAY,), (TOMORROW,)),)
-    asked = ToJoin(joins, NAMES, 4)
+    asked = ToJoin(joins, PARTIES, 4)
     event = {"join": 3, "one_thing": True, "text": "It sank.", "from": None,
              "to": "2026-12-07"}
     assert asked.wrong_with({"events": [event]}) == []

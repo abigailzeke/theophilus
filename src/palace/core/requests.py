@@ -6,6 +6,7 @@ from typing import Any
 
 from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
 from palace.core.ids import EPISODE, number_of, shown_id
+from palace.core.references import Names, shown
 from palace.ports.db import Episode, Unit
 
 
@@ -25,11 +26,12 @@ def no_request(name: str) -> Failure:
                                    f"read_instructions.")
 
 
-def request_row(unit: Unit, episode: Episode) -> dict[str, Any]:
+def request_row(unit: Unit, episode: Episode, names: Names
+                ) -> dict[str, Any]:
     """A request that waits, which this episode is. Where an event holds it
     the text is the event's, so that one that was taken back since, or asked
     for otherwise, is read as such."""
     return {"id": shown_id(EPISODE, episode.number),
             "day": episode.day.isoformat(),
-            "text": episode.text if episode.event is None else
-            unit.event(episode.event).text}
+            "text": shown(episode.text if episode.event is None else
+                          unit.event(episode.event).text, names)}

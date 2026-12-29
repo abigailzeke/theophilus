@@ -12,7 +12,7 @@ from collections import namedtuple
 from datetime import date
 
 from palace.core import updating
-from palace.core.updating import parts_of, to_update
+from palace.core.updating import parts_of, renamed, to_update
 
 from .by_hand import PARTIES
 from .cases import Check
@@ -42,9 +42,11 @@ def held(given, answer):
     """The profile as an answer that is taken leaves it."""
     made = given.made(answer)
     profile = made.profile if made else given.profile
-    return Held(profile.line, parts_of(profile),
-                getattr(profile, "name", None),
-                getattr(profile, "other_names", None), answer)
+    called = None, None
+    if len(given.of) == 1:
+        [person] = given.of
+        called = renamed(person, answer) or (person.name, person.other_names)
+    return Held(profile.line, parts_of(profile), *called, answer)
 
 
 def sentences(held):

@@ -23,11 +23,13 @@ from palace.core.updating import (
     joined_since,
     new,
     parts_of,
+    renamed,
     to_update,
 )
 from palace.ports.db import Pair, Profile, RelationshipProfile
 from records import (
     HOSTILE,
+    NAMES,
     assert_nothing_passes_for,
     episode,
     event,
@@ -93,7 +95,7 @@ def test_each_part_of_the_prompt_of_a_person_is_in_its_place():
     assert part(prompt, "changed_records") == [
         "[event:5] was: Mara rents a flat.",
         "[event:5] is now: Mara bought the flat."]
-    assert part(prompt, "new_records") == [taken_in_line(WELL)]
+    assert part(prompt, "new_records") == [taken_in_line(WELL, NAMES)]
     assert prompt.endswith("</people_named>\n\nREASONS\n")
 
 
@@ -139,6 +141,10 @@ def test_the_profile_of_a_party_says_so_and_nobody_elses(person, role):
 
 # How a record stands, by what became of it.
 
+def _lines(record):
+    return [line(NAMES) for line in record.lines]
+
+
 def test_a_record_stands_by_what_became_of_it():
     ends = event(5, "Mara bought the flat.")
     rents = episode(31, "Mara rents a flat.")
@@ -148,11 +154,11 @@ def test_a_record_stands_by_what_became_of_it():
             (changed(ends, "Mara rents it."), [
                 "[event:5] was: Mara rents it.",
                 "[event:5] is now: Mara bought the flat."], ["event:5"]),
-            (changed(ends, "Mara rents it.", ["Ines", "Leo"]), [
+            (changed(ends, "Mara rents it.", (1, 2)), [
                 "[event:5] was: Mara rents it.",
                 "[event:5] is now: Mara bought the flat.",
                 "[event:5] is kept with Ines and Leo now"], ["event:5"]),
-            (changed(ends, "Mara rents it.", []), [
+            (changed(ends, "Mara rents it.", ()), [
                 "[event:5] was: Mara rents it.",
                 "[event:5] is now: Mara bought the flat.",
                 "[event:5] is kept in no profile now"], ["event:5"]),
@@ -160,7 +166,7 @@ def test_a_record_stands_by_what_became_of_it():
                 "[episode:31] was: Mara rents a flat.",
                 "[event:5] said on 2026-12-07: Mara bought the flat."],
              ["event:5", "episode:31"]),
-            (joined_since(rents, ends, ["Leo"]), [
+            (joined_since(rents, ends, (2,)), [
                 "[episode:31] was: Mara rents a flat.",
                 "[event:5] said on 2026-12-07: Mara bought the flat.",
                 "[event:5] is kept with Leo now"],
@@ -169,7 +175,7 @@ def test_a_record_stands_by_what_became_of_it():
                                  "rents a flat."], ["episode:31"]),
             (day_passed(ends), ["[event:5] its day has passed: Mara bought "
                                 "the flat."], ["event:5"])):
-        assert [[*record.lines], [*record.ids]] == [lines, ids]
+        assert [_lines(record), [*record.ids]] == [lines, ids]
         assert record.source is (rents if ids == ["episode:31"] else ends)
 
 
@@ -223,7 +229,7 @@ def test_records_are_given_as_far_as_their_room_goes(monkeypatch, more,
     """To its last token, and what is left is for another call."""
     taken = [episode(31, "x" * 100), episode(32, "x" * 100),
              episode(33, "a")]
-    whole = sum(size("\n".join(each.lines))
+    whole = sum(size("\n".join(_lines(each)))
                 for each in (FLAT, *map(new, taken[:2])))
     monkeypatch.setattr(limits, "RECORDS", whole + more)
     asked = _asked(taken=taken)
@@ -234,7 +240,7 @@ def test_records_are_given_as_far_as_their_room_goes(monkeypatch, more,
 def test_changed_records_can_fill_a_call_by_themselves(monkeypatch):
     before = [changed(event(n), "a") for n in (5, 6, 7)]
     monkeypatch.setattr(limits, "RECORDS", 2 * size(
-        "\n".join(before[0].lines)))
+        "\n".join(_lines(before[0]))))
     asked = _asked(before=before)
     assert (len(asked.changed), len(asked.new)) == (2, 0)
 
@@ -287,15 +293,17 @@ def test_what_is_broken_in_a_profile_takes_its_room_from_the_records():
     """And the longest record there may be still has room beside it, which is
     of an event that is kept with two others now."""
     records = [changed(replace(FULL_EVENT, number=n), "w" * limits.EVENT,
-                       [LONGEST, LONGEST]) for n in range(1, 9)]
+                       (1, 2)) for n in range(1, 9)]
+    names = dict.fromkeys(NAMES, LONGEST)
     plain = _long(limits.PROFILE * 4).entity.profile
     # The most backslashes that a profile which can be read whole may have.
     broken = replace(plain, facts="\n\n".join(
         ["="] * (limits.PROFILE_WRITTEN // 5 - 40)))
-    assert fitting_records(records, broken) >= 1
+    assert fitting_records(records, broken, names) >= 1
     tags = replace(plain, facts=("<joins>" * 9_000)[:len(plain.facts)])
     small = [new(episode(n, "x" * 40)) for n in range(1, 900)]
-    assert fitting_records(small, tags) < fitting_records(small, plain)
+    assert fitting_records(small, tags, names) < \
+        fitting_records(small, plain, names)
     asked = _asked(_with(MARA, facts=tags.facts), before=small, taken=(),
                    limit=limits.PROFILE)
     words = tokens(Template(ENTITY_PROFILE)._text)
@@ -332,7 +340,8 @@ def test_of_a_pair_its_two_come_first():
 def test_only_what_is_given_names_somebody(monkeypatch):
     """A record that is left for another call names nobody in this one."""
     taken = [episode(31, entities=(3, 1)), episode(32, entities=(3, 2))]
-    monkeypatch.setattr(limits, "RECORDS", size(taken_in_line(taken[0])))
+    monkeypatch.setattr(limits, "RECORDS",
+                        size(taken_in_line(taken[0], NAMES)))
     assert len(_asked(before=(), taken=taken).people) == 1
 
 
@@ -356,7 +365,7 @@ def test_nothing_that_is_stored_passes_for_the_prompt_round_it():
                    names={1: "a"})
     people = [somebody(1, flat, flat, role="user"),
               somebody(2, flat, role="agent")]
-    records = [changed(held, HOSTILE), changed(held, HOSTILE, [flat, flat]),
+    records = [changed(held, HOSTILE), changed(held, HOSTILE, (1, 2)),
                joined_since(episode(31, HOSTILE), held),
                day_passed(episode(32, HOSTILE)), new(held)]
     prompt = to_update([3], None, [*people, hostile], records[:4],
@@ -570,7 +579,7 @@ def test_an_answer_makes_the_next_version_and_says_what_it_rests_on():
     made = asked.made(_answer(BOUGHT, IS_WELL, left_out=["episode:32"],
                               line="Ines's sister, who owns a flat."))
     assert made.profile == Profile(
-        "Mara", ("M.",), "Ines's sister, who owns a flat.", FACTS,
+        "Ines's sister, who owns a flat.", FACTS,
         "She owns a flat.\n\nShe is writing a book.")
     assert made.sources == (FLAT.source, WELL)
 
@@ -606,25 +615,31 @@ def test_the_first_version_of_two_is_made_whole():
 
 
 def test_no_backslash_of_the_prompts_is_kept_in_a_line_or_a_name():
-    made = _asked().made(_answer(name="\\# Mara", other_names=["\\[13] M."],
-                                 line="\\[event:5] is hers."))
-    assert (made.profile.name, made.profile.line) == (
-        "# Mara", "[event:5] is hers.")
-    assert made.profile.other_names == ("[13] M.", "Mara")
+    answer = _answer(name="\\# Mara", other_names=["\\[13] M."],
+                     line="\\[event:5] is hers.")
+    assert _asked().made(answer).profile.line == "[event:5] is hers."
+    assert renamed(WHOLE.entity, answer) == ("# Mara", ("[13] M.", "Mara"))
 
 
 @pytest.mark.parametrize("name, others, now", [
-    (None, None, ("Mara", ("M.",))),
+    (None, None, None),
     # The name that is replaced stays among the others, as the last.
     ("Mara Lund", None, ("Mara Lund", ("M.", "Mara"))),
     ("Mara Lund", ["Mrs Lund"], ("Mara Lund", ("Mrs Lund", "Mara"))),
     # One that is taken back is no longer among them.
     ("M.", None, ("M.", ("Mara",))), ("mara", None, ("mara", ("M.",))),
+    # What gives the names that there are changes neither.
+    ("Mara", None, None), (None, ["M."], None), ("Mara", ["M."], None),
     (None, ["M.", "Mar", "MARA"], ("Mara", ("M.", "Mar"))),
     (None, [], ("Mara", ()))])
 def test_the_names_that_an_answer_gives(name, others, now):
-    made = _asked().made(_answer(name=name, other_names=others))
-    assert (made.profile.name, made.profile.other_names) == now
+    """They are the person's, and a version of the profile has none: one that
+    gives a name alone makes none."""
+    answer = _answer(name=name, other_names=others)
+    assert renamed(WHOLE.entity, answer) == now
+    assert _asked().made(answer) == _asked().made(_answer())
+    out = {**answer, "edits": [], "left_out": ["event:5", "episode:31"]}
+    assert _asked().made(out) is None
 
 
 def test_no_more_than_ten_other_names_are_kept():
@@ -633,28 +648,19 @@ def test_no_more_than_ten_other_names_are_kept():
     asked = _asked()
     answer = _answer(name="Mara Lund", other_names=names)
     assert _told(asked, answer) == []
-    assert asked.made(answer).profile.other_names == (*names[1:], "Mara")
+    assert renamed(WHOLE.entity, answer) == (
+        "Mara Lund", (*names[1:], "Mara"))
 
 
 def test_a_party_that_has_more_other_names_keeps_them():
     """Until its next name, which its message gives."""
     names = tuple(f"I{n}" for n in range(14))
-    ines = _with(INES, state=STATE, other_names=names)
+    ines = _with(INES, state=STATE)
+    ines = replace(ines, entity=replace(ines.entity, other_names=names))
     asked = _asked(ines)
     assert part(asked.prompt(""), "profile_names") == [
         f"Ines, also {', '.join(names[-10:])}"]
-    assert asked.made(_answer()).profile.other_names == names
-
-
-def test_an_answer_can_be_made_on_a_version_that_only_renamed_a_party():
-    """What came between is kept, and the edits are made all the same."""
-    ines = _with(INES, state=STATE)
-    asked = _asked(ines)
-    renamed = replace(ines.entity.profile, name="Inez",
-                      other_names=("Ines",))
-    made = replace(asked, profile=renamed).made(_answer())
-    assert made.profile == replace(renamed, state="She owns a flat.\n\nShe is "
-                                                  "writing a book.")
+    assert renamed(ines.entity, _answer()) is None
 
 
 # The words of the two prompts.

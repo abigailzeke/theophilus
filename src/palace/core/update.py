@@ -14,9 +14,8 @@ Each call is a step. In one transaction with it go the version, with what this
 rests on, and that what it was told of waits no more. The first version of two
 makes their relationship. No version is written where nothing changes, unless
 the profile was marked: the next version has no mark, but for what is not
-answered for yet. The edits are made on the version that is then the current
-one, which may have another name since it was asked about, and is the same in
-all else.
+answered for yet. A name that an answer gives a person is written in their own
+row, and makes no version by itself.
 
 What is refused to the end is asked about in halves, as a batch of the deciding
 is. What is refused still waits in the memory, and marks the profile, where it
@@ -80,7 +79,7 @@ from palace.core.running import (
     too_many,
 )
 from palace.core.times import day_of
-from palace.core.updating import ToUpdate, Updated, to_update
+from palace.core.updating import ToUpdate, Updated, renamed, to_update
 from palace.core.versions import Clock, made_now
 from palace.ports.db import (
     At,
@@ -430,18 +429,21 @@ class _Updates:
 
     def _write(self, unit: Unit, piece: Piece, asked: ToUpdate, answer: Any,
                marks: Collection[Thing]) -> None:
-        """Write what an answer makes of a profile, as the next version of
-        what that is now, and that what it was told of waits no more. What the
-        profile has still to be told marks that version. Where nothing changes
-        there is none, unless the profile was marked."""
+        """Write what an answer makes of a profile, as its next version, and
+        that what it was told of waits no more; and what a person is called,
+        where it says so. The profile is still as it was asked about, since
+        nothing but a run writes a version of one. What it has still to be told
+        marks the new version. Where nothing of it changes there is none,
+        unless it was marked."""
         unit.wait_no_more(**_that_wait(piece.things))
         of, there = piece.of, _profile_of(unit, piece.of)
-        stands = there.profile if there else asked.profile
-        made = replace(asked, profile=stands).made(answer)
+        if isinstance(there, Entity) and (called := renamed(there, answer)):
+            unit.rename(there.number, *called)
+        made = asked.made(answer)
         if made is None:
             if not there or not unit.is_marked(of, there.version):
                 return
-            made = Updated(stands, ())
+            made = Updated(asked.profile, ())
         making = made_now(unit, self._clock, asked.function,
                           there and there.version)
         version = there.version + 1 if there else 1

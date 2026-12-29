@@ -304,7 +304,14 @@ of two who had none yet and were refused what waits for them.
 
 A part of a profile is paragraphs of one line each, with one empty line
 between two, and holds nothing else that controls a text. A version that has
-it otherwise is refused."""
+it otherwise is refused.
+
+Version 8. entities gains name and other_names, as version 3 has the two, which
+entity_profile_versions loses: whoever has a name has it in their own row, and
+no version of a profile holds one. They are what of an entity may change, in
+place. entity_profiles gives them beside the current version as it did. The
+step takes them from there, so that what an earlier version was written under
+is not kept, but that a party's messages say it of themselves."""
 
 from collections.abc import Callable
 
@@ -1258,8 +1265,52 @@ _VERSION_7 = (
     ON relationships (second, first)""",
 )
 
+def _names_of_an_entity(comes: str, of: str) -> str:
+    """The trigger that refuses names which are none as an entity comes to
+    have them, by its row being written or changed, as of says."""
+    return f"""CREATE TRIGGER entities_{comes} BEFORE {of} ON entities BEGIN
+        SELECT RAISE(ABORT, 'a name is one line of 1 to 200 characters')
+            FROM json_each(NEW.other_names) WHERE type <> 'text'
+                OR NOT ({_LINE.format('value', 200)});
+        SELECT RAISE(ABORT, 'a name holds no control character')
+            FROM (SELECT NEW.name AS value UNION ALL
+                SELECT value FROM json_each(NEW.other_names))
+            WHERE NEW.role IS NULL AND NOT ({_PLAIN.format('value')});
+    END"""
+
+
+_VERSION_8 = (
+    # While both tables have a name, it does not say which it is of.
+    "DROP VIEW entity_profiles",
+    "DROP TRIGGER entity_profile_versions_names",
+    "DROP TRIGGER entities_not_changed",
+    f"""ALTER TABLE entities ADD COLUMN name TEXT
+        CHECK ({_LINE.format('name', 200)})""",
+    """ALTER TABLE entities ADD COLUMN other_names TEXT CHECK (
+            json_valid(other_names) AND json_type(other_names) = 'array')""",
+    """UPDATE entities SET (name, other_names) = (
+        SELECT held.name, held.other_names
+        FROM entity_profile_versions AS held WHERE held.entity = entities.id
+        ORDER BY held.version DESC LIMIT 1)""",
+    "ALTER TABLE entities ALTER COLUMN name SET NOT NULL",
+    "ALTER TABLE entities ALTER COLUMN other_names SET NOT NULL",
+    "ALTER TABLE entity_profile_versions DROP COLUMN name",
+    "ALTER TABLE entity_profile_versions DROP COLUMN other_names",
+    """CREATE TRIGGER entities_not_changed
+    BEFORE UPDATE OF id, role ON entities
+    BEGIN SELECT RAISE(ABORT, 'an entity is never changed but in its names');
+    END""",
+    _names_of_an_entity("named", "INSERT"),
+    _names_of_an_entity("renamed", "UPDATE OF name, other_names"),
+    """CREATE VIEW entity_profiles AS
+    SELECT id, role, name, other_names, version, line, facts, state, essence
+    FROM entities JOIN entity_profile_versions ON entity = id
+    WHERE version = (SELECT max(version) FROM entity_profile_versions
+        WHERE entity = id)""",
+)
+
 STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5,
-         _VERSION_6, _VERSION_7)
+         _VERSION_6, _VERSION_7, _VERSION_8)
 
 VERSION = len(STEPS)
 

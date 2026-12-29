@@ -20,6 +20,7 @@ from palace.core.ids import (
 )
 from palace.core.json_text import size
 from palace.core.people import meant
+from palace.core.references import Names, names_of, profile_shown, shown
 from palace.ports.db import Entity, Pair, Unit, Whose
 
 # The kinds of record by which the cursor of a page of pairs goes on: the
@@ -69,8 +70,10 @@ def _one(people: Mapping[int, Entity], asked: str, argument: str) -> Entity:
     found = [people[number] for number in
              meant([*people.values()], asked, argument)]
     if len(found) > 1:
+        names = names_of(people.values())
         each = ", ".join(f'{shown_id(ENTITY, person.number)} '
-                         f'("{person.profile.line}")' for person in found)
+                         f'("{shown(person.profile.line, names)}")'
+                         for person in found)
         raise invalid(f"{argument} is a name that {len(found)} people here "
                       f"have: {each}. Give the ID of the one you mean in its "
                       f"place.")
@@ -85,8 +88,9 @@ def whose_is(held: Entity | Pair) -> Whose:
 
 def as_of(unit: Unit, held: Entity | Pair,
           version: int | None) -> Entity | Pair:
-    """The same with that version of its profile, or as it is. Raises a
-    Failure for a version that it does not have."""
+    """The same with that version of its profile, or as it is. Whoever it is
+    of is called what they are now. Raises a Failure for a version that it
+    does not have."""
     if version is None or version == held.version:
         return held
     if not 0 < version < held.version:
@@ -97,19 +101,18 @@ def as_of(unit: Unit, held: Entity | Pair,
         held.number, version)
 
 
-def profile_row(held: Entity | Pair, people: Mapping[int, Entity],
-                stale: bool, room: int) -> dict[str, Any]:
+def profile_row(held: Entity | Pair, names: Names, stale: bool,
+                room: int) -> dict[str, Any]:
     """A profile whole. Of the names a person had it gives the last, as every
     prompt does, and fewer where it would take more than room."""
+    profile = profile_shown(held.profile, names)
     if isinstance(held, Entity):
-        profile = held.profile
-        kind, name, for_each_other = ENTITY, profile.name, None
-        others = [*profile.other_names[-limits.OTHER_NAMES:]]
+        kind, for_each_other = ENTITY, None
+        others = [*held.other_names[-limits.OTHER_NAMES:]]
     else:
-        profile, others = held.profile, []
         kind, for_each_other = RELATIONSHIP, profile.for_each_other
-        name = " and ".join(people[number].profile.name
-                            for number in whose_is(held))
+        others = []
+    name = " and ".join(names[number] for number in whose_is(held))
     row = {"id": shown_id(kind, held.number), "version": held.version,
            "name": name, "other_names": others, "line": profile.line,
            "facts": profile.facts, "state": profile.state,
@@ -120,15 +123,14 @@ def profile_row(held: Entity | Pair, people: Mapping[int, Entity],
     return row
 
 
-def pair_row(pair: Pair, of: int, people: Mapping[int, Entity],
+def pair_row(pair: Pair, of: int, names: Names,
              stale: bool) -> dict[str, Any]:
     """A relationship among those of the person of a number, by the other of
     the two."""
     other = pair.second if pair.first == of else pair.first
     return {"id": shown_id(RELATIONSHIP, pair.number),
-            "with": {"id": shown_id(ENTITY, other),
-                     "name": people[other].profile.name},
-            "line": pair.profile.line, "stale": stale}
+            "with": {"id": shown_id(ENTITY, other), "name": names[other]},
+            "line": shown(pair.profile.line, names), "stale": stale}
 
 
 def room_of_a_profile() -> int:

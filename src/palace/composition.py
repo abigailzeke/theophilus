@@ -2,9 +2,10 @@
 commands.
 
   python -m palace serve   runs the service until SIGTERM or SIGINT
-  python -m palace check   exits 0 when the clients' keys can be used and
-                           the service answers, and tells of the faults it
-                           met in the settings
+  python -m palace check   exits 0 when the clients' keys can be used, the
+                           driver is one that can open a memory and the
+                           service answers, and tells of the faults it met in
+                           the settings
   python -m palace restore <record> <version>
                            makes an earlier version of a moment or of an
                            event, by its ID, or of the instructions current
@@ -55,7 +56,7 @@ from palace.inbound.mcp_server import PATH, McpServer, tell
 from palace.inbound.tools import Core
 from palace.names import CODE, PRODUCT, release
 from palace.outbound.claude_code import ClaudeCode
-from palace.outbound.sqlite import SqliteDatabase
+from palace.outbound.sqlite import SqliteDatabase, driver
 from palace.ports.db import (
     IN_USE,
     KEY_MISSING,
@@ -127,9 +128,10 @@ def serve(folder: Folder, environ: Mapping[str, str]) -> int:
 
 def check(folder: Folder, environ: Mapping[str, str]) -> int:
     """Exit 0 when the service answers the agent's key. What is wrong is
-    told as a start tells it: the faults of the settings, which end nothing,
-    and then a client's key that is refused, which is why the service does
-    not start.
+    told as a start tells it: the faults of the settings, which end nothing;
+    then a client's key that is refused, which is why the service does not
+    start; and then a driver that can open no memory, without which the service
+    answers, and does nothing that it is for.
 
     A service that was running before a slip in the settings goes on with the
     port it had, and is looked for here at the one a start would take."""
@@ -137,8 +139,11 @@ def check(folder: Folder, environ: Mapping[str, str]) -> int:
     _faults_said(read.faults)
     try:
         _, agent_key = _client_keys(folder, keys.read_key)
+        driver.ready()
     except _ClientRefused as refused:
         return _ended(str(refused), FAILED)
+    except StorageUnavailable as error:
+        return _ended(f"The memory is unavailable: {error}.", FAILED)
     if not answers(_reached(read.address), read.port, agent_key):
         return _ended(f"{PRODUCT} does not answer at port {read.port}.",
                       FAILED)

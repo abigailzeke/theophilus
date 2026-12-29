@@ -27,9 +27,9 @@ def meant(people: Sequence[Entity], asked: str,
                                       f"the ID from an episode's entities.")
     wanted = alike(asked)
     found = [person.number for person in people
-             if alike(person.profile.name) == wanted] or [
+             if alike(person.name) == wanted] or [
         person.number for person in people
-        if wanted in map(alike, person.profile.other_names)]
+        if wanted in map(alike, person.other_names)]
     if not found:
         raise _unknown(people, wanted, argument)
     return found
@@ -41,7 +41,7 @@ def _unknown(people: Sequence[Entity], wanted: str,
     that are written much as it is, the nearest first, and then the ones that
     have a word in common with it."""
     names = {alike(name): name for person in people for name in (
-        *person.profile.other_names, person.profile.name)}
+        *person.other_names, person.name)}
     near = get_close_matches(wanted, names, limits.NEAREST)
     words = set(wanted.split())
     near += [name for name in names

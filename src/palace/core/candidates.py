@@ -15,6 +15,7 @@ from typing import NamedTuple
 
 from palace.core import limits
 from palace.core.lines import episode_line, event_line, fitting
+from palace.core.references import Names
 from palace.core.words import telling_words
 from palace.ports.db import Episode, Event, Person
 
@@ -55,12 +56,13 @@ def sought(episode: Episode, people: Sequence[Person]) -> Sought:
     return Sought(
         telling_words(episode.text, [
             name for each in parties
-            for name in (each.profile.name, *each.profile.other_names)]),
+            for name in (each.name, *each.other_names)]),
         tuple(each for each in episode.entities if each not in numbers),
         tuple(episode.mentions))
 
 
-def chosen(found: Sequence[Found], room: int) -> tuple[Candidate, ...]:
+def chosen(found: Sequence[Found], room: int,
+           names: Names) -> tuple[Candidate, ...]:
     """The candidates of a batch that fit into so many tokens, of what was
     found for each of its episodes: the first by words of every episode, then
     the first by a name of every one, then the second by words, and so on.
@@ -70,12 +72,14 @@ def chosen(found: Sequence[Found], room: int) -> tuple[Candidate, ...]:
     for each in _in_turn(list(map(_seven, found))):
         once.setdefault(_key(each), each)
     kept = list(once.values())
-    kept = kept[:fitting(map(candidate_line, kept), room)]
+    kept = kept[:fitting((candidate_line(each, names) for each in kept),
+                         room)]
     return tuple(sorted(kept, key=_key))
 
 
-def candidate_line(each: Candidate) -> str:
-    return event_line(each) if isinstance(each, Event) else episode_line(each)
+def candidate_line(each: Candidate, names: Names) -> str:
+    return (event_line if isinstance(each, Event) else episode_line)(each,
+                                                                     names)
 
 
 def _seven(found: Found) -> tuple[list[Candidate], list[Candidate]]:

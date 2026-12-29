@@ -13,7 +13,7 @@ from palace.core.candidates import (
 )
 from palace.core.lines import size
 from palace.ports.db import Event
-from records import episode, event, somebody
+from records import NAMES, episode, event, somebody
 
 ROOM = 100_000
 PARTIES = [somebody(1, "Ines", role="user", others=("Nes Marlow",)),
@@ -40,9 +40,10 @@ def _in_their_order(found):
     """The candidates in the order in which they fill the room, seen by one
     more of them fitting at a time."""
     order, before = [], set()
-    whole = chosen(found, ROOM)
-    for room in range(sum(size(candidate_line(each)) for each in whole) + 1):
-        held = set(_named(chosen(found, room)).split())
+    whole = chosen(found, ROOM, NAMES)
+    for room in range(sum(size(candidate_line(each, NAMES))
+                          for each in whole) + 1):
+        held = set(_named(chosen(found, room, NAMES)).split())
         assert before <= held and len(held - before) <= 1
         order += held - before
         before = held
@@ -68,7 +69,7 @@ def test_an_episode_is_looked_for_by_its_words_its_people_and_its_mentions():
 def test_an_episode_of_common_words_alone_is_looked_for_by_its_names():
     told = episode(31, "Ines said that she was there.", entities=(1, 3))
     assert sought(told, PARTIES) == ((), (3,), ())
-    held = chosen([_found(named="e5 l12")], ROOM)
+    held = chosen([_found(named="e5 l12")], ROOM, NAMES)
     assert _named(held) == "e5 l12"
 
 
@@ -119,8 +120,8 @@ def test_no_search_has_to_find_more_than_seven():
     every = " ".join(f"e{n}" for n in range(1, 12))
     for named in ("", "e5 e6 e7", "e1 e2 e3 e4 e8 e9 e10 e11"):
         cut = " ".join(named.split()[:7])
-        assert chosen([_found(every, "", named)], ROOM) == chosen(
-            [_found(" ".join(every.split()[:7]), "", cut)], ROOM)
+        assert chosen([_found(every, "", named)], ROOM, NAMES) == chosen(
+            [_found(" ".join(every.split()[:7]), "", cut)], ROOM, NAMES)
 
 
 # The room.
@@ -140,18 +141,20 @@ def test_what_several_episodes_find_is_given_once_at_its_first_place():
 def test_the_first_that_does_not_fit_ends_them_though_one_after_it_would():
     long = event(2, "x" * 900)
     found = [Found([event(1), long, event(3)], [], [])]
-    first = size(candidate_line(event(1)))
-    assert chosen(found, first + size(candidate_line(long)) - 1) == (
+    first = size(candidate_line(event(1), NAMES))
+    both = first + size(candidate_line(long, NAMES))
+    assert chosen(found, both - 1, NAMES) == (
         event(1),)
-    assert chosen(found, first + size(candidate_line(long))) == (
+    assert chosen(found, both, NAMES) == (
         event(1), long)
-    assert chosen(found, first - 1) == () and chosen(found, 0) == ()
+    assert chosen(found, first - 1, NAMES) == chosen(found, 0, NAMES) == ()
 
 
 def test_the_events_are_given_first_and_each_kind_by_its_numbers():
     found = [_found("e9 e1", "l30 l2", "l4")]
-    assert _named(chosen(found, ROOM)) == "e1 e9 l2 l4 l30"
+    assert _named(chosen(found, ROOM, NAMES)) == "e1 e9 l2 l4 l30"
 
 
 def test_a_batch_for_which_nothing_was_found_has_no_candidate():
-    assert chosen([Found(), Found()], ROOM) == chosen([], ROOM) == ()
+    assert chosen([Found(), Found()], ROOM, NAMES) == \
+        chosen([], ROOM, NAMES) == ()

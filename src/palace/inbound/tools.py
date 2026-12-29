@@ -19,6 +19,7 @@ from palace.core.json_text import written
 from palace.core.log_entries import LogEntries
 from palace.core.matches import KINDS
 from palace.core.memory import Memory
+from palace.core.references import CLOSES, OPENS
 from palace.core.running import FAILURES
 from palace.core.schemas import fault
 from palace.names import PRODUCT
@@ -232,7 +233,10 @@ TOOLS = (
          "Appends one message to the session log, on disk before the result. "
          "A key that is held already returns the message first recorded with "
          "it, with created false, when its sender, text and attachments are "
-         "the same, and is key_conflict otherwise.",
+         "the same, and is key_conflict otherwise. name_refused is true "
+         f"where name holds U+{ord(OPENS):04X} or U+{ord(CLOSES):04X}, which "
+         "the memory keeps for itself: the message is kept as it was sent, "
+         "name and all, and its sender is called what they were before.",
          _object({
              "key": _text("The host's own ID of the message.", 1,
                           limits.KEY),
@@ -249,7 +253,8 @@ TOOLS = (
                              "one line."},
          }, optional=("attachments",)),
          _object({"message_id": {"type": "string"},
-                  "created": {"type": "boolean"}}),
+                  "created": {"type": "boolean"},
+                  "name_refused": {"type": "boolean"}}),
          Memory.record_message),
     Tool("request_consolidation", HOST,
          "Starts a run of the consolidation, in which a model reads the "
@@ -499,7 +504,8 @@ TOOLS = (
                                 "relationship:7, alone."},
              "version": {"type": "integer", "minimum": 1, "description":
                          "An earlier version, for the profile as it was in "
-                         "it. Leave it out for the profile as it is now."},
+                         "it, under the name of today. Leave it out for the "
+                         "profile as it is now."},
              "cursor": _text("The next of the page of relationships before, "
                              "for the page after it. Give the same names "
                              "with it, and the same version, if any.", 1,

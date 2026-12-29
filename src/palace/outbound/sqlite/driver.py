@@ -17,6 +17,7 @@ from palace.ports.db import (
     IN_USE,
     KEY_OR_FILE,
     NO_ACCESS,
+    OTHER_VERSION,
     Gone,
     OutOfTime,
     StorageUnavailable,
@@ -26,6 +27,10 @@ Connection = _sqlcipher.Connection
 Error = _sqlcipher.Error
 
 _Found = TypeVar("_Found")
+
+# The first version of SQLite that has every statement of the schema's steps.
+# ALTER TABLE has ALTER COLUMN with it, by SQLite's own release notes.
+NEEDS = (3, 53, 0)
 
 # How long a statement waits for another process's lock before it fails, in
 # seconds.
@@ -60,6 +65,18 @@ _INTERRUPTED = 9
 # gone. A look costs about as much as a step.
 _STEPS = 100
 _ASKED_EVERY = 0.1
+
+
+def ready() -> None:
+    """Raises StorageUnavailable where the driver has an older SQLite built in
+    than a memory needs. It is asked before anything is opened or made, so
+    that nothing is changed by what could not then go on."""
+    if _sqlcipher.sqlite_version_info < NEEDS:
+        raise StorageUnavailable(
+            OTHER_VERSION,
+            f"its driver, sqlcipher3, has SQLite {_sqlcipher.sqlite_version} "
+            f"built in, and this release needs {'.'.join(map(str, NEEDS))} or "
+            f"a later one")
 
 
 def connect(path: Path, key: str, *, reading: bool = False) -> Connection:

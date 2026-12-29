@@ -7,7 +7,7 @@ many are left out. These are not read either, since an event may be told for
 years: earlier_given says how many of its episodes are to be asked for, and of
 the others no more is taken than the check of an answer needs."""
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, NamedTuple
@@ -16,11 +16,17 @@ from palace.core import limits
 from palace.core.answers import wrong_with_events
 from palace.core.decided import EVENTS
 from palace.core.episodes import place_of
-from palace.core.lines import join_lines, size, standing_line
+from palace.core.lines import (
+    join_lines,
+    names_of_the_parties,
+    size,
+    standing_line,
+)
 from palace.core.reasons import Reason
+from palace.core.references import Names, names_of
 from palace.core.templates import Template
 from palace.core.times import unless_repeated
-from palace.ports.db import Episode
+from palace.ports.db import Entity, Episode
 
 _TEMPLATE = Template(EVENTS)
 
@@ -65,16 +71,15 @@ class Join:
     joining: tuple[Episode, ...]
     left_out: LeftOut | None = None
 
-    @property
-    def text(self) -> str:
+    def text(self, names: Names) -> str:
         """The join as the prompt has it, its episodes in the order of the
         log."""
         return join_lines(
             self.number, self.stands and standing_line(
                 self.stands.told_from, self.stands.told_to,
-                self.stands.text),
+                self.stands.text, names),
             self.left_out.count if self.left_out else 0,
-            sorted((*self.earlier, *self.joining), key=place_of))
+            sorted((*self.earlier, *self.joining), key=place_of), names)
 
     def without_earlier(self) -> "Join":
         """The same join with every episode of its event left out, one of
@@ -97,14 +102,14 @@ class Join:
                 *(self.left_out.days if self.left_out else ())}
 
 
-def calls_of(joins: Sequence[Join]) -> list[tuple[Join, ...]]:
+def calls_of(joins: Sequence[Join], names: Names) -> list[tuple[Join, ...]]:
     """The joins of a batch as they are asked about, as many in each call as
     fit into JOINS tokens, in their order."""
     calls: list[tuple[Join, ...]] = []
     room = 0
     for join in joins:
         # An empty line stands between each two.
-        length = sum(map(size, (*join.text.split("\n"), "")))
+        length = sum(map(size, (*join.text(names).split("\n"), "")))
         if not calls or length > room:
             calls.append(())
             room = limits.JOINS
@@ -116,18 +121,20 @@ def calls_of(joins: Sequence[Join]) -> list[tuple[Join, ...]]:
 @dataclass(frozen=True)
 class ToJoin:
     """All that a call of decide_event is asked about, and what is made of
-    its answer. names is what the parties are called, by their roles, and
-    start_hour the hour a day starts."""
+    its answer. everybody are all whom the memory knows, and start_hour is the
+    hour a day starts."""
 
     joins: tuple[Join, ...]
-    names: Mapping[str, str]
+    everybody: tuple[Entity, ...]
     start_hour: int
 
     def prompt(self, reasons: str) -> str:
         """The prompt, with the reasons for which the answer before was
         refused, or nothing."""
+        names = names_of(self.everybody)
         return _TEMPLATE.filled(
-            **self.names, joins="\n\n".join(join.text for join in self.joins),
+            **names_of_the_parties(self.everybody),
+            joins="\n\n".join(join.text(names) for join in self.joins),
             reasons=reasons)
 
     def wrong_with(self, answer: Any) -> list[Reason]:
