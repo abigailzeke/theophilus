@@ -686,6 +686,37 @@ class SqliteUnit(Unit):
                     "record": entity or relationship, "entity": entity,
                     "relationship": relationship})]
 
+    def last_made(self, whose: Whose, by: Collection[str]
+                  ) -> datetime | None:
+        kind, (entity, relationship) = _kind(whose), self._record_of(whose)
+        row = self._execute(f"""
+            WITH RECURSIVE {_line_of(kind, 'SELECT ? AS record')}
+            SELECT made_at, made_offset
+            FROM line CROSS JOIN {kind}_profile_versions AS held
+                ON held.{kind} = record AND held.version = line.version
+            WHERE made_by IN ({', '.join('?' * len(by))})
+            ORDER BY line.version DESC LIMIT 1""",
+                            (entity or relationship, *by)).fetchone()
+        return None if row is None else _time(*row)
+
+    def told_until(self, whose: Whose, first: date,
+                   last: date) -> list[Source]:
+        entity, relationship = self._record_of(whose)
+        return [Source(*source) for source in self._execute(f"""
+            WITH RECURSIVE {_line_of(_kind(whose), 'SELECT :record AS record')}
+            SELECT sources.event, event_version, sources.episode
+            FROM line CROSS JOIN sources USING (version)
+                LEFT JOIN episodes ON episodes.id = sources.episode
+                LEFT JOIN event_versions AS told ON told.event = sources.event
+                    AND told.version = event_version
+            WHERE entity IS :entity AND relationship IS :relationship
+                AND ifnull(episodes.told_last_day, told.told_last_day)
+                    BETWEEN :first AND :last
+            GROUP BY 1, 2, 3 ORDER BY min(sources.id)""", {
+                    "record": entity or relationship, "entity": entity,
+                    "relationship": relationship, "first": _day(first),
+                    "last": _day(last)})]
+
     def resting_on(self, event: int, version: int) -> list[Whose]:
         found: list[Whose] = []
         for kind, whose in (("entity", "record"), (

@@ -6,6 +6,7 @@ whose profile a thing goes to, what marks one, and what begins to wait for
 one as a run decides."""
 
 from dataclasses import replace
+from datetime import date
 
 import pytest
 
@@ -334,6 +335,64 @@ def test_a_profile_rests_on_the_sources_of_every_version_on_its_line(
     _next(people, (MARA, JOAN), fourth)
     assert _asked(people, "rests_on", (MARA, JOAN)) == [(2, fourth)]
     assert _asked(people, "rests_on", (JOAN,)) == []
+
+
+def test_when_a_profile_was_made_is_that_of_the_last_version_by_these(
+        people):
+    """On its line alone, so that neither a new name nor what another version
+    took the place of counts, and at the offset it was made at."""
+    def next_at(hour, whose=(MARA,), **given):
+        with people.writing() as unit:
+            held = unit.entity(*whose) if len(whose) == 1 else unit.pair_of(
+                *whose)
+            (unit.add_profile if len(whose) == 1 else
+             unit.add_relationship_profile)(
+                held.number, held.version + 1, held.profile, replace(
+                    MAKING, **{"time": MADE.replace(hour=hour), "by": "update",
+                               "source": held.version, **given}))
+
+    def made(*by, whose=(MARA,)):
+        return _asked(people, "last_made", whose, by)
+
+    assert made("update") is None and made("extract") == MADE
+    next_at(1), next_at(2), next_at(3, by="record_message")
+    assert made("update") == MADE.replace(hour=2)
+    assert made("update").utcoffset() == MADE.utcoffset()
+    assert made("update", "record_message") == MADE.replace(hour=3)
+    next_at(4, source=2, by="restore")
+    assert made("update") == MADE.replace(hour=1)
+    assert made("update", whose=(MARA, JOAN)) is None
+    next_at(5, (MARA, JOAN))
+    assert made("update", whose=(MARA, JOAN)) == MADE.replace(hour=5)
+
+
+def test_what_a_profile_rests_on_is_found_by_the_day_that_it_tells_of_last(
+        people):
+    """An episode and an event, each by its version, and once however many
+    versions rest on it. What tells of no time is never among them."""
+    ids = [told(people, messages=(4,), about=(MARA,), **given) for given in (
+        {"told_from": "2026-12-09"}, {"told_from": "2026-12-08",
+                                      "told_to": "2026-12-11"},
+        {"told_to": "2026-12-10"})]
+    joined(people, "episode:3", "episode:4", told_from="2026-12-10")
+    episodes = [Source(episode=int(id.split(":")[1])) for id in ids]
+    event = Source(event=2, version=1)
+    _next(people, (MARA,), *episodes[:2], Source(event=1, version=1))
+    _next(people, (MARA,), episodes[0], event)
+    _next(people, (MARA, JOAN), episodes[2], event)
+
+    def until(first, last, whose=(MARA,)):
+        return _asked(people, "told_until", whose, *(
+            date(2026, 12, day) for day in (first, last)))
+
+    assert until(9, 11) == [*episodes[:2], event]
+    assert until(9, 9) == [episodes[0]] and until(10, 10) == [event]
+    assert until(11, 20) == [episodes[1]]
+    assert until(1, 8) == until(12, 30) == until(10, 9) == []
+    assert until(1, 30, (MARA, JOAN)) == [episodes[2], event]
+    # What another took the place of is no longer on the line.
+    _next(people, (MARA,), source=2, by="restore")
+    assert until(9, 11) == episodes[:2]
 
 
 def test_what_rests_on_an_event_is_found_by_it_and_by_its_episodes(people):

@@ -806,6 +806,20 @@ class Unit(Protocol):
         with the version that says something by it, the last version first."""
         ...
 
+    def last_made(self, whose: Whose, by: Collection[str]
+                  ) -> datetime | None:
+        """When the last of the versions was made that the current one of a
+        profile comes from, itself among them, and that one of these functions
+        made; or None where none of them made any."""
+        ...
+
+    def told_until(self, whose: Whose, first: date,
+                   last: date) -> list[Source]:
+        """Those of the records that the current version of a profile rests on
+        that tell of a time whose last day is one of these, from the first to
+        the last, each once."""
+        ...
+
     def resting_on(self, event: int, version: int) -> list[Whose]:
         """Whose profiles rest, in their current version, on this event,
         whichever version of it, or on an episode that this version of it has:

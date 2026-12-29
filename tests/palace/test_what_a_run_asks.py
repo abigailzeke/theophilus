@@ -851,7 +851,8 @@ def test_what_a_profile_rests_on_and_what_waits_is_found_by_its_indexes(
     versions of any profile but those on the line of one that is found."""
     record(memory, "a")
     record(memory, "b", sender="agent", name="Leo")
-    joined(database, *(told(database, lasting=True) for _ in range(2)))
+    joined(database, *(told(database, lasting=True) for _ in range(2)),
+           told_from="2026-12-09")
     event = Source(event=1, version=1)
     with database.writing() as unit:
         for whose in ((1,), (1, 2)):
@@ -879,6 +880,14 @@ def test_what_a_profile_rests_on_and_what_waits_is_found_by_its_indexes(
              [sources, line("relationship"), "relationships USING COVERING "
               "INDEX sqlite_autoindex_relationships_1 (first=? AND "
               "second=?)"], {"line"}),
+            (lambda unit: unit.last_made((1,), ["record_message"]),
+             [line("entity")], {"line"}),
+            (lambda unit: unit.told_until((1, 2), date(2026, 12, 9),
+                                          date(2026, 12, 9)),
+             [sources, line("relationship"),
+              "told USING INDEX sqlite_autoindex_event_versions_1 (event=? "
+              "AND version=?)", "episodes USING INTEGER PRIMARY KEY"],
+             {"line"}),
             (lambda unit: unit.is_marked((1,), 1), [marks], set()),
             (lambda unit: unit.marked(), [marks], {
                 "entities", "relationships"}),
