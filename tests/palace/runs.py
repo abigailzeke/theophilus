@@ -166,19 +166,22 @@ def updated(asked, *edits, line=None, left_out=None, **names):
 def taken_in(asked):
     """An answer by which a profile says each thing that it is told of, a
     paragraph of the facts for each, and nothing more of what it is not to say
-    any longer."""
-    was, edits = [], []
+    any longer. What has changed takes the place of what the facts say by
+    it."""
+    facts, was, edits = asked.part("profile_facts"), [], []
     for line in filter(None, asked.part("changed_records")):
         id, said = line[1:].split("] ", 1)
         told, _, text = said.partition(": ")
         if told in ("was", "its day has passed"):
             was.append((id, text))
-        if told != "was":
-            now = "" if told.startswith(("is kept", "its day")) else text
-            for each, before in was:
-                edits.append(edit(before, now, each))
-                now = ""
-            was = []
+        if told == "was":
+            continue
+        gone = told.startswith(("is kept", "its day"))
+        finds = [each for each in was if each[1] in facts] or [(id, "")] * (
+            not gone)
+        edits += [edit(before, "" if gone or place else text, each)
+                  for place, (each, before) in enumerate(finds)]
+        was = []
     for line in filter(None, asked.part("new_records")):
         id, said = line[1:].split("] ", 1)
         edits.append(edit("", said.split(": ", 1)[1], id))

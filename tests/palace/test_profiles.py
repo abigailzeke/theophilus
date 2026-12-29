@@ -24,7 +24,7 @@ from palace.ports.db import (
     Source,
     Waiting,
 )
-from palace.ports.provider import RefusedByModel
+from palace.ports.provider import ModelUnavailable, RefusedByModel
 from runs import Model, answered, decision, known, new, told_in
 from support import MADE, MAKING, RUN, joined, person, record, told
 from test_episodes import AT, _count, _row, _set
@@ -697,6 +697,11 @@ def _of(*names, lasting=True, **changed):
             "subjects": list(names), **changed}
 
 
+# A model that is gone once the profiles are to take anything in, so that all of
+# it waits still.
+GONE = {"updates_otherwise": ModelUnavailable("Gone.")}
+
+
 def test_what_a_run_decides_about_begins_to_wait(runs):
     """In the transaction of the decision, and with each event it writes,
     which marks what rests on it by the run's own number: what lasts and is
@@ -714,9 +719,9 @@ def test_what_a_run_decides_about_begins_to_wait(runs):
         people=[new("Mara")]), decides=[decision(
             (None, 2, 6), (None, 5, 7), relationships=[
                 {"first": 2, "second": 1, "because": ["episode:3"]}]),
-            lambda asked: known(asked, 2)])).start()
+            lambda asked: known(asked, 2)], **GONE)).start()
     run.say(*"abcdefg")
-    assert run.run()["state"] == "completed"
+    assert run.run()["step"] == "update_entity_profile"
     assert _waits(run.database) == {
         "episode:1": (2,), "episode:3": (1, 2), "event:1": (1,)}
     # The event, once somebody has a profile that rests on it.
@@ -725,7 +730,7 @@ def test_what_a_run_decides_about_begins_to_wait(runs):
     run.model.answers.append(answered(told_in(8, **_of(1))))
     run.model.decides.append(decision((1, 8)))
     run.say("h")
-    assert run.run()["state"] == "completed"
+    assert run.run()["step"] == "update_entity_profile"
     assert _marks(run.database) == [(1, 0, 2, 1, 2, 2)]
     assert _waits(run.database) == {
         "episode:1": (2,), "episode:3": (1, 2), "event:1": (1,)}
@@ -739,7 +744,7 @@ def test_what_is_refused_is_in_no_decision_and_waits_for_none(runs):
                           for number in asked.numbers))
 
     run = runs(Model(otherwise=lasting, decides=[
-        *[RefusedByModel("No.")] * 3])).start()
+        *[RefusedByModel("No.")] * 3], **GONE)).start()
     run.say("a")
     assert run.run()["undecided"] == 1 and _waits(run.database) == {}
     run.say("b", "c")
@@ -765,7 +770,8 @@ def test_an_event_that_could_not_be_written_marks_nothing(runs,
 
     run = runs(Model(*(answered(told_in(number, **_of(1)))
                        for number in (1, 2)),
-                     decides=[decision(), decision((None, 1, 2))])).start()
+                     decides=[decision(), decision((None, 1, 2))], **GONE)
+               ).start()
     run.say("a")
     run.run()
     _next(run.database, (1,), Source(episode=1))

@@ -778,7 +778,8 @@ def test_what_was_decided_since_the_last_that_completed_waits_for_a_profile(
 def test_a_run_gone_on_with_has_what_was_decided_before_the_upgrade_too(
         tmp_path, state, since):
     """And what it decides about itself beside it: what is left, and what was
-    refused before and has an answer by now."""
+    refused before and has an answer by now. The profiles are told of each of
+    it once."""
     _upgraded_from_6(tmp_path, state).close()
     database = _opened(tmp_path)
     run = Runs(database, tmp_path / "settings.json").start()
@@ -787,12 +788,13 @@ def test_a_run_gone_on_with_has_what_was_decided_before_the_upgrade_too(
         assert run.ended({"task_id": "2" * 32})["undecided"] == 3
     ended = run.run()
     assert (ended["state"], ended["undecided"]) == ("completed", 0)
-    assert [each.function for each in run.model.calls] == [
+    assert [each.function for each in run.model.decided] == [
         *["decide"] * len(since), "decide", "decide_event"]
+    assert sorted(id for each in run.model.updated for id in each.told) == [
+        "episode:10", "episode:13", "episode:20", "episode:21", "episode:9",
+        "event:1", "event:2", "event:6"]
     with database.reading(60, lambda: False) as unit:
-        assert sorted(each.event or each.place.episode + 100
-                      for each in unit.waiting()) == [
-            1, 2, 6, 109, 110, 113, 120, 121]
+        assert unit.waiting() == []
     assert run.memory.read_event("event:6")["event"]["episodes"] == [
         "episode:11", "episode:12"]
     run.stop()
