@@ -203,6 +203,11 @@ def test_an_earlier_version_is_as_it_was_under_the_name_of_today(known,
             f"the last is {last}." in message
 
 
+def test_the_agent_is_told_that_an_earlier_version_has_the_name_of_today():
+    assert "as it was in it, under the name of today." in TOOL.arguments[
+        "properties"]["version"]["description"]
+
+
 def test_a_marked_profile_says_that_it_is_stale(known, database):
     """The version that was marked, of whomever it is, and among the pairs of
     either of two."""

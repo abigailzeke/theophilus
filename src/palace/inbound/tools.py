@@ -504,7 +504,8 @@ TOOLS = (
                                 "relationship:7, alone."},
              "version": {"type": "integer", "minimum": 1, "description":
                          "An earlier version, for the profile as it was in "
-                         "it. Leave it out for the profile as it is now."},
+                         "it, under the name of today. Leave it out for the "
+                         "profile as it is now."},
              "cursor": _text("The next of the page of relationships before, "
                              "for the page after it. Give the same names "
                              "with it, and the same version, if any.", 1,
