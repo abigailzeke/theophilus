@@ -39,7 +39,8 @@
 //    as its panels are hidden, sized and put in order, with the service there and
 //    down; the day after; as it has other panels, before it has begun again and
 //    after; and of a service that was never reached, whose one tile leaves nothing of
-//    what was chosen for it to the panels that take its place.
+//    what was chosen for it to the panels that take its place; and of one that was
+//    never reached and has no key, which has no tile of its own.
 // 9. On the real server alone, with a second page of the App open: a thing that is
 //    added is on the tile of each, and one that is moved while the panel is open on
 //    one of them is in it and on the other's tile, and is heard once, in that panel.
@@ -566,6 +567,13 @@ async function alike(server) {
     await served.serviceMissed(null)
     const [ids, [tides]] = await answered(served, 'reached at last', TIDES)
     record(`${server.name}: what was chosen for the tile of a service that was never reached is of none of its panels, once they are there in its place`, tides.size === 'wide' && tides.shown && ids[0] === 'files' && ids.indexOf(TIDES) === ships.indexOf(NEVER) && !ids.includes(NEVER), JSON.stringify([ids, tides.size, tides.shown]))
+  })
+  await over(almanac(panels, { missed: 'key_missing' }), async (served) => {
+    await answered(served, 'never reached, and without a key', NEVER)
+    await served.shows(NEVER, true)
+    await answered(served, 'never reached, without a key, and its tool shown', NEVER)
+    await served.serviceMissed(null)
+    await answered(served, 'reached at last, by its key', TIDES)
   })
   ANSWERS.push(answers)
   if (ANSWERS.length < 2) return

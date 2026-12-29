@@ -3,8 +3,8 @@
 // own_data.py, module_panels.py and tool_sources.py), by the definitions that ship
 // with it: the server's own panels; then those of the services that are installed
 // with it; and then one for each other tool there is, by the generic definition:
-// the Tool server's, the user's servers, the account's connectors that the latest
-// run named, and Claude Code's own. dashboard.mjs holds it to the real server's
+// the Tool server's, a service's that has no panel, the user's servers, the account's
+// connectors that the latest run named, and Claude Code's own. dashboard.mjs holds it to the real server's
 // answer, and module-panels.mjs what it says of a service's panels.
 //
 // A panel is shown by its definition, or as state.panelsShown has it, by its
@@ -27,9 +27,9 @@
 // panels as it has them now, as servers.mjs has one, by which each is filled; why
 // the server misses it, or null; and the panels as the server last listed them, by
 // which each is what it is, or null while it never did, since a service that was
-// never reached has one panel, of its own title, which says why. What a panel holds
-// is of the day that it is by the drive's clock, in UTC. A service is held to
-// nothing here, so that a journey may
+// never reached has one panel, of its own title, which says why, but for one that
+// gave the server no key, which has none. What a panel holds is of the day that it is
+// by the drive's clock, in UTC. A service is held to nothing here, so that a journey may
 // give what the server would refuse, or a reason for one panel alone that is a
 // whole service's.
 
@@ -48,15 +48,18 @@ const TITLES = { WebSearch: 'Web search', WebFetch: 'Web fetch', ToolSearch: 'To
 const OWN_TOOLS = 2
 const STATES = { 'connected': 'connected', 'needs-auth': 'needs sign-in', 'failed': 'failed', 'pending': 'pending', 'disabled': 'disabled' }
 
-// Every tool there is, in the server's order: its ID, its title, its state and
-// how many tools it offers, or null where that is not known.
-function toolsOf({ connections, mcpServers }) {
+// Every tool there is, in the server's order, with `services`, those of the services
+// that have no panel to show them: its ID, its title, its state and how many tools it
+// offers, or null where that is not known.
+function toolsOf({ connections, mcpServers }, services) {
   const seen = (from, name) => mcpServers.servers.find((server) => server.from === from && server.name === name)
   const offered = (server) => (!server || server.tools === null || (!server.tools.length && server.status !== 'connected') ? null : server.tools.length)
   const stateOf = (server) => STATES[server?.status] ?? 'not seen'
   const tool = (kind, name, title, state, count) => ({ id: `${kind}:${name}`, kind, title, state, count })
   return [
     tool('own', 'theophilus', 'Theophilus', stateOf(seen('tool_server', 'theophilus')), OWN_TOOLS),
+    // No run of a drive looks for a service.
+    ...services.map(({ id, title }) => tool('module', id, title, 'not seen', null)),
     ...connections.servers.map(({ name }) => tool('connection', name, name, stateOf(seen('server_list', name)), offered(seen('server_list', name)))),
     ...mcpServers.servers.filter(({ from }) => from === 'account').map((server) => tool('account', server.name, server.name.replace(/^claude\.ai /, ''), stateOf(server), offered(server))),
     ...BUILT_IN.map((name) => tool('built-in', name, TITLES[name] ?? name, 'connected', 1)),
@@ -169,6 +172,7 @@ function ofService({ id, title, panels, missed, listed }, { names }) {
   const tool = { id: `module:${id}`, kind: 'module', state: null }
   const why = missed && { failure: 'service_unavailable', reason: missed }
   const today = new Date().toISOString().slice(0, 10)
+  if (!listed && missed === 'key_missing') return []
   if (!listed) return [[{ id: tool.id, title, mark: 'tool', size: 'small', shown: true, says: { service: title } }, tool, async () => why]]
   // What the service has of one by now, which refuses to read one that it has no more.
   const holds = (now) => (now ? (now.fails ?? { blocks: now.days[today] ?? [] }) : { failure: 'failed' })
@@ -191,12 +195,13 @@ function failureOf(id, { memoryDown, conversationShut, panelFailures }) {
 // shown.
 function panelsOf(state, found) {
   const like = (given) => DEFINED.find(({ id }) => id === given)
+  const offered = state.services.map((service) => ofService(service, state))
   return [
     ...state.asking.map(({ id, title, items }) => [{ ...like('queue'), id, title }, null, () => OWN.queue({ queue: items }, found)]),
     ...state.listing.map(({ id, title, files }) => [{ ...like('files'), id, title }, null, async () => ({ blocks: [await listOf(files, found)] })]),
     ...DEFINED.map((definition) => [definition, null, () => OWN[definition.id](state, found)]),
-    ...state.services.flatMap((service) => ofService(service, state)),
-    ...toolsOf(state).map((tool) => [{ ...GENERIC, id: tool.id, title: tool.title }, tool, async () => ({ blocks: tool.count === null ? [] : text(tool.count === 1 ? '1 tool' : `${tool.count} tools`) })]),
+    ...offered.flat(),
+    ...toolsOf(state, state.services.filter((_, at) => !offered[at].length)).map((tool) => [{ ...GENERIC, id: tool.id, title: tool.title }, tool, async () => ({ blocks: tool.count === null ? [] : text(tool.count === 1 ? '1 tool' : `${tool.count} tools`) })]),
   ]
 }
 
