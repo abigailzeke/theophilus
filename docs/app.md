@@ -49,6 +49,7 @@ The button beside the plus button opens the dashboard. It shows how many of the 
 | Usage | How much of your plan's weekly limit is used |
 | Subagents | The subagents of the latest reply that started any, and how each stands |
 | Recent files | The newest files under `outputs/` |
+| Planner | What is planned for today, which [Hudson](hudson.md) keeps. It stands last until you move it |
 
 Built-in tools, MCP servers and connectors have panels too, hidden until you show them. Each shows the tool's state and how many tools it offers.
 
