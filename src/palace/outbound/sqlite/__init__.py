@@ -828,16 +828,18 @@ class SqliteUnit(Unit):
                 self._execute(
                     f"INSERT INTO to_take_in ({kind}) VALUES (?) "
                     f"ON CONFLICT ({kind}) DO UPDATE SET run = NULL, "
-                    f"tries = NULL, provider = NULL, model = NULL",
+                    f"tries = NULL, provider = NULL, model = NULL, late = 0",
                     (number,))
 
     def waiting(self) -> list[Waiting]:
-        return [Waiting(Place(message, episode), event,
-                        None if refusal[0] is None else Refusal(*refusal))
-                for message, episode, event, *refusal in self._execute(
+        return [Waiting(Place(message, episode), event, None
+                        if refusal[0] is None else Refusal(*refusal,
+                                                           bool(late)))
+                for message, episode, event, *refusal, late in self._execute(
                     f"""SELECT first_message, episodes.id, event, waits.run,
-                tries, provider, model
-            FROM (SELECT event, run, tries, provider, model, ifnull(episode, (
+                tries, provider, model, late
+            FROM (SELECT event, run, tries, provider, model, late,
+                ifnull(episode, (
                     SELECT episodes.id FROM {_OF_AN_EVENT}
                     WHERE event_episodes.event = to_take_in.event
                         AND event_episodes.version = (
@@ -854,21 +856,33 @@ class SqliteUnit(Unit):
                       f"WHERE {_one_of(episodes, events)}")
 
     def refuse_waiting(self, run: int, *, episodes: Collection[int] = (),
-                       events: Collection[int] = ()) -> None:
+                       events: Collection[int] = (), late: bool = False
+                       ) -> None:
         self._execute(
-            f"UPDATE to_take_in SET run = runs.id, tries = ifnull(tries, 0) "
-            f"+ 1, provider = runs.provider, model = runs.model FROM runs "
-            f"WHERE runs.id = ? AND ({_one_of(episodes, events)})", (run,))
+            f"UPDATE to_take_in SET run = runs.id, "
+            f"tries = iif(late > :late, 0, ifnull(tries, 0)) + 1, "
+            f"provider = runs.provider, model = runs.model, late = :late "
+            f"FROM runs "
+            f"WHERE runs.id = :run AND ({_one_of(episodes, events)})",
+            {"run": run, "late": late})
 
-    def refuse_profile(self, run: int, whose: Whose) -> None:
-        self._refuse("refused_profiles", run, dict(zip(
-            ("entity", "other"), _people(whose), strict=True)),
-            "entity, ifnull(other, 0)")
+    def refuse_profile(self, run: int, whose: Whose,
+                       late: bool = False) -> None:
+        self._execute(
+            "INSERT INTO refused_profiles (entity, other, run, tries, "
+            "provider, model, late) SELECT ?, ?, id, 1, provider, model, ? "
+            "FROM runs WHERE id = ? "
+            "ON CONFLICT (entity, ifnull(other, 0)) DO UPDATE SET "
+            "tries = iif(run = excluded.run, tries, "
+            "iif(late > excluded.late, 0, tries) + 1), "
+            "late = excluded.late OR late AND run = excluded.run, "
+            "run = excluded.run, provider = excluded.provider, "
+            "model = excluded.model", (*_people(whose), late, run))
 
     def refused_profiles(self) -> dict[Whose, Refusal]:
-        return {_whose((entity, other)): Refusal(*refusal)
-                for entity, other, *refusal in self._execute(
-                    f"SELECT entity, other, run, tries, provider, model "
+        return {_whose((entity, other)): Refusal(*refusal, bool(late))
+                for entity, other, *refusal, late in self._execute(
+                    f"SELECT entity, other, run, tries, provider, model, late "
                     f"FROM refused_profiles ORDER BY {_PEOPLE_FIRST}")}
 
     def answer_profile(self, whose: Whose) -> None:
@@ -1503,12 +1517,11 @@ class SqliteUnit(Unit):
             whose).fetchall()
         return None, relationship
 
-    def _refuse(self, table: str, run: int, key: Mapping[str, int | None],
-                once: str | None = None, **more: int) -> None:
+    def _refuse(self, table: str, run: int, key: Mapping[str, int],
+                **more: int) -> None:
         """Write that what has this key in a table was refused by what a run
         calls now, once more where it was before, with what more there is to
-        say of it. once is what the index of the table is by, where that is
-        another than the key."""
+        say of it."""
         held = {**key, **more}
         changed = ", ".join(f"{each} = excluded.{each}" for each in (
             *more, "run", "provider", "model"))
@@ -1516,7 +1529,7 @@ class SqliteUnit(Unit):
             f"INSERT INTO {table} ({', '.join(held)}, run, tries, provider, "
             f"model) SELECT {', '.join('?' * len(held))}, id, 1, provider, "
             f"model FROM runs WHERE id = ? "
-            f"ON CONFLICT ({once or ', '.join(key)}) "
+            f"ON CONFLICT ({', '.join(key)}) "
             f"DO UPDATE SET tries = tries + 1, {changed}",
             (*held.values(), run))
 

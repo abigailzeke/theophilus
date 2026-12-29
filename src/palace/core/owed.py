@@ -17,8 +17,10 @@ A plan whose day has passed since an update last made the profile is told of
 once too, beside whatever else there is. By itself it is no reason to ask.
 
 What was refused before is told apart from what nobody has asked about, and
-what of it is due again from what is not. The memory says so of each thing that
-waits, and of all else that has changed under one profile together."""
+what of it is due again from what is not. So is what was late as it was asked
+about by itself, which says nothing of it: that is due at every run, until
+there is an answer. The memory says so of each thing that waits, and of all
+else that has changed under one profile together."""
 
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -76,10 +78,10 @@ class By(NamedTuple):
     start_hour: int
 
     def asks_again(self, refused: Refusal) -> bool:
-        """Whether it asks about what was refused before. What a run was
-        refused itself it leaves for the next."""
-        return refused.run != self.run and \
-            due_again(refused, self.provider, self.model)
+        """Whether it asks about what was refused before, or was late. What
+        a run was refused itself it leaves for the next."""
+        return refused.run != self.run and (
+            refused.late or due_again(refused, self.provider, self.model))
 
 
 class Thing(NamedTuple):
@@ -112,22 +114,31 @@ def source_of(thing: Event | Episode) -> Source:
 class Owed:
     """What a profile has still to be told, what has changed first and then
     what is new, each in the order of the log: what nobody has asked about;
-    what was refused, and is asked about again; and what was, and is not."""
+    what was refused, and is asked about again; what was late, and is so too,
+    but after all else that a run has to do; and what is not asked about."""
 
     unasked: tuple[Thing, ...]
     again: tuple[Thing, ...]
+    late: tuple[Thing, ...]
     left: tuple[Thing, ...]
 
     @property
+    def things(self) -> tuple[Thing, ...]:
+        return *self.unasked, *self.again, *self.late, *self.left
+
+    @property
     def takes_in(self) -> bool:
-        """Whether some of what is asked about waits to be taken in."""
+        """Whether some of what is asked about in its turn waits to be taken
+        in."""
         return any(each.waits for each in (*self.unasked, *self.again))
 
     @property
     def is_due(self) -> bool:
-        """Whether a profile that is marked is made again: there is something
-        to ask about, or nothing is left of what it was marked by."""
-        return bool(self.unasked or self.again) or not self.left
+        """Whether a profile that is marked is made again in its turn: there
+        is something to ask about, or nothing is left of what it was marked
+        by."""
+        return bool(self.unasked or self.again) or not (self.late or
+                                                        self.left)
 
 
 def is_due(unit: Unit, provider: str, model: str | None) -> bool:
@@ -148,8 +159,10 @@ def is_due(unit: Unit, provider: str, model: str | None) -> bool:
             waiting[id] for id in causes if id in waiting))
             if whose(unit, each.record.source) == of]
         # Where all that marks it waits for it, none of that is due.
-        if len(waits) < len(causes) and owed(unit, of, waits, by).is_due:
-            return True
+        if len(waits) < len(causes):
+            told = owed(unit, of, waits, by)
+            if told.is_due or told.late:
+                return True
     return False
 
 
@@ -202,12 +215,13 @@ def owed(unit: Unit, of: Whose, waits: Iterable[Thing], by: By) -> Owed:
                       waiting.refusal if waiting else refused)
         held[thing.id] = thing
     things = sorted(held.values(), key=in_order)
+    before = [each for each in things if each.refusal]
+    again = [each for each in before if by.asks_again(each.refusal)]
     return Owed(
         tuple(each for each in things if each.refusal is None),
-        tuple(each for each in things if each.refusal and
-              by.asks_again(each.refusal)),
-        tuple(each for each in things if each.refusal and
-              not by.asks_again(each.refusal)))
+        tuple(each for each in again if not each.refusal.late),
+        tuple(each for each in again if each.refusal.late),
+        tuple(each for each in before if not by.asks_again(each.refusal)))
 
 
 def plans_passed(unit: Unit, of: Whose, by: By,

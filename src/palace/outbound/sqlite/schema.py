@@ -281,7 +281,8 @@ that are there.
 
 to_take_in has each event, and each episode that none holds, that lasts and
 that a profile has still to take in; with what it was refused by last, as
-refused_episodes has it, or with nothing while nobody has asked about it.
+refused_episodes has it, or with nothing while nobody has asked about it; and
+with late, whether that was since no answer about it by itself came in time.
 Whose profile that is is said nowhere, since the next version of an event may
 move it. refused_profiles has a row of the same kind for a profile that was
 marked, had nothing to take in, and could not be made again, by its one person
@@ -1172,6 +1173,8 @@ _VERSION_7 = (
         event INTEGER UNIQUE,
         episode INTEGER UNIQUE REFERENCES episodes (id),
         first_version INTEGER NOT NULL AS (1),
+        late INTEGER NOT NULL DEFAULT 0
+            CHECK (late IN (0, 1) AND (run IS NOT NULL OR NOT late)),
         {_REFUSED_OR_NOT},
         CHECK ((event IS NULL) <> (episode IS NULL)),
         FOREIGN KEY (event, first_version)
@@ -1218,7 +1221,8 @@ _VERSION_7 = (
     f"""CREATE TABLE refused_profiles (
         entity INTEGER NOT NULL REFERENCES entities (id),
         other INTEGER REFERENCES entities (id) CHECK (entity < other),
-        {_REFUSED}
+        {_REFUSED},
+        late INTEGER NOT NULL DEFAULT 0 CHECK (late IN (0, 1))
     ) STRICT""",
     """CREATE UNIQUE INDEX refused_profiles_once
     ON refused_profiles (entity, ifnull(other, 0))""",

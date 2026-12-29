@@ -225,8 +225,9 @@ def test_what_waits_is_an_event_or_an_episode_and_is_refused_whole(
               for name, value in (("run", "NULL"), ("run", 9),
                                   ("tries", "NULL"), ("tries", 0),
                                   ("provider", "NULL"), ("provider", "''"),
-                                  ("model", "''"))),
-            ({"event": 1, "model": "'small'"}, "CHECK")):
+                                  ("model", "''"), ("late", 2))),
+            ({"event": 1, "model": "'small'"}, "CHECK"),
+            ({"event": 1, "late": 1}, "CHECK")):
         with pytest.raises(driver.Error, match=why):
             _row(connection, "to_take_in", **{"event": "NULL", **changed})
     _row(connection, "to_take_in", event=1)
@@ -246,7 +247,8 @@ def test_a_profile_that_could_not_be_made_again_is_one_persons_or_twos(
                          ({"other": 1}, "CHECK"),
                          ({"entity": 2, "other": 1}, "CHECK"),
                          ({"tries": 0}, "CHECK"), ({"run": 9}, "FOREIGN"),
-                         ({"provider": "''"}, "CHECK")):
+                         ({"provider": "''"}, "CHECK"),
+                         ({"late": 2}, "CHECK")):
         with pytest.raises(driver.Error, match=why):
             _row(connection, "refused_profiles", **{**good, **changed})
     for other in ("NULL", 2, 3):
@@ -493,9 +495,14 @@ def test_what_waits_stands_in_the_log_and_goes_once_it_is_answered(people):
     assert _asked(people, "waiting") == [
         waits[0]._replace(refusal=small),
         waits[1]._replace(refusal=Refusal(1, 2, "claude_code", None))]
-    _write(people, "begin_to_wait", events=[1])
-    assert _asked(people, "waiting") == [waits[0]._replace(refusal=small),
-                                         waits[1]]
+    # That it was late says nothing of it, so that an answer counts anew.
+    for late, tries in ((True, 2), (True, 3), (False, 1), (False, 2)):
+        _write(people, "refuse_waiting", 1, episodes=[3], late=late)
+        assert _asked(people, "waiting")[0].refusal == Refusal(
+            1, tries, "claude_code", None, late)
+    _write(people, "refuse_waiting", 1, events=[1], late=True)
+    _write(people, "begin_to_wait", events=[1], episodes=[3])
+    assert _asked(people, "waiting") == waits
     _write(people, "wait_no_more", episodes=[3, 4])
     assert _asked(people, "waiting") == waits[1:]
     _write(people, "wait_no_more", events=[1])
@@ -503,13 +510,25 @@ def test_what_waits_stands_in_the_log_and_goes_once_it_is_answered(people):
 
 
 def test_a_profile_that_was_refused_waits_until_it_is_answered(people):
-    """That of one person apart from that of the same with another."""
+    """That of one person apart from that of the same with another, and each
+    once for a run, whatever of it that was refused."""
     for whose in ((MARA, JOAN), (MARA,), (MARA,), (1, MARA), (2,)):
         _write(people, "refuse_profile", 1, whose)
     once = Refusal(1, 1, "claude_code", RUN.model)
     assert [*_asked(people, "refused_profiles").items()] == [
-        ((2,), once), ((MARA,), replace(once, tries=2)),
-        ((1, MARA), once), ((MARA, JOAN), once)]
+        (whose, once) for whose in ((2,), (MARA,), (1, MARA), (MARA, JOAN))]
+    # It was late in a run where anything of it was, and is counted anew once
+    # there is an answer about all of it.
+    for number, given, tries, late in (
+            (2, [False], 2, False), (3, [True, False], 3, True),
+            (4, [False, True], 1, True), (5, [False], 1, False)):
+        _write(people, "end_run", number - 1, MADE, None, 0)
+        assert _write(people, "add_run", replace(RUN, task=f"{number:032}")
+                      ) == number
+        for each in given:
+            _write(people, "refuse_profile", number, (MARA,), each)
+        assert _asked(people, "refused_profiles")[(MARA,)] == Refusal(
+            number, tries, "claude_code", RUN.model, late)
     _write(people, "answer_profile", (MARA,))
     _write(people, "answer_profile", (JOAN,))
     assert [*_asked(people, "refused_profiles")] == [

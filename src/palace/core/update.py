@@ -39,7 +39,14 @@ that the provider gives them, or once nothing else is left to ask about. Where
 three profiles in a row had none the run fails, and nothing is said of them, so
 that the next asks about them as new; but where all of these waited already,
 nothing is lost by it, and the run completes. What is not valid in a run of
-which no call was answered is taken so too, whatever is left to ask about."""
+which no call was answered is taken so too, whatever is left to ask about.
+
+What was late though it was asked about by itself is asked about at every run,
+until there is an answer: that it was says nothing of it, and a provider that
+hung may answer by now. It comes after all else, so that it neither holds up
+nor ends anything, that of one profile in one call, which is not cut where it
+is late again, and that first which was tried longest ago. So a profile that is
+always late costs each run one call."""
 
 from collections import deque
 from collections.abc import Collection, Iterable, Sequence
@@ -95,13 +102,15 @@ _NOTHING = {"edits": [], "name": None, "other_names": None, "line": None,
 @dataclass(frozen=True)
 class Piece:
     """What a profile is told of in one call, or in as many as that needs.
-    again is whether all of it was refused to a run before, and is_remade
-    whether nothing of it waits to be taken in. cuts is how often it was cut
-    since it was refused."""
+    again is whether all of it was refused to a run before, was_late whether
+    each thing of it was late then by itself, and is_remade whether nothing of
+    it waits to be taken in. cuts is how often it was cut since it was
+    refused."""
 
     of: Whose
     things: tuple[Thing, ...]
     again: bool = False
+    was_late: bool = False
     is_remade: bool = False
     cuts: int = 0
 
@@ -117,10 +126,11 @@ class Piece:
         """How often its answer is asked for: a half's once."""
         return 1 if self.cuts else limits.ATTEMPTS
 
-    def halves(self) -> tuple["Piece", ...]:
+    def halves(self, why: str | None) -> tuple["Piece", ...]:
         """The two that are asked about in its place once it is refused, or
-        none where it is not to be cut again."""
-        if len(self.things) < 2 or \
+        none where it is not to be cut again. why is what the provider did
+        where there was no answer, or None where there was one."""
+        if len(self.things) < 2 or self.was_late and why == LATE or \
                 self.cuts == limits.CUTS and not self.again:
             return ()
         middle = (len(self.things) + 1) // 2
@@ -213,12 +223,16 @@ class _Updates:
         self._left.extend(self._to_make_again())
         self._make_all()
         self._see_to_unanswered()
+        self._left.extend(self._that_were_late())
+        self._make_all()
+        self._see_to_unanswered()
 
     def take_up(self) -> None:
         """Do what is left of the profile whose update has ended the service.
         What has no answer is asked about again in its turn."""
         self._left.extend(filter(self._running.is_counted, (
-            *self._that_take_in(), *self._to_make_again())))
+            *self._that_take_in(), *self._to_make_again(),
+            *self._that_were_late())))
         self._make_all()
 
     # What there is to ask about.
@@ -257,19 +271,35 @@ class _Updates:
                 room -= not begun
         return pieces
 
+    def _that_were_late(self) -> list[Piece]:
+        """What was late before as it was asked about by itself, that of each
+        profile together: that first which was tried longest ago, so that none
+        of it waits for ever behind the rest."""
+        waits, pieces = what_waits(self._read), []
+        refused = self._read(lambda unit: unit.refused_profiles())
+        for of in dict.fromkeys((*waits, *refused)):
+            if not any(each and each.late for each in (refused.get(of), *(
+                    thing.refusal for thing in waits.get(of, ())))):
+                continue
+            told, passed = self._owed(of, waits.get(of, ()))
+            if told.late:
+                pieces.append(_piece(
+                    of, passed, told.late, again=True, was_late=True,
+                    is_remade=not any(each.waits for each in told.late)))
+        return sorted(pieces, key=lambda piece: min(
+            each.refusal.run for each in piece.things if each.refusal))
+
     def _owed(self, of: Whose, waits: Sequence[Thing]
               ) -> tuple[owed.Owed, tuple[Thing, ...]]:
         """What a profile has still to be told, and the plans whose day has
         passed. What of it marks the profile is kept."""
         def ask(unit: Unit) -> tuple[owed.Owed, tuple[Thing, ...]]:
             told = owed.owed(unit, of, waits, self._by)
-            return told, plans_passed(unit, of, self._by, (
-                *told.unasked, *told.again, *told.left))
+            return told, plans_passed(unit, of, self._by, told.things)
 
         told, passed = self._read(ask)
-        self._marks[of] = {each.id: each for each in (
-            *passed, *told.unasked, *told.again, *told.left)
-            if each.is_changed or each.refusal}
+        self._marks[of] = {each.id: each for each in (*passed, *told.things)
+                           if each.is_changed or each.refusal}
         return told, passed
 
     # The calls.
@@ -315,8 +345,8 @@ class _Updates:
             self._store(piece, asked, answer)
         # The provider answers, and what it gave no answer about is why.
         had_none, self._unanswered = self._unanswered, {}
-        for each, _ in reversed([*chain.from_iterable(had_none.values())]):
-            self._refuse(each)
+        for each, why in reversed([*chain.from_iterable(had_none.values())]):
+            self._refuse(each, why)
 
     def _to_update(self, piece: Piece) -> ToUpdate:
         """What a call is given of what a profile is told, as much as it has
@@ -356,24 +386,25 @@ class _Updates:
         return NOT_VALID if isinstance(error, NotValid) and \
             not self._running.was_answered else None
 
-    def _refuse(self, piece: Piece) -> None:
+    def _refuse(self, piece: Piece, why: str | None = None) -> None:
         """Have what was refused asked about in halves, or say that it waits
-        where it is not cut."""
-        halves = piece.halves()
+        where it is not cut. why is as halves has it."""
+        halves = piece.halves(why)
         self._left.extendleft(reversed(halves))
         if not halves:
-            self._store(piece, None, None)
+            self._store(piece, None, None, why == LATE and (
+                piece.was_late or len(piece.things) == 1))
 
     def _cut_unanswered(self) -> bool:
         """Have what had no answer asked about in halves, where nothing else
         is left that could show whether the provider gives any. Returns
         whether there was anything to cut."""
         held = [*chain.from_iterable(self._unanswered.values())]
-        halves = [half for each, _ in held for half in each.halves()]
+        halves = [half for each, why in held for half in each.halves(why)]
         if halves:
             self._unanswered = {}
             for each, why in held:
-                if not each.halves():
+                if not each.halves(why):
                     self._unanswered.setdefault(each.of, []).append(
                         (each, why))
             self._left.extend(halves)
@@ -381,14 +412,15 @@ class _Updates:
 
     # What comes of them.
 
-    def _store(self, piece: Piece, asked: ToUpdate | None,
-               answer: Any) -> None:
+    def _store(self, piece: Piece, asked: ToUpdate | None, answer: Any,
+               late: bool = False) -> None:
         told = {each.id: each for each in piece.things}
         marks = {id: each for id, each in self._marks[piece.of].items()
                  if id not in told}
         step = piece.step(answer)
         self._running.store(step, partial(
-            self._write_refused, piece=piece) if answer is None else partial(
+            self._write_refused, piece=piece, late=late
+            ) if answer is None else partial(
             self._write, piece=piece, asked=asked, answer=answer,
             marks=marks.values()))
         self._marks[piece.of] = {**marks, **told} if answer is None else marks
@@ -425,15 +457,13 @@ class _Updates:
         if all(each.waits for each in marks):
             unit.answer_profile(of)
 
-    def _write_refused(self, unit: Unit, piece: Piece) -> None:
+    def _write_refused(self, unit: Unit, piece: Piece, late: bool) -> None:
         """Write that what was refused waits, and have it mark the profile,
         where there is one."""
         run, of = self._running.run.number, piece.of
-        unit.refuse_waiting(run, **_that_wait(piece.things))
-        last = unit.refused_profiles().get(of)
-        if not all(each.waits for each in piece.things) and not (
-                last and last.run == run):
-            unit.refuse_profile(run, of)
+        unit.refuse_waiting(run, late=late, **_that_wait(piece.things))
+        if not all(each.waits for each in piece.things):
+            unit.refuse_profile(run, of, late)
         for each in piece.things if _profile_of(unit, of) else ():
             unit.mark(of, each.source, run)
 
@@ -459,13 +489,17 @@ class _Updates:
     def _see_to_unanswered(self) -> None:
         """See to what had no answer to the end, once nothing is asked about
         any more. What was only late is refused as any other is, but where too
-        many profiles in a row had none; and else nothing is said of it.
-        Raises RunFailed where some of that did not wait already."""
+        many profiles in a row had none, by which nothing is asked about after
+        that: then it is said of what was late before alone. Raises RunFailed
+        where some of what nothing is said of did not wait already."""
         held = [*chain.from_iterable(self._unanswered.values())]
-        if not self._takes_none:
-            for each, _ in [one for one in held if one[1] == LATE]:
-                self._refuse(each)
+        hangs = self._takes_none
+        for each, _ in [one for one in held if one[1] == LATE and (
+                one[0].was_late or not hangs)]:
+            self._refuse(each, LATE)
+        if not hangs:
             held = [one for one in held if one[1] != LATE]
+            self._unanswered = {}
         if any(not each.again for each, _ in held):
             why = ", or ".join(dict.fromkeys(why for _, why in held))
             raise RunFailed(RunFailure(

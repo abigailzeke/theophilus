@@ -998,6 +998,8 @@ VERSION_7 = (
         event INTEGER UNIQUE,
         episode INTEGER UNIQUE REFERENCES episodes (id),
         first_version INTEGER NOT NULL AS (1),
+        late INTEGER NOT NULL DEFAULT 0
+            CHECK (late IN (0, 1) AND (run IS NOT NULL OR NOT late)),
         run INTEGER REFERENCES runs (id),
         tries INTEGER CHECK (tries > 0),
         provider TEXT CHECK (provider <> ''),
@@ -1051,7 +1053,8 @@ VERSION_7 = (
         run INTEGER NOT NULL REFERENCES runs (id),
         tries INTEGER NOT NULL CHECK (tries > 0),
         provider TEXT NOT NULL CHECK (provider <> ''),
-        model TEXT CHECK (model <> '')
+        model TEXT CHECK (model <> ''),
+        late INTEGER NOT NULL DEFAULT 0 CHECK (late IN (0, 1))
     ) STRICT""",
     """CREATE UNIQUE INDEX refused_profiles_once
     ON refused_profiles (entity, ifnull(other, 0))""",

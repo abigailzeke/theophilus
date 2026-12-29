@@ -445,12 +445,16 @@ class Aside:
 class Refusal:
     """What was to be decided about, and was refused to the end: by which run
     last; how often by now; and what that run called then, the provider and
-    the model, as a run has them."""
+    the model, as a run has them. late is of what a profile is to be told
+    alone: whether the last run asked about it by itself, and no answer came
+    in time, which says nothing of it. Once there is an answer about such a
+    one, how often it was refused is counted anew."""
 
     run: int
     tries: int
     provider: str
     model: str | None
+    late: bool = False
 
 
 class RefusedEpisode(NamedTuple):
@@ -887,16 +891,19 @@ class Unit(Protocol):
         ...
 
     def refuse_waiting(self, run: int, *, episodes: Collection[int] = (),
-                       events: Collection[int] = ()) -> None:
+                       events: Collection[int] = (), late: bool = False
+                       ) -> None:
         """Say that this run was refused to the end, by what it calls now,
         what a profile would have made of these, once more for each that was
-        refused before, of those that wait."""
+        refused before, of those that wait. late is as Refusal has it."""
         ...
 
-    def refuse_profile(self, run: int, whose: Whose) -> None:
+    def refuse_profile(self, run: int, whose: Whose,
+                       late: bool = False) -> None:
         """Say that this run was refused a marked profile that has nothing to
-        take in, by what it calls now, once more where it was before. It waits
-        to be made again."""
+        take in, by what it calls now, once more where another run was before.
+        It waits to be made again. late is as Refusal has it, and so is the
+        profile where anything of it was in this run."""
         ...
 
     def refused_profiles(self) -> dict[Whose, Refusal]:

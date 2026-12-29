@@ -556,16 +556,16 @@ def test_what_a_batch_was_refused_waits_until_there_is_an_answer(memory,
         unit.choose(1, "claude_code", "large")
         unit.refuse_episodes(1, 1, [1], False)
     assert _refused(database) == [
-        (1, 2, 2, True, 1, 1, "claude_code", RUN.model),
-        (2, 3, 2, True, 1, 1, "claude_code", RUN.model),
-        (3, 1, 1, False, 1, 1, "claude_code", "large")]
+        (1, 2, 2, True, 1, 1, "claude_code", RUN.model, False),
+        (2, 3, 2, True, 1, 1, "claude_code", RUN.model, False),
+        (3, 1, 1, False, 1, 1, "claude_code", "large", False)]
     _ended(database)
     with database.writing() as unit:
         unit.refuse_episodes(2, 2, [3], False)
         unit.decided_about([2, 4])
     assert _refused(database) == [
-        (2, 3, 2, False, 2, 2, "claude_code", RUN.model),
-        (3, 1, 1, False, 1, 1, "claude_code", "large")]
+        (2, 3, 2, False, 2, 2, "claude_code", RUN.model, False),
+        (3, 1, 1, False, 1, 1, "claude_code", "large", False)]
     for looked_through in (True, False):
         with database.writing() as unit:
             unit.refuse_episodes(2, 1, [1], False, looked_through)
