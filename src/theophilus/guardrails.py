@@ -7,7 +7,8 @@ the Tool server's permission tool, with the call's tool_name and input.
 Guardrails cannot tell such a request from one a program of the agent's
 sends, so no answer gives a request more than the same request from
 Claude Code would get. A subagent's request has the form of the agent's
-own and names no subagent, so it is decided as the agent's own is. A
+own and names no subagent, so it is decided as the agent's own is, but for
+a change in a module, where whose the call is counts, by the call's ID. A
 grant is made from the request's tool_name and input as received, by a
 fixed table, and never taken from the request. It is matched by equality:
 never as a pattern, and never by comparing serialised text.
@@ -19,14 +20,24 @@ A request is answered in this order:
   1. A tool of the Tool server itself: one of the tools it is told the
      agent calls unasked, the search tool, the present tool and the work
      queue's, is allowed; any other denied.
-  2. A Write or an Edit of a file under the Workspace's OUTPUTS folder,
+  2. An operation of a module, a service installed with Theophilus, by
+     what the module declares of it and never by its name: one that reads
+     alone is allowed. One that changes nothing outside the module is
+     allowed at the agent's own call while a message's turn runs, and any
+     other call of it is denied: while no turn runs, and one of a
+     subagent's or of a caller that cannot be told. Any other goes on.
+  3. A Write or an Edit of a file under the Workspace's OUTPUTS folder,
      as outputs_write decides it: allowed.
-  3. A shell request of a run started with every-shell-command on: no
-     grant answers it, and it goes on to 5 with no grant on offer.
-  4. Covered by saved grants: allowed.
-  5. A message's turn runs and fewer than WAITING_LIMIT requests wait:
+  4. A shell request of a run started with every-shell-command on: no
+     grant answers it, and it goes on to 6 with no grant on offer.
+  5. Covered by saved grants: allowed.
+  6. A message's turn runs and fewer than WAITING_LIMIT requests wait:
      put to the user, and it waits.
-  6. Otherwise: denied.
+  7. Otherwise: denied.
+
+Whose a module's change is may be waited for, until the run's stream tells
+it. No other request waits meanwhile, and the turn is looked at again
+after.
 
 A Write or an Edit is allowed under OUTPUTS only when its file_path passes
 the rule a grant's path is held to, absolute and normalised, its input
@@ -168,6 +179,7 @@ from theophilus.claude_code_tools import (
 )
 from theophilus.ports.files import OUTPUTS
 from theophilus.ports.log import Entry, Log
+from theophilus.ports.module_server import Operation
 from theophilus.user_settings import (
     Grant,
     Settings,
@@ -209,6 +221,19 @@ NOT_CALLABLE = "This tool cannot be called."
 UNREADABLE = ("This permission request could not be read, so this call was "
               "refused.")
 
+# What the Model is told of each change in a module that is refused.
+UNCHANGED = "Nothing was changed: "
+NO_CHANGE_NOW = UNCHANGED + ("no message is being answered. This can be "
+                             "changed only while you reply to one.")
+FROM_SUBAGENT = UNCHANGED + ("only the agent changes this, and a subagent "
+                             "made this call. Put what is to be changed in "
+                             "your answer to the agent.")
+UNKNOWN_CALLER = UNCHANGED + ("only the agent changes this, and who made this "
+                              "call could not be told. If you are a subagent, "
+                              "put what is to be changed in your answer to "
+                              "the agent. If you are the agent, make the call "
+                              "once more.")
+
 # The answers a waiting request takes.
 ANSWERS = ("allow", "always", "deny")
 
@@ -229,11 +254,15 @@ BY_GRANT = "grant"
 
 # Why a request was decided at once, without the user: one of the Tool
 # server's tools the agent calls unasked (allowed); another Tool server
-# tool (cannot be called); a Write or an Edit under OUTPUTS (allowed); the
-# saved grants; Guardrails stopped; an unreadable request; no message's
-# turn running; too many waiting; no time left in the turn; and RUN_ENDING.
+# tool (cannot be called); an operation of a module (allowed), or a change in
+# one that is not the agent's to make then (refused); a Write or an Edit under
+# OUTPUTS (allowed); the saved grants; Guardrails stopped; an unreadable
+# request; no message's turn running; too many waiting; no time left in the
+# turn; and RUN_ENDING.
 OWN_TOOL = "own_tool"
 NOT_CALLABLE_TOOL = "not_callable"
+MODULE_CALL = "module"
+MODULE_REFUSED = "module_refused"
 OUTPUTS_WRITE = "outputs"
 BY_GRANT_AT_ONCE = "grant"
 STOPPED = "stopped"
@@ -241,9 +270,9 @@ UNREADABLE_REQUEST = "unreadable"
 NO_TURN_RUNNING = "no_turn"
 TOO_MANY_WAITING = "too_many"
 NO_TIME_LEFT = "timed_out"
-DECIDED_BY = (OWN_TOOL, NOT_CALLABLE_TOOL, OUTPUTS_WRITE, BY_GRANT_AT_ONCE,
-              STOPPED, UNREADABLE_REQUEST, NO_TURN_RUNNING, TOO_MANY_WAITING,
-              NO_TIME_LEFT, RUN_ENDING)
+DECIDED_BY = (OWN_TOOL, NOT_CALLABLE_TOOL, MODULE_CALL, MODULE_REFUSED,
+              OUTPUTS_WRITE, BY_GRANT_AT_ONCE, STOPPED, UNREADABLE_REQUEST,
+              NO_TURN_RUNNING, TOO_MANY_WAITING, NO_TIME_LEFT, RUN_ENDING)
 
 # The tools whose write outputs_write may allow.
 WRITING_TOOLS = frozenset({WRITE, EDIT})
@@ -408,6 +437,10 @@ class Guardrails:
     own_tools is the prefix of the Tool server's tools' full names, such as
     "mcp__theophilus__". unasked is the full names of the Tool server's
     tools the agent calls unasked, each one of its own.
+    operation gives a module's operation by its full name, as the latest
+    message's run found it, or None for any other tool; and agents_own whether
+    a call is the agent's own, by its ID: False for a subagent's, and None
+    where it cannot be told. That may wait for the run's stream.
     workspace is the Workspace, whose OUTPUTS folder a Write or an Edit is
     allowed in unasked; with None, no Write or Edit is allowed so.
     turn_limit is the seconds a message's turn may take, and margin how
@@ -419,6 +452,10 @@ class Guardrails:
 
     def __init__(self, settings: UserSettings, *, own_tools: str,
                  unasked: Iterable[str], turn_limit: float,
+                 operation: Callable[[str], Operation | None] =
+                 lambda tool: None,
+                 agents_own: Callable[[str | None], bool | None] =
+                 lambda call: None,
                  margin: float = TURN_MARGIN,
                  waiting_limit: int = WAITING_LIMIT,
                  watcher_queue: int = WATCHER_QUEUE,
@@ -438,6 +475,8 @@ class Guardrails:
         self.settings = settings
         self.own_tools = own_tools
         self.unasked = unasked
+        self.operation = operation
+        self.agents_own = agents_own
         self.workspace = None if workspace is None else os.fspath(workspace)
         self.turn_limit = turn_limit
         self.margin = margin
@@ -531,8 +570,9 @@ class Guardrails:
         """Decide a permission request as received: at once, or by putting
         it to the user.
 
-        Returns what the permission tool waits on. tool_use_id is never
-        used: nothing is routed by it."""
+        Returns what the permission tool waits on. tool_use_id, the call's
+        ID, says whose a change in a module is, and nothing else is decided
+        by it."""
         with self._lock:
             if (refused := self._refused()) is not None:
                 return refused
@@ -546,6 +586,11 @@ class Guardrails:
             if tool_name in self.unasked:
                 return Decided(allow(), OWN_TOOL)
             return Decided(deny(NOT_CALLABLE), NOT_CALLABLE_TOOL)
+        operation = self.operation(tool_name)
+        if operation is not None and operation.reads:
+            return Decided(allow(), MODULE_CALL)
+        if operation is not None and operation.closed:
+            return self._change(tool_use_id)
         if self.workspace is not None and \
                 outputs_write(tool_name, input, self.workspace):
             return Decided(allow(), OUTPUTS_WRITE)
@@ -688,6 +733,28 @@ class Guardrails:
             self._withdraw_all(STOPPING, ENDED)
 
     # Within.
+
+    def _change(self, call: Any) -> Decided:
+        """Decide a call that changes something in a module alone, by the
+        call's ID."""
+        if (refused := self._no_change()) is not None:
+            return refused
+        # This may wait, and holds no lock, so that no other request does.
+        own = self.agents_own(call if isinstance(call, str) else None)
+        if (refused := self._no_change()) is not None:
+            return refused
+        if own is True:
+            return Decided(allow(), MODULE_CALL)
+        return Decided(deny(UNKNOWN_CALLER if own is None
+                            else FROM_SUBAGENT), MODULE_REFUSED)
+
+    def _no_change(self) -> Decided | None:
+        """The refusal of any change in a module there is now, whoever makes
+        it, or None."""
+        with self._lock:
+            if (refused := self._refused()) is None and self._closes is None:
+                return Decided(deny(NO_CHANGE_NOW), NO_TURN_RUNNING)
+            return refused
 
     def _refused(self) -> Decided | None:
         """The refusal of any request there is now, whatever covers it, or

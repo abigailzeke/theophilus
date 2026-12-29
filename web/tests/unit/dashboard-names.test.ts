@@ -304,7 +304,7 @@ function saidOfOne(given) {
 
 describe('the App', () => {
   it('names no panel the server ships, and no tool', () => {
-    expect([NAMES.length > 7, KINDS]).toEqual([true, ['built-in', 'own', 'connection', 'account']])
+    expect([NAMES.length > 7, KINDS]).toEqual([true, ['built-in', 'own', 'module', 'connection', 'account']])
     expect(saidOfOne(SRC)).toEqual([])
   })
 

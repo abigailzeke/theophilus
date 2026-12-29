@@ -241,8 +241,8 @@ describe('what is not shown', () => {
 
   it('stands under a heading for each kind of tool, in the registry’s order, those of the server’s own under Theophilus, and a tool of no kind known here last, under its own; each by title', async () => {
     const of = (kind: string | null, title: string, tool: string | null = 'xtool') => unheard({ kind, title, tool, shown: false })
-    const it = await given({ panels: [of('xkind', 'xe'), of('own', 'xd'), of(null, 'xc', null), of('built-in', 'xb'), of('account', 'xz'), of('account', 'xa'), of('connection', 'xf')], arranging: true })
-    expect(groups(it)).toEqual([['Account connectors 2', 'xa', 'xz'], ['Connections 1', 'xf'], ['Built-in tools 1', 'xb'], ['Theophilus 2', 'xc', 'xd'], ['Other tools 1', 'xe']])
+    const it = await given({ panels: [of('xkind', 'xe'), of('own', 'xd'), of(null, 'xc', null), of('built-in', 'xb'), of('account', 'xz'), of('account', 'xa'), of('module', 'xm'), of('connection', 'xf')], arranging: true })
+    expect(groups(it)).toEqual([['Installed services 1', 'xm'], ['Account connectors 2', 'xa', 'xz'], ['Connections 1', 'xf'], ['Built-in tools 1', 'xb'], ['Theophilus 2', 'xc', 'xd'], ['Other tools 1', 'xe']])
   })
 
   // Which is so of every panel, so that none is asked which it is.

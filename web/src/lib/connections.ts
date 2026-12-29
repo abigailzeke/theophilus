@@ -22,11 +22,13 @@ export interface Summary {
 }
 
 // A user-added server, with the names of a program's environment
-// variables.
+// variables, and why no run of the agent has it, by the server's word, or null
+// for one that a run has.
 export interface OwnServer extends Summary {
   name: string
   kind: 'program' | 'url' | null
   env: string[]
+  leftOut: string | null
 }
 
 // A server found in Claude Code's own configuration, which can be copied.
@@ -48,7 +50,7 @@ export interface ConnectionsState {
 export interface SeenServer {
   name: string
   status: string | null
-  from: 'tool_server' | 'server_list' | 'account' | 'other'
+  from: 'tool_server' | 'module' | 'server_list' | 'account' | 'other'
   // Tool names as the server gives them, or null when the run reported
   // none.
   tools: string[] | null
@@ -85,7 +87,7 @@ export function shapeConnections(raw: unknown): ConnectionsState | null {
     const server = object(each)
     const name = text(server?.name)
     if (!server || name === null) continue
-    servers.push({ name, kind: kindOf(server.kind), ...summary(server), env: texts(server.env) })
+    servers.push({ name, kind: kindOf(server.kind), ...summary(server), env: texts(server.env), leftOut: text(server.left_out) })
   }
   let found: FoundServer[] | null = null
   if (Array.isArray(given.found)) {
@@ -105,7 +107,7 @@ export function shapeConnections(raw: unknown): ConnectionsState | null {
   }
 }
 
-const FROM = new Set(['tool_server', 'server_list', 'account', 'other'])
+const FROM = new Set(['tool_server', 'module', 'server_list', 'account', 'other'])
 
 export function shapeSeen(raw: unknown): Seen | null {
   const given = object(raw)

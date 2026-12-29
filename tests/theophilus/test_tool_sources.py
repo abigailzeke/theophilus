@@ -1,5 +1,5 @@
 """The tool registry's sources (theophilus.tool_sources): what each part
-that knows of tools tells, in the registry's words, and what the four tell
+that knows of tools tells, in the registry's words, and what they tell
 together. The servers' names are made up."""
 
 import json
@@ -22,6 +22,7 @@ from theophilus.tool_registry import (
     CONNECTION,
     DISABLED,
     FAILED,
+    MODULE,
     NEEDS_SIGN_IN,
     NOT_SEEN,
     OWN,
@@ -34,6 +35,7 @@ from theophilus.tool_sources import (
     built_in,
     connections,
     last_run,
+    modules,
     own,
     unseen,
 )
@@ -97,6 +99,52 @@ def test_a_connection_that_every_run_leaves_out_is_not_registered(name):
     assert name_problem(name) is not None
     assert [entry.title for entry in connections([name, "fares"])] == [
         "fares"]
+
+
+def test_a_connection_with_a_modules_id_is_not_registered():
+    assert [entry.title for entry in connections(
+        ["lamp.oil", "LAMP_oil", "fares"], ("Lamp.oil",))] == ["fares"]
+
+
+# The modules.
+
+
+def test_a_module_is_one_entry_by_its_id_and_its_title():
+    assert modules([("lamp.oil", "Lamp Oil"), ("wick", "The wick")]) == (
+        Entry("module:lamp.oil", MODULE, "Lamp Oil"),
+        Entry("module:wick", MODULE, "The wick"))
+
+
+def test_a_module_that_the_last_look_missed_has_failed_whatever_a_run_said():
+    titles = [("lamp", "Lamp"), ("wick", "Wick")]
+    named = {"name": "lamp", "status": "connected", "from": "module",
+             "tools": ["fill"]}
+
+    def read(missed):
+        registry = ToolRegistry((
+            lambda: modules(titles, missed),
+            lambda: last_run([named], {"module": MODULE})))
+        return [(entry.title, entry.state) for entry in registry.read()]
+    assert read(()) == [("Lamp", CONNECTED), ("Wick", NOT_SEEN)]
+    assert read(("lamp",)) == [("Lamp", FAILED), ("Wick", NOT_SEEN)]
+
+
+def test_what_a_run_said_of_a_module_gives_its_tools():
+    registry = ToolRegistry((
+        lambda: modules([("lamp.oil", "Lamp Oil")]),
+        lambda: last_run([{
+            "name": "lamp.oil", "status": "connected", "from": "module",
+            "tools": ["fill"]}], {"module": MODULE})))
+    [entry] = registry.read()
+    assert entry == Entry("module:lamp.oil", MODULE, "Lamp Oil", CONNECTED,
+                          (Tool("fill", "mcp__lamp_oil__fill"),))
+
+
+def test_a_module_that_is_no_longer_installed_is_no_tool():
+    assert unseen("module:lamp") is None
+    assert ToolRegistry((lambda: last_run([{
+        "name": "lamp", "status": "connected", "from": "module",
+        "tools": []}], {"module": MODULE}),)).read() == ()
 
 
 def test_nothing_else_of_a_connection_reaches_an_entry(tmp_path):

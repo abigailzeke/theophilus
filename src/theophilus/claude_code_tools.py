@@ -1,11 +1,12 @@
 """Claude Code's names for tools, and its rule for an MCP server's name.
 
 The Claude Code adapter, Guardrails, the log's recording, User settings,
-Connections, the tool registry's sources, what the agent is told of its ended
-replies and the composition root read tools by these names. A second provider
-replaces this module."""
+Connections, the tool registry's sources, the list of the modules, what the
+agent is told of its ended replies and the composition root read tools by
+these names. A second provider replaces this module."""
 
 import re
+from collections.abc import Collection
 
 # The built-in tools, by Claude Code's names.
 READ = "Read"
@@ -57,7 +58,8 @@ CONNECTOR_PREFIX = "claude.ai"
 
 # Claude Code names a tool of an MCP server mcp__<server>__<tool>, with
 # every character of the server's name outside A-Z, a-z, 0-9, "_" and "-"
-# made "_" (code.claude.com/docs/en/mcp).
+# made "_" (code.claude.com/docs/en/mcp), and of the tool's own name too, as
+# a run of Claude Code 2.1.357 had it.
 MCP_PREFIX = "mcp__"
 SEPARATOR = "__"
 NOT_IN_A_TOOL = re.compile(r"[^A-Za-z0-9_-]")
@@ -72,13 +74,15 @@ PLAIN_MCP_TOOL = re.compile(r"mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+")
 NO_NAME = "no_name"
 NAMED_LIKE_A_CONNECTOR = "named_like_a_connector"
 NAMED_LIKE_THE_TOOL_SERVER = "named_like_the_tool_server"
+NAMED_LIKE_A_MODULE = "named_like_a_module"
 NAMED_WITH_TWO_UNDERSCORES = "named_with_two_underscores"
 
 
-def tool_name_of(server: str) -> str:
-    """Returns a server's name as Claude Code writes it in its tools'
-    names: every character outside A-Z, a-z, 0-9, "_" and "-" made "_"."""
-    return NOT_IN_A_TOOL.sub("_", server)
+def tool_name_of(name: str) -> str:
+    """Returns the name of a server, or that of a tool of one, as Claude Code
+    writes it in the tool's full name: every character outside A-Z, a-z, 0-9,
+    "_" and "-" made "_"."""
+    return NOT_IN_A_TOOL.sub("_", name)
 
 
 def tool_prefix(server: str) -> str:
@@ -86,8 +90,19 @@ def tool_prefix(server: str) -> str:
     return f"{MCP_PREFIX}{tool_name_of(server)}{SEPARATOR}"
 
 
-def name_problem(name: object) -> str | None:
+def one_server(name: str, other: str) -> bool:
+    """Whether two servers' names are one: trimmed and in any case, as they
+    are written or as tool_name_of folds them, since the tools of two whose
+    folded names are one share their names."""
+    return any(
+        fold(name.strip()).casefold() == fold(other.strip()).casefold()
+        for fold in (str, tool_name_of))
+
+
+def name_problem(name: object, reserved: Collection[str] = ()) -> str | None:
     """Returns why a server of the user's may not be named name, or None.
+    reserved holds the IDs of the modules, the services installed with
+    Theophilus.
 
     A name that is not text, or is blank once trimmed, is no name. Any
     other name is compared trimmed and in any case, and also as
@@ -95,7 +110,8 @@ def name_problem(name: object) -> str | None:
     take the place of the account's connector of that name, holding the
     run waiting for the connector it put aside, and its tools would take
     the connector's tools' names. A name that is TOOL_SERVER would take
-    the Tool server's place in the run's MCP configuration. A folded name
+    the Tool server's place in the run's MCP configuration, and one that is
+    a module's ID that module's. A folded name
     that holds SEPARATOR makes tool names that do not say where the
     server's name ends: a run of Claude Code 2.1.337 kept one tool of two
     that shared a full name, of servers "q" and "q__w"."""
@@ -106,9 +122,10 @@ def name_problem(name: object) -> str | None:
     if trimmed.startswith(CONNECTOR_PREFIX.casefold()) or \
             folded.startswith(tool_name_of(CONNECTOR_PREFIX).casefold()):
         return NAMED_LIKE_A_CONNECTOR
-    if trimmed == TOOL_SERVER.casefold() or \
-            folded == tool_name_of(TOOL_SERVER).casefold():
+    if one_server(name, TOOL_SERVER):
         return NAMED_LIKE_THE_TOOL_SERVER
+    if any(one_server(name, id) for id in reserved):
+        return NAMED_LIKE_A_MODULE
     if SEPARATOR in folded:
         return NAMED_WITH_TWO_UNDERSCORES
     return None

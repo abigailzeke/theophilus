@@ -5,19 +5,25 @@
 Nothing of the real Mac is touched. Each test runs the install, its update
 or the removal against a home folder of its own, in a temporary folder,
 with a Recorder as its System. The Recorder records every command, answers
-launchctl, the login shell, Claude Code and npm itself, and runs plutil,
-python -m venv and pip for real against the temporary folder. Any other
-command fails the test.
+launchctl, the login shell, Claude Code and npm itself, runs a stand-in for
+each service's check, and runs plutil, python -m venv and pip for real against
+the temporary folder. Any other command fails the test.
 
 plutil comes with macOS alone. Where it is missing the Recorder checks a
 launch agent itself, by Python's own reader of property lists, and the test
 of plutil's own answer is skipped.
 
 pip has no network here. It builds and installs offline from the folder
-that THEOPHILUS_WHEELHOUSE names, which holds the wheels of hatchling, the
-packages hatchling needs, and sqlcipher3 for this Python. Without that
-folder the Recorder answers pip itself, and the tests that need the real
-program are skipped.
+that THEOPHILUS_WHEELHOUSE names, which holds the wheels for this Python of
+every package of the two lists that an install takes, as this fills it:
+
+  pip download --require-hashes --only-binary :all: --dest <folder> \
+      -r deploy/requirements.txt -r deploy/build-requirements.txt
+
+A list is installed for real only where a test asks for the real program,
+since it takes some seconds; for any other the Recorder answers that it was.
+Without that folder the Recorder answers pip itself, and the tests that need
+the real program are skipped.
 
 This module has a name of its own, and conftest.py beside it holds only
 the fixtures, since tests/theophilus has a conftest.py too, and a test that
@@ -26,15 +32,18 @@ imported from conftest would get whichever was imported first."""
 import json
 import os
 import plistlib
+import re
 import shutil
 import stat
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from xml.parsers.expat import ExpatError
 
 import pytest
+from packaging.requirements import Requirement
 
 REPO = Path(__file__).resolve().parents[2]
 DEPLOY = str(REPO / "deploy" / "mac")
@@ -66,6 +75,7 @@ class Command:
     cwd: str | None
     probe: bool
     detached: bool = False
+    timeout: float | None = None
 
     @property
     def kind(self) -> str:
@@ -89,9 +99,16 @@ def kind(argv: list[str]) -> str:
         return "npm " + " ".join(argv[1:])
     if argv[1:3] == ["-m", "venv"]:
         return "venv"
-    if argv[1:3] == ["-m", "pip"]:
-        return f"pip {argv[3]}"
+    if argv[1:4] == ["-I", "-m", "pip"]:
+        return f"pip {argv[4]}" + (" to build" if "--target" in argv else "")
+    if argv[1:3] == ["-I", "-m"]:
+        return " ".join(argv[3:])
     return "unknown: " + " ".join(argv)
+
+
+# A stand-in for a service's check: says its one line, and exits with a code.
+CHECK = "import sys; print(sys.argv[1], file=sys.stderr); " \
+    "sys.exit(int(sys.argv[2]))"
 
 
 def service_text(label: str, path: str) -> str:
@@ -112,7 +129,8 @@ class Recorder(deployment.System):
                  fail: dict | None = None, consents: dict | None = None,
                  wheel: Path | None = None, real_wheel: bool = False,
                  shell_extra: tuple = (), locales: tuple = LOCALES,
-                 other_folders: tuple = (), machine: str = "arm64"):
+                 other_folders: tuple = (), machine: str = "arm64",
+                 checks: dict | None = None, keeps: dict | None = None):
         super().__init__(home=home, environ=dict(os.environ))
         self.commands: list[Command] = []
         self.said: list[str] = []
@@ -138,6 +156,13 @@ class Recorder(deployment.System):
         self.locales = list(locales)
         self.other_folders = [Path(folder) for folder in other_folders]
         self.processor = machine
+        # What each service's check says, by its package: a code and a line
+        # for each try, the last of them for every try after it.
+        self.checks = {package: list(said)
+                       for package, said in (checks or {}).items()}
+        # What each service says that it keeps, by its package, None for one
+        # that does not say. One that is not here says a sentence made up.
+        self.kept = dict(keeps or {})
         # A clock of its own, which goes forward only when the install
         # sleeps, so that a wait that never ends ends at once.
         self.clock = 0.0
@@ -192,7 +217,7 @@ class Recorder(deployment.System):
         argv = [str(part) for part in command]
         recorded = Command(argv, None if env is None else dict(env),
                            None if cwd is None else str(cwd), probe,
-                           detached)
+                           detached, timeout)
         self.commands.append(recorded)
         what = recorded.kind
         if what in self.fail:
@@ -240,14 +265,18 @@ class Recorder(deployment.System):
             return deployment.Done(0)
         if what == "venv":
             return self.really(argv, env, cwd)
-        if what in ("plutil local.theophilus.plist",
-                    "plutil local.theophilus.awake.plist",
-                    "plutil local.theophilus.consents.plist"):
+        if what.startswith("plutil local.theophilus."):
             return self.plutil(argv, env, cwd)
+        if what in [f"{service.package} check"
+                    for service in deployment.SERVICES]:
+            return self.check(argv[3], env)
+        if what in [f"{service.package} keeps"
+                    for service in deployment.SERVICES]:
+            return self.keeps(argv[3], env)
         if what == "pip wheel":
             return self.pip_wheel(argv, env, cwd)
-        if what == "pip install":
-            if WHEELHOUSE is None:
+        if what in ("pip install", "pip install to build"):
+            if WHEELHOUSE is None or "-r" in argv and not self.real_wheel:
                 return deployment.Done(0)
             return self.really(argv, self.offline(env), cwd)
         raise AssertionError(f"the install ran a command no test expects: "
@@ -266,6 +295,17 @@ class Recorder(deployment.System):
         except (OSError, plistlib.InvalidFileException, ExpatError) as error:
             return deployment.Done(1, "", str(error))
         return deployment.Done(0)
+
+    def check(self, package, env):
+        said = self.checks.get(package) or [(0, f"{package} answers.")]
+        code, line = said.pop(0) if len(said) > 1 else said[0]
+        return self.really([sys.executable, "-I", "-c", CHECK, line,
+                            str(code)], env, None)
+
+    def keeps(self, package, env):
+        said = self.kept.get(package, f"What {package} keeps.")
+        return deployment.Done(1, "", "it does not say") if said is None \
+            else deployment.Done(0, f"{said}\n")
 
     def offline(self, env):
         return {**(env if env is not None else self.environ),
@@ -329,6 +369,52 @@ class Recorder(deployment.System):
         return [command for command in self.commands if not command.probe]
 
 
+class Launching(Recorder):
+    """A Recorder that starts one service for real, as launchd would by its
+    launch agent, and runs its own commands. What it started is ended by
+    stop."""
+
+    def __init__(self, home, service, **given):
+        super().__init__(home, **given)
+        self.plist = str(deployment.Paths(home).plist(service.label))
+        self.process = None
+
+    def launchctl(self, argv):
+        done = super().launchctl(argv)
+        if argv[1] == "bootstrap" and argv[3] == self.plist:
+            self.start()
+        return done
+
+    def start(self):
+        with open(self.plist, "rb") as file:
+            agent = plistlib.load(file)
+        with open(agent["StandardErrorPath"], "ab") as log:
+            self.process = subprocess.Popen(
+                agent["ProgramArguments"], stdout=log, stderr=log,
+                env=agent["EnvironmentVariables"])
+
+    def stop(self) -> int | None:
+        """The code that the service ended with, none where none runs."""
+        if self.process is None:
+            return None
+        self.process.terminate()
+        code, self.process = self.process.wait(timeout=30), None
+        return code
+
+    def check(self, package, env):
+        return self.really([str(deployment.Paths(self.home).python), "-I",
+                            "-m", package, "check"], env, None)
+
+    def keeps(self, package, env):
+        return self.really([str(deployment.Paths(self.home).python), "-I",
+                            "-m", package, "keeps"], env, None)
+
+    def sleep(self, seconds):
+        super().sleep(seconds)
+        if self.process is not None:
+            time.sleep(0.2)
+
+
 class DryRecorder(deployment.DryRun, Recorder):
     """A dry run, with the Recorder's answers to the commands it runs:
     only the probes reach the Recorder."""
@@ -354,16 +440,42 @@ def make_home(tmp_path: Path) -> Path:
     return home
 
 
+def locked(name: str) -> list[tuple[Requirement, list[str]]]:
+    """The entries of a list of deploy/, each as pip reads it, with its
+    hashes."""
+    listed = (REPO / "deploy" / name).read_text()
+    entries = re.sub(r"^#.*\n", "", listed, flags=re.M).replace(
+        " \\\n", " ").splitlines()
+    return [(Requirement(entry.partition(" --hash=")[0]),
+             re.findall(r"--hash=(\S+)", entry)) for entry in entries]
+
+
+def versions_for(listed: list[tuple[Requirement, list[str]]],
+                 markers: dict[str, str] | None = None) -> dict[str, str]:
+    """The version of each package that a list names for a machine, by what a
+    marker reads of it; for this one, where nothing is given. Fails for a
+    package that is named for it at two."""
+    named = [(each.name, str(each.specifier).removeprefix("=="))
+             for each, _ in listed
+             if each.marker is None or each.marker.evaluate(markers)]
+    versions = dict(named)
+    assert len(versions) == len(named), (named, markers)
+    return versions
+
+
 def copy_repository(into: Path, built: bool) -> Path:
     """A copy of the repository as a user has one: the project, its
-    sources and the App's source with its lockfile, with the App's built
-    files when built."""
+    sources, the lists of its packages and the App's source with its
+    lockfile, with the App's built files when built."""
     copy = into / "copy of theophilus"
     copy.mkdir()
     for name in ("pyproject.toml", "README.md", ".gitignore"):
         shutil.copyfile(REPO / name, copy / name)
     ignore = shutil.ignore_patterns("__pycache__", "app_files")
     shutil.copytree(REPO / "src", copy / "src", ignore=ignore)
+    (copy / "deploy").mkdir()
+    for name in ("requirements.txt", "build-requirements.txt"):
+        shutil.copyfile(REPO / "deploy" / name, copy / "deploy" / name)
     (copy / "web").mkdir()
     for name in ("package.json", "package-lock.json"):
         shutil.copyfile(REPO / "web" / name, copy / "web" / name)
@@ -429,6 +541,14 @@ def remove(system, *flags) -> int:
     return deployment.remove_main(["--defaults", *flags], system=system)
 
 
+def running(home: Path) -> dict:
+    """launchd's loaded agents once an install has started them."""
+    paths = deployment.Paths(home)
+    return {label: str(paths.plist(label)) for label in (
+        deployment.LABEL, deployment.AWAKE_LABEL,
+        *(service.label for service in deployment.SERVICES))}
+
+
 def put_data(home: Path, workspace: Path | None = None) -> list[Path]:
     """What a Theophilus that has run keeps, and the Workspace with the
     agent's files in it; gives the places, each to be kept byte for
@@ -450,13 +570,17 @@ def put_data(home: Path, workspace: Path | None = None) -> list[Path]:
         workspace / "Florence.md": b"# Five days in Florence\n",
         workspace / ".claude" / "settings.json": b"{}",
     }
+    services = [paths.kept_by(service) for service in deployment.SERVICES]
+    for folder in services:
+        files[folder / "store.db"] = bytes(range(254)) * 8
+        files[folder / "keys" / "store.key"] = b"ef" * 32
     for path, content in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
     paths.key_file.chmod(0o600)
     paths.conversation_key_file.chmod(0o600)
     return [paths.settings, paths.memory, paths.conversation, paths.key_dir,
-            paths.log, paths.printed, paths.provider, workspace]
+            paths.log, paths.printed, paths.provider, workspace, *services]
 
 
 def snapshot(*places: Path) -> dict:

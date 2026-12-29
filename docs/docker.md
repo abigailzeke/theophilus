@@ -1,6 +1,6 @@
 # Install with Docker
 
-Theophilus runs in one container, with the agent inside it. The agent has no access to the machine's own files.
+Theophilus runs in one container, with the agent inside it, and [Hudson](hudson.md), a second service, in another. The agent has no access to the machine's own files.
 
 **Requirements:** macOS or Linux, Git, Docker with Compose v2, and a Claude subscription that includes Claude Code. Docker on Windows is untested.
 
@@ -13,7 +13,7 @@ Theophilus runs in one container, with the agent inside it. The agent has no acc
    cd theophilus
    ```
 
-2. Build the image and start the container. The first build takes a few minutes. To change the port, the time zone or the accepted addresses, set them first, as [Configuration](#configuration) describes.
+2. Build the image and start the containers, Theophilus's and Hudson's. The first build takes a few minutes. To change the port, the time zone or the accepted addresses, set them first, as [Configuration](#configuration) describes.
 
    ```sh
    docker compose -f deploy/docker/compose.yaml up -d --build
@@ -37,39 +37,41 @@ The address in that output, `http://0.0.0.0:8642`, is the one the server listens
 
 ## Configuration
 
-Set a variable in the shell before `up`, or as a line such as `THEOPHILUS_PORT=8650` in `deploy/docker/.env`, which Git ignores.
+Set a variable in the shell before `up`, or as a line such as `TZ=Europe/London` in `deploy/docker/.env`, which Git ignores.
 
 | Variable | Default | Description |
 |---|---|---|
 | `THEOPHILUS_PORT` | `8642` | The port the App is served on. |
-| `TZ` | `Etc/UTC` | The time zone of the memory's days, for example `Europe/London`. |
+| `TZ` | `Etc/UTC` | Your own time zone, for example `Europe/London`, by which the memory counts days and the agent writes the time of a plan. |
 | `THEOPHILUS_HOSTS` | none | Other addresses the server accepts, separated by commas, for [access from a phone](phone.md). Each is what the browser shows after `https://`: the host with its port, or the host alone on port 443. |
 
-If another program is using port 8642, the container fails to start with `address already in use`. Set `THEOPHILUS_PORT` and run step 2 again.
+If another program is using port 8642, Theophilus's container fails to start with `address already in use`. Set `THEOPHILUS_PORT` and run step 2 again.
 
-Every clone of the repository uses the Compose project name `theophilus`, so a command run from a second clone on the same machine acts on the first one's container and data. To keep two copies apart, set another `THEOPHILUS_PORT` for the second, and add `-p` and another project name to each of its `docker compose` commands, as in `docker compose -p theophilus-2 -f deploy/docker/compose.yaml up -d --build`.
+Every clone of the repository uses the Compose project name `theophilus`, so a command run from a second clone on the same machine acts on the first one's containers and data. To keep two copies apart, set another `THEOPHILUS_PORT` for the second, and add `-p` and another project name to each of its `docker compose` commands, as in `docker compose -p theophilus-2 -f deploy/docker/compose.yaml up -d --build`.
 
 ## Data
 
-Data is kept in three named volumes. Docker lists each with the project name before it, as in `theophilus_theophilus-data`.
+Data is kept in five named volumes. Docker lists each with the project name before it, as in `theophilus_theophilus-data`.
 
 | Volume | Contents |
 |---|---|
 | `theophilus-data` | The memory and the conversation, each with its key, the settings and saved permissions, the dashboard's layout, the agent's questions, its photo, the latest weekly usage, and the log. |
 | `theophilus-sign-in` | Claude Code's own files: its sign-in and the records of its runs. Theophilus stores no credentials itself, except the environment variables of the MCP servers you add, in its settings. |
 | `theophilus-workspace` | The Workspace, the agent's folder. The files you send are under `uploads/`, and those the agent makes for you under `outputs/`. |
+| `hudson-data` | What Hudson keeps, in one file, with its key. Hudson's container alone has it. |
+| `hudson-clients` | The keys of Hudson's two clients, the agent's and Theophilus's own. Theophilus's container can read both. |
 
-The memory and the conversation are encrypted. Everything else is not. The volumes are not backed up, and a memory without its key cannot be recovered.
+The memory, the conversation and what Hudson keeps are encrypted, each under its own key. Everything else is not. The volumes are not backed up, and neither a memory without its key nor what Hudson keeps without its own can be recovered. A command [copies what Hudson keeps](hudson.md#back-up-and-restore).
 
 ## Stop
 
-Stop the container, and keep the data. The same command with `up -d` in place of `down` starts it again.
+Stop the containers, and keep the data. The same command with `up -d` in place of `down` starts them again.
 
 ```sh
 docker compose -f deploy/docker/compose.yaml down
 ```
 
-Unless it is stopped, Docker restarts the container whenever Docker starts.
+Unless they are stopped, Docker restarts the containers whenever Docker starts.
 
 ## Update
 
@@ -83,6 +85,10 @@ docker compose -f deploy/docker/compose.yaml up -d --build
 - From a version before 0.3.0, the first start copies the conversation out of the memory into an encrypted file of its own, `conversation/conversation.db` in `theophilus-data`, and leaves the memory as it was.
 - From version 0.1.5 or earlier, the first start also upgrades the memory, which those versions then cannot open. It keeps a copy of the memory as it was, encrypted with the same key, beside it: `memory/palace.db.version-4-copy`.
 - An App left open in a browser shows the old screens until it is reloaded.
+
+## Go back to a version before 0.4.0
+
+A version before 0.4.0 has no Hudson. To go back to one, add `--remove-orphans` to the command of step 2. It removes Hudson's container, which would otherwise keep running, and keeps its volumes.
 
 ## Go back to version 0.2.5
 
@@ -102,7 +108,7 @@ An iPhone's home screen icon added on version 0.2.6 or later leaves the message 
 
 ## Uninstall
 
-Sign out, and remove the container, the image and all three volumes. This deletes the memory, the conversation and the Workspace.
+Sign out, and remove the containers, the images and all five volumes. This deletes the memory, the conversation, what Hudson keeps and the Workspace.
 
 ```sh
 docker compose -f deploy/docker/compose.yaml exec theophilus claude auth logout
@@ -111,7 +117,7 @@ docker compose -f deploy/docker/compose.yaml down --volumes --rmi local
 
 ## Limitations
 
-- The server and the agent share one account in the container, `theo`. The memory, the conversation, their keys, the settings and the log are within the agent's reach.
+- The server and the agent share one account in the container, `theo`. The memory, the conversation, their keys, the settings and the log are within the agent's reach. Hudson's file and the key it is encrypted under are not, but the agent can read the keys of Hudson's two clients, its own and Theophilus's, and with its own can read and change what Hudson keeps.
 - The App has no authentication. The port is published on the machine's loopback address only, where any local program can reach it.
 - A file opens by its path in the Workspace. Once moved or removed, it stays in the conversation by its name and no longer opens.
 - A file that was uploaded and never sent is removed once it is more than 24 hours old. The files you sent stay under `uploads/`, as may one whose message was refused, and are yours to remove.

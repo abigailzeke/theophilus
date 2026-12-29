@@ -23,22 +23,26 @@ changes, through User settings.
 
 A server's name is refused for whatever claude_code_tools.name_problem
 finds in it, the rule by which the provider's adapter leaves a server out
-of a run: no name, a name like a connector's or the Tool server's, or
-"__" once folded. It must also differ from every other server's in the
-list, trimmed and in any case. It is 1 to NAME_LENGTH letters, digits,
-hyphens and underscores, the characters Claude Code's own server names
-use, so a tool of it is named mcp__<name>__<tool> exactly as written.
+of a run: no name, a name like a connector's or the Tool server's, one that
+is the ID of a module, a service installed with Theophilus, or "__" once
+folded. A server of the list is shown with whatever keeps it out so, as one
+that was there before a module with its name. A new one's name must also
+differ from every other server's in the list, trimmed and in any case. It is
+1 to NAME_LENGTH letters, digits, hyphens and underscores, the characters
+Claude Code's own server names use, so a tool of it is named
+mcp__<name>__<tool> exactly as written.
 Every refusal is a ConnectionRefused, with its kind, the field it is
 about, and one sentence that never holds the input."""
 
 import re
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
 from theophilus.claude_code_tools import (
     NAMED_LIKE_A_CONNECTOR,
+    NAMED_LIKE_A_MODULE,
     NAMED_LIKE_THE_TOOL_SERVER,
     NAMED_WITH_TWO_UNDERSCORES,
     NO_NAME,
@@ -86,6 +90,8 @@ TOLD = {
                                "account’s connectors."),
     "name_tool_server": ("name", "The name “theophilus” is reserved for "
                                  "Theophilus’s own tools."),
+    "name_module": ("name", "This name is reserved for a service installed "
+                            "with Theophilus."),
     "name_underscores": ("name", "A name cannot contain two underscores in "
                                  "a row."),
     "name_form": ("name", f"A name is 1 to {NAME_LENGTH} letters, digits, "
@@ -110,6 +116,7 @@ TOLD = {
 NAME_PROBLEMS = {NO_NAME: "name_missing",
                  NAMED_LIKE_A_CONNECTOR: "name_connector",
                  NAMED_LIKE_THE_TOOL_SERVER: "name_tool_server",
+                 NAMED_LIKE_A_MODULE: "name_module",
                  NAMED_WITH_TWO_UNDERSCORES: "name_underscores"}
 
 
@@ -205,15 +212,18 @@ class Connections:
 
     found, if given, returns the servers a Claude Code configuration file
     offers, by name, or None when it cannot. deployment says whether the
-    account's connectors are on until the user has chosen."""
+    account's connectors are on until the user has chosen. reserved holds the
+    IDs of the modules, which no server of the user's may have for a name."""
 
     def __init__(self, settings: Any, *,
                  found: Callable[[], Mapping[str, Mapping[str, Any]] | None]
                  | None = None,
-                 deployment: bool = True) -> None:
+                 deployment: bool = True,
+                 reserved: Collection[str] = ()) -> None:
         self.settings = settings
         self._found = found
         self.deployment = deployment
+        self._reserved = reserved
         # A copy reads the file and writes the list, so copies run one at a
         # time.
         self._copying = threading.Lock()
@@ -221,8 +231,11 @@ class Connections:
     # Reads.
 
     def servers(self) -> list[dict[str, Any]]:
-        """Return the list's servers, each as shown, in list order."""
-        return [shown(entry) for entry in self.settings.read().mcp_servers]
+        """Return the list's servers, each as shown, in list order, with
+        why every run leaves it out, name_problem's word, or None."""
+        return [{**shown(entry), "left_out": name_problem(
+            entry.get("name"), self._reserved)}
+            for entry in self.settings.read().mcp_servers]
 
     def connectors(self) -> dict[str, bool | None]:
         """Return whether the account's connectors are on, the user's
@@ -339,7 +352,7 @@ class Connections:
                       listed: Sequence[Mapping[str, Any]]) -> str | None:
         """Return what is wrong with name for a new server of the list, by
         kind, given the list now; None when nothing is."""
-        problem = name_problem(name)
+        problem = name_problem(name, self._reserved)
         if problem is not None:
             return NAME_PROBLEMS[problem]
         if not NAME.fullmatch(name):

@@ -1,13 +1,14 @@
-# Theophilus in one container. THEOPHILUS_PORT, THEOPHILUS_HOSTS and TZ are
-# read from the shell or from deploy/docker/.env. The port is published on
-# the machine's loopback address alone, at the number the server listens on
-# inside, so that the Host a browser on the machine sends is one the server
-# accepts.
+# Theophilus in one container, and Hudson, the suite of life tools that runs
+# beside it, in another of the same image. THEOPHILUS_PORT, THEOPHILUS_HOSTS
+# and TZ are read from the shell or from deploy/docker/.env. Theophilus's port
+# is published on the machine's loopback address alone, at the number the
+# server listens on inside, so that the Host a browser on the machine sends is
+# one the server accepts.
 name: theophilus
 
 services:
   theophilus:
-    build:
+    build: &build
       context: ../..
       dockerfile: deploy/docker/Dockerfile
     init: true
@@ -24,6 +25,8 @@ services:
       - theophilus-data:/var/lib/theophilus
       - theophilus-sign-in:/home/theo/.claude
       - theophilus-workspace:/workspace
+      # The keys of Hudson's clients, and nothing else of Hudson's.
+      - hudson-clients:/var/lib/hudson/clients:ro
     # Longer than Theophilus's own orderly stop.
     stop_grace_period: 130s
     security_opt:
@@ -31,13 +34,50 @@ services:
     cap_drop:
       - ALL
     pids_limit: 512
-    logging:
+    logging: &logging
       driver: json-file
       options:
         max-size: 1m
         max-file: "3"
 
+  hudson:
+    build: *build
+    command: ["/opt/theophilus/bin/python", "-I", "-m", "hudson", "serve"]
+    init: true
+    restart: unless-stopped
+    environment:
+      HUDSON_DIR: /var/lib/hudson
+      HUDSON_ADDRESS: 0.0.0.0
+      # The name and the port that Theophilus calls it by, as the image's
+      # modules.json has them.
+      HUDSON_HOSTS: hudson:8644
+      TZ: "${TZ:-Etc/UTC}"
+    # Theophilus reaches Hudson inside the project's own network. For another
+    # program on this machine, such as Claude Code, take away the # before
+    # ports. No space follows it, so that the key is then where it must be.
+    #ports: ["127.0.0.1:8644:8644"]
+    # In the place of the image's own, which is Theophilus's.
+    healthcheck:
+      test: ["CMD", "/opt/theophilus/bin/python", "-I", "-m", "hudson", "check"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    volumes:
+      - hudson-data:/var/lib/hudson
+      - hudson-clients:/var/lib/hudson/clients
+    # Longer than Hudson's own orderly stop.
+    stop_grace_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    logging: *logging
+
 volumes:
   theophilus-data:
   theophilus-sign-in:
   theophilus-workspace:
+  hudson-data:
+  hudson-clients:

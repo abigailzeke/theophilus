@@ -22,9 +22,10 @@ MILLISECOND = timedelta(milliseconds=1)
 
 def checked_time(moment) -> datetime:
     """The time as the memory keeps it: cut to the millisecond, at a fixed
-    offset equal to its own. A value that is not a datetime is a
-    TypeError; one with no UTC offset, which names no instant, or an
-    offset that is not a whole number of minutes, is a ValueError."""
+    offset equal to its own, which has its zone's name. A value that is not
+    a datetime is a TypeError; one with no UTC offset, which names no
+    instant, or an offset that is not a whole number of minutes, is a
+    ValueError."""
     if not isinstance(moment, datetime):
         raise TypeError("a time is a datetime")
     offset = moment.utcoffset()
@@ -34,7 +35,8 @@ def checked_time(moment) -> datetime:
         raise ValueError("a UTC offset is a whole number of minutes")
     return datetime(moment.year, moment.month, moment.day, moment.hour,
                     moment.minute, moment.second,
-                    moment.microsecond // 1000 * 1000, timezone(offset))
+                    moment.microsecond // 1000 * 1000,
+                    timezone(offset, moment.tzname() or ""))
 
 
 def day_of(moment: datetime, day_start_hour: int) -> date:

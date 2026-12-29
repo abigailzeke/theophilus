@@ -12,13 +12,21 @@
 // its source counts them, or null: where they are more than the block holds,
 // that row counts the rest of those.
 //
+// Of a day in rows a tile draws the part that lib/schedule.ts gives of it, two of
+// its things in the room of one of those `most` rows, or one, of two lines, where
+// the tile is too `narrow` for its text: what was not past as the panel was `asked`
+// for, so that nothing moves under a reader as the clock goes. What is under way is
+// said by the clock, as `now` is given. An opened panel has it whole, under the
+// name of the day, with how many more there are than it is given.
+//
 // With `takesReplies`, for whoever does something with one, a question can
 // be pressed, which `reply` says with its number, whether it is only asked or
 // is quoted already; without it, nothing in a question is a control. `quoted`
 // is the numbers, of this block's panel alone, of those that stand in the
 // message being written, since another panel's questions have the same
 // numbers. `old` is of a panel that could not be read again, whose status is
-// then in grey, since it is a claim about now.
+// then in grey, and of whose day nothing is said to be under way, since each is
+// a claim about now.
 //
 // With `opens`, for an opened panel, an item of a list that is a file under
 // outputs/, whosever list it is, is drawn as one: a link to its bytes, with its
@@ -34,17 +42,18 @@
 // is every file without `opens`, as on a tile, whose press opens the panel.
 import { FileTextIcon, FileXIcon, ImageIcon } from '@lucide/vue'
 import { computed, ref } from 'vue'
-import { BlockList, BlockMeter, BlockPairs, BlockQuestions, BlockStatus, BlockText, type BlockItem, type BlockQuestion } from '@/components/ui/block'
+import { BlockList, BlockMeter, BlockPairs, BlockQuestions, BlockSchedule, BlockStatus, BlockText, type BlockItem, type BlockQuestion, type BlockScheduled } from '@/components/ui/block'
 import { shareReading } from '../lib/context'
-import { inTurn, moreAfter, type Block, type ListedItem, type Question } from '../lib/dashboard'
+import { inTurn, moreAfter, type Block, type ListedItem, type Question, type ScheduleBlock, type Scheduled } from '../lib/dashboard'
 import { factsOf, refusalOf, unopenedOf } from '../lib/file-words'
 import { isPicture, type AttachedFile } from '../lib/files'
 import { momentWords, type Moment } from '../lib/moments'
 import { pressed, readied } from '../lib/open'
 import { fileFrom } from '../lib/outputs'
+import { beginsAs, dayAlone, endsAs, groupOf, isSameDay, isUnderWay, itemsOf, partOf } from '../lib/schedule'
 import { W, endsSentence, isolated } from '../lib/words'
 
-const props = withDefaults(defineProps<{ block: Block; now: Date; agent: string; most?: number; count?: number | null; takesReplies?: boolean; quoted?: readonly number[]; old?: boolean; opens?: boolean }>(), { count: null, quoted: () => [] })
+const props = withDefaults(defineProps<{ block: Block; now: Date; agent: string; most?: number; count?: number | null; takesReplies?: boolean; quoted?: readonly number[]; old?: boolean; asked?: Date; narrow?: boolean; opens?: boolean }>(), { count: null, quoted: () => [] })
 const emit = defineEmits<{ reply: [number: number]; view: [file: AttachedFile]; read: [file: AttachedFile]; more: [] }>()
 
 const when = (moment: Moment) => momentWords(moment, props.now, W.dashboard)
@@ -100,7 +109,7 @@ const rows = computed<Made<Row>>((before) => madeOf(props.block.kind === 'list' 
 
 // A question in words, with the name of the file it is about, and how it
 // stands.
-function asked({ number, asks, question, suggestion, why, fileName, picture, answered }: Question): BlockQuestion {
+function questionRow({ number, asks, question, suggestion, why, fileName, picture, answered }: Question): BlockQuestion {
   const suggested = suggestion === null ? null : { by: W.dashboard.suggests(props.agent), words: suggestion, stop: endsSentence(suggestion) ? '' : '.', why }
   const reason = suggestion === null && why !== null ? { by: W.dashboard.says(props.agent), words: why } : null
   const state = answered ? 'answered' : props.quoted.includes(number) ? 'quoted' : 'asked'
@@ -110,7 +119,7 @@ function asked({ number, asks, question, suggestion, why, fileName, picture, ans
 
 // The questions, those that wait before those answered.
 const inOrder = computed(() => (props.block.kind === 'questions' ? inTurn(props.block.items) : []))
-const questions = computed<Made<BlockQuestion>>((before) => madeOf(inOrder.value.map(asked), before))
+const questions = computed<Made<BlockQuestion>>((before) => madeOf(inOrder.value.map(questionRow), before))
 
 // What a block shown in part is given besides: how many of its rows are
 // shown, and what the row under them says: how many more there are, those
@@ -124,6 +133,44 @@ const part = computed(() => {
   const said = [more && W.dashboard.moreOf[block.kind](more), answered && (more ? W.dashboard.answeredCount(answered) : W.dashboard.questionsAnswered(answered))]
   return { most, rest: said.filter(Boolean).join(W.dashboard.between), onMore: () => emit('more') }
 })
+
+// A thing of a day in words. In its hour's place, on a tile, whose rows are under
+// no title, one with no hour has the day, and is heard by its group's; opened, it
+// has nothing there, since its group's title is over it, unless it ends at a
+// time that is to be said, which the day then stands over.
+const dayOf = (date: Date) => (isSameDay(date, props.now) ? { drawn: W.dashboard.today, heard: W.dashboard.today } : dayAlone(date))
+function scheduled(block: ScheduleBlock, item: Scheduled): BlockScheduled {
+  const { number, title, done } = item
+  const { stands: says, spoken } = W.dashboard
+  const isShort = props.most !== undefined
+  const [begins, ends, group] = [beginsAs(block, item), endsAs(block, item), isShort ? groupOf(block, item) : null]
+  const from = begins ?? (isShort || ends ? dayOf(block.day.date) : null)
+  const heard = from && (ends ? spoken.fromTo(from.heard, ends.heard) : begins || group === null ? from.heard : isolated(group))
+  const stands = done ? 'done' : !props.old && isUnderWay(item, props.now) ? 'now' : null
+  return { number, title, when: from?.drawn ?? null, until: ends?.drawn, spoken: heard === null ? '' : spoken.before(heard), stands, says: stands ? says[stands] : '' }
+}
+
+// A day in rows, as a tile draws a part of it, or whole.
+function dayInRows(block: ScheduleBlock) {
+  const { most, narrow, now, asked = now } = props
+  const D = W.dashboard
+  if (most !== undefined) {
+    const { shown, left, done } = partOf(block, narrow ? most : most * 2, asked)
+    const said = [left && D.moreOf.schedule(left), done && (left ? D.doneCount(done) : D.itemsDone(done))]
+    return { short: true, stacked: narrow, groups: [{ items: shown.map((item) => scheduled(block, item)) }], rest: said.filter(Boolean).join(D.between), onMore: () => emit('more') }
+  }
+  const groups = block.groups.map(({ title, items }) => ({ title, items: items.map((item) => scheduled(block, item)) }))
+  const notGiven = block.total - itemsOf(block).length
+  return { title: dayTitle(when(block.day), block.day.date), groups, rest: notGiven ? D.notGiven(notGiven) : '' }
+}
+
+// The name of a day over it: beside its date where that is not all its name says.
+function dayTitle(named: string, date: Date): string {
+  const { today, yesterday, tomorrow, dayNamed } = W.dashboard
+  if (named !== today && named !== yesterday && named !== tomorrow) return named
+  const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' }).format(date)
+  return dayNamed(named, `${weekday} ${dayAlone(date).heard}`)
+}
 
 // A status's second line: a row of what is said of a time and the time; or,
 // where it has only one of them, that one as a line.
@@ -139,6 +186,8 @@ const drawn = computed(() => {
       return { part: BlockList, with: { items: rows.value.items, ...part.value, short: props.most !== undefined, onOpen: open, onReady: ({ opened }: Row) => readied(opened!) } }
     case 'questions':
       return { part: BlockQuestions, with: { items: questions.value.items, ...part.value, short: props.most !== undefined, onReply: (number: number) => emit('reply', number) } }
+    case 'schedule':
+      return { part: BlockSchedule, with: dayInRows(block) }
     case 'pairs':
       return { part: BlockPairs, with: { pairs: block.pairs.map(({ name, value }) => ({ name, value: typeof value === 'string' ? value : when(value) })) } }
     case 'meter':

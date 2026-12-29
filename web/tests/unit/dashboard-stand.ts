@@ -32,7 +32,7 @@ export function layOut(columns: keyof typeof COLUMN = 'two') {
 // How high the page is said to be.
 export const standHigh = (height: number) => void (tall = height)
 
-const KINDS = ['text', 'list', 'questions', 'pairs', 'meter', 'status', 'none']
+const KINDS = ['text', 'list', 'questions', 'pairs', 'meter', 'status', 'schedule', 'none']
 let made = 0
 // A panel nobody has heard of, by a tool of its own, that could be read; or
 // with more said of it.

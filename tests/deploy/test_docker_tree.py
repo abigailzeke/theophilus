@@ -16,6 +16,7 @@ IGNORE_FILE = REPO / "deploy" / "docker" / "Dockerfile.dockerignore"
 
 # The paths the image is built from: the only ones the build lets in.
 LET_IN = {"pyproject.toml", "README.md", "src", "web", "deploy/docker",
+          "deploy/requirements.txt", "deploy/build-requirements.txt",
           "tests"}
 
 # Paths that no part of the repository has any longer.
@@ -92,7 +93,9 @@ def test_the_build_keeps_everything_out_then_lets_in_what_it_is_built_from():
     "pyproject.toml", "README.md", "src/theophilus/composition.py",
     "src/mindpalace/prompts/extract.txt", "web/package.json",
     "web/package-lock.json", "web/src/main.ts",
-    "deploy/docker/Dockerfile.dockerignore", "tests/deploy/conftest.py"])
+    "deploy/docker/Dockerfile.dockerignore", "deploy/docker/modules.json",
+    "deploy/requirements.txt", "deploy/build-requirements.txt",
+    "tests/deploy/conftest.py"])
 def test_the_build_lets_in_what_the_image_is_built_from(path):
     assert not kept_out(path)
 
@@ -100,7 +103,7 @@ def test_the_build_lets_in_what_the_image_is_built_from(path):
 @pytest.mark.parametrize("path", [
     ".git/HEAD", ".gitignore", ".dockerignore", ".env", ".venv/bin/python",
     ".dev-home/settings.json", "ARCHITECTURE.md", "evals/cases.py",
-    "deploy/mac/install.py", "spike/notes.md", "secret.txt"])
+    "deploy/mac/install.py", "deploy/requirements.py", "spike/notes.md", "secret.txt"])
 def test_the_build_keeps_out_what_the_image_is_not_built_from(path):
     assert kept_out(path)
 

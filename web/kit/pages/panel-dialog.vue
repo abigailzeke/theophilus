@@ -6,7 +6,8 @@
 // none is; files that open and files that do not; a panel read for the first
 // time, in each of its shapes, one that could not be loaded, and one that could
 // not be read again; a tool in each of its states; one that has gone, as its
-// view gives it then; and one that holds nothing. Its panels are made up, in
+// view gives it then; one that holds nothing; and a day of a service, with
+// nothing in it, whole, at its longest, and as it could not be read. Its panels are made up, in
 // kit/panels.ts, but for those that a tile has no use for, which are here.
 //
 // The page says on what holds it what the dialog said, in order. The control
@@ -17,7 +18,7 @@ import { computed, reactive, ref } from 'vue'
 import PanelDialog from '@/components/PanelDialog.vue'
 import { Button } from '@/components/ui/button'
 import { goneFrom, type HeldPanel } from '@/lib/dashboard'
-import { AGENT, CAUSES, KINDS, LONGS, NOW, STATES, TOOLS, files, held, tenAsked } from '../panels'
+import { AGENT, CAUSES, DAYS, KINDS, LONGS, NOW, STATES, TOOLS, UNANSWERED, files, held, longDay, tenAsked } from '../panels'
 
 interface Opened {
   panel: HeldPanel
@@ -57,6 +58,7 @@ const PANELS: Record<string, Opened> = {
   'tool-with-status': { panel: held({ ...trains, state: 'connected', blocks: [WELL, FARES] }) },
   ...each({ tool: goneFrom({ ...connected, kind: 'account' }), agenda: goneFrom({ ...time, ...earlier }), long: goneFrom({ ...LONGS.longLine, ...earlier }) }, { retries: false }, 'gone-'),
   ...each({ empty, nothing }),
+  ...each({ none: DAYS.none, twelve: DAYS.twelve, kept: DAYS.kept, past: DAYS.past, unread: UNANSWERED.store_unavailable!, long: longDay }, {}, 'day-'),
   // Those whose tile has one row alone are others of these, once opened.
   ...each(Object.fromEntries(Object.entries(LONGS).filter(([, { rows }]) => rows !== 1)), { takesReplies: true }),
   // The longest title and the longest cause over blocks that each have room

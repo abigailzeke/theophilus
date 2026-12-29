@@ -1,14 +1,15 @@
 """Every adapter is reached only through a recording proxy: Theophilus,
-made in a temporary folder and started on port 0, is walked object by
-object, through attributes, a partial's function and arguments, a
+made in a temporary folder with a module and started on port 0, is walked
+object by object, through attributes, a partial's function and arguments, a
 function's closure, a bound method's object, and lists, tuples, sets and
 dicts, and no Mind Palace adapter, conversation record's adapter, Claude
-Code adapter, key file adapter, Files adapter, usage file adapter or User
-settings is reached by any edge but a proxy's own inner. KeptMemory stands
-between a proxy and the Mind Palace adapter: it is guarded as an adapter
-is, and alone may hold what it stands in front of. Every function given to the API server, the
-Scheduler and the Worker is a recording wrapper, and the Tool server's
-permissions is the wrapper of Guardrails' request.
+Code adapter, key file adapter, Files adapter, usage file adapter, module's
+adapter, adapter of its panels or User settings is reached by any edge but a
+proxy's own inner. KeptMemory stands between a proxy and the Mind Palace adapter: it is guarded
+as an adapter is, and alone may hold what it stands in front of. Every
+function given to the API server, the Scheduler and the Worker is a recording
+wrapper, and the Tool server's permissions is the wrapper of Guardrails'
+request.
 
 The adapters guarded are read from the composition root: every class it
 takes from theophilus.adapters.outbound that has every member of a port,
@@ -17,11 +18,13 @@ So the adapter of a port added later is guarded with no change here."""
 
 import functools
 import inspect
+import json
 import types
 
 import pytest
 
 from log_support import eventually
+from module_support import entry_of
 from test_claude_code import FakeRunner
 from test_composition import placed
 from test_recording_ports import interfaces, members
@@ -129,7 +132,11 @@ def walked(root):
 
 @pytest.fixture
 def theophilus(tmp_path):
-    made = Theophilus(placed(tmp_path), runner=FakeRunner())
+    modules = tmp_path / "modules.json"
+    modules.write_text(json.dumps({"version": 1, "modules": [entry_of()]}))
+    made = Theophilus(placed(tmp_path, THEOPHILUS_MODULES=str(modules),
+                             THEOPHILUS_RUN_DIR=str(tmp_path / "runs")),
+                      runner=FakeRunner())
     made.start()
     yield made
     made.stop()
@@ -140,8 +147,8 @@ def test_no_adapter_is_reached_but_through_its_proxy(theophilus):
     assert leaks == []
     assert through == {"KeptMemory", "MindPalaceMemory",
                        "SqliteConversation", "ClaudeCodeProvider",
-                       "KeyFileSecretStore", "UsageFile", "UserSettings",
-                       "WorkspaceFiles"}
+                       "KeyFileSecretStore", "McpModule", "McpPanels",
+                       "UsageFile", "UserSettings", "WorkspaceFiles"}
 
 
 def test_a_raw_adapter_kept_anywhere_is_found(theophilus):
@@ -195,8 +202,8 @@ def test_an_attribute_set_on_a_proxy_reaches_its_adapter(theophilus):
 def test_the_adapters_guarded_are_read_from_the_composition_root():
     assert {kind.__name__ for kind in GUARDED} == {
         "ClaudeCodeProvider", "KeptMemory", "KeyFileSecretStore",
-        "MindPalaceMemory", "SqliteConversation", "UsageFile",
-        "UserSettings", "WorkspaceFiles"}
+        "McpModule", "McpPanels", "MindPalaceMemory", "SqliteConversation",
+        "UsageFile", "UserSettings", "WorkspaceFiles"}
 
 
 def test_the_adapter_of_a_port_added_later_is_guarded():

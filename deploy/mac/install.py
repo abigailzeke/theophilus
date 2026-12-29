@@ -13,17 +13,22 @@ is told plainly which Python it needs."""
 
 import sys
 
-NEEDED = (3, 11)
+# The oldest and the newest Python that Theophilus is installed with. The
+# newest is the last that every package of deploy/requirements.txt has a
+# wheel for.
+NEEDED_PYTHON = (3, 11)
+NEWEST_PYTHON = (3, 15)
+PYTHONS = "%d.%d to %d.%d" % (NEEDED_PYTHON + NEWEST_PYTHON)
 
 
 def too_old(version):
-    """The line that stops a command run with a Python older than NEEDED,
-    or None."""
-    if tuple(version[:2]) >= NEEDED:
+    """The line that stops a command run with a Python older than
+    NEEDED_PYTHON, or None."""
+    if tuple(version[:2]) >= NEEDED_PYTHON:
         return None
-    return ("Theophilus needs Python 3.11 or later, and this is Python "
-            "%d.%d. Run this with a newer python3, such as Homebrew's or "
-            "python.org's." % (version[0], version[1]))
+    return ("Theophilus needs Python %s, and this is Python %d.%d. Run this "
+            "with a newer python3, such as Homebrew's or python.org's."
+            % (PYTHONS, version[0], version[1]))
 
 
 if __name__ == "__main__":

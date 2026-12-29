@@ -5,7 +5,9 @@ built app_files. Its real parts, in the settings folder of the folder it
 is given:
 
 - Connections over User settings, behind the recording proxy the
-  composition root puts before it, logging to memory;
+  composition root puts before it, logging to memory, with SERVICE kept as
+  the name of a service installed with Theophilus. A third argument is the
+  name of a server that is in the list as it starts;
 - ClaudeCodeServers, which read a Claude Code configuration file of the
   test's own in that folder. A marker is planted in its secrets, in an
   argument and in a URL's path;
@@ -59,6 +61,9 @@ from theophilus.user_settings import UserSettings
 
 ROOT = Path(__file__).resolve().parents[2]
 APP_FILES = ROOT / "src" / "theophilus" / "app_files"
+
+# The ID of a service installed with Theophilus, made up.
+SERVICE = "almanac"
 
 # The agent's first words, with a context bar of its own, below a reply's.
 FIRST_WORDS = Reply("Good evening. I keep what you tell me.",
@@ -124,6 +129,9 @@ def main():
     }}))
     settings = UserSettings(settings_dir)
     settings.save_names(Parties(agent="Rowan", user="Ines"))
+    for name in sys.argv[3:]:
+        settings.add_mcp_server({"name": name, "type": "http",
+                                 "url": "https://mcp.example.com/almanac"})
     memory = Locked(FakeMemory())
     memory.set_parties(Parties(agent="Rowan", user="Ines"))
     log = FakeLog()
@@ -136,7 +144,8 @@ def main():
                             now=lambda: datetime.now().astimezone())
     connections = Connections(
         recorder.proxy(settings, "api_server", "user_settings"),
-        found=ClaudeCodeServers(offered).read, deployment=True)
+        found=ClaudeCodeServers(offered).read, deployment=True,
+        reserved=(SERVICE,))
     seen = Seen()
     server = ApiServer(
         chat=partial(chat_turn, memory=memory, provider=Provider(),

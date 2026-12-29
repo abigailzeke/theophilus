@@ -1,6 +1,6 @@
 """A host's time checked, the day it belongs to, and a range of time."""
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,6 +14,16 @@ from mindpalace.logic.times import (
 )
 
 SGT = timezone(timedelta(hours=8))
+
+
+class Nameless(tzinfo):
+    """A zone that a host made, with an offset alone."""
+
+    def utcoffset(self, moment):
+        return timedelta(hours=8)
+
+    def tzname(self, moment):
+        return None
 
 
 def test_a_time_is_kept_to_the_millisecond_with_its_own_offset():
@@ -31,6 +41,14 @@ def test_a_named_zone_is_kept_as_its_offset_at_that_moment():
     assert winter.tzinfo == timezone.utc
     assert summer.tzinfo == timezone(timedelta(hours=1))
     assert (summer.hour, summer.minute) == (9, 0)
+
+
+def test_a_time_is_kept_with_its_zones_name_where_it_has_one():
+    noon = datetime(2026, 7, 15, 12, 0)
+    for zone, name in ((ZoneInfo("Europe/London"), "BST"),
+                       (timezone.utc, "UTC"), (SGT, "UTC+08:00"),
+                       (Nameless(), "")):
+        assert checked_time(noon.replace(tzinfo=zone)).tzname() == name
 
 
 def test_times_are_compared_by_the_instant_they_name():

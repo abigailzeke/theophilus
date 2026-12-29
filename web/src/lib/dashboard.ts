@@ -10,7 +10,9 @@
 // of its first block that tile shows; the tool it shows, or none for the
 // server's own data, with where that tool comes from, its kind, and its
 // state; how many things in it wait for the user; and its blocks, by their
-// kind. A server that sends less is of an earlier version, and its panels
+// kind. One of a service that is installed with the server has that service's
+// title too, and may have an icon of its own and what it says while it holds
+// nothing. A server that sends less is of an earlier version, and its panels
 // are drawn all the same.
 //
 // createDashboard() holds the panels for every reader of them at once,
@@ -52,8 +54,13 @@
 //   to, by its ID, and found shown no more;
 // - noted() lets go of what is said of a panel that has gone, once the user has
 //   seen it;
-// - lapsed() says whether a share shown is of a window that has started
-//   again since it was read, which no notice tells.
+// - lapsed() says whether what is shown is over since it was last asked for,
+//   which no notice tells: a share's window that has started again, or a day that
+//   has ended by this device's clock. So each is asked for once more by a view
+//   that is open, and no more by it where that fails, since such a read is made
+//   again by itself; and a day that has ended and is what comes back, as from a
+//   server whose clock is a little behind, or one with nothing in it, which does
+//   not say which day it is, again until two minutes past midnight.
 //
 // `waiting` is how many things wait for the user in all the panels together,
 // each by its source's own count: of those shown alone, since a panel that is
@@ -109,7 +116,9 @@
 // is that of the last answer: as new as the failure that came with it, and
 // as old as the rest where none came (`unanswered`). A change for which the
 // server was not reached says as much of every panel, and any other answer to
-// one, that it is reached again.
+// one, that it is reached again. And each says when it was last asked for
+// (`asked`), whatever came of that: at each read of the dashboard, of one that
+// failed as that is said, and at each change that the whole of it answered.
 //
 // The dashboard is read once at a time. A read asked for while one is out, or
 // before whose answer a change was answered, is made once that one has, since
@@ -139,7 +148,7 @@ import { kindOf, markOf, type Kind, type Mark } from './panel-mark'
 import { outputAddress } from './paths'
 import { idsOf } from './place'
 import { createTries, type Later } from './waits'
-import { nanosecondOf, timeOf } from './when'
+import { dayKey, nanosecondOf, timeOf } from './when'
 import { W } from './words'
 
 // How something stands: well; on its way, or not known yet; wanting
@@ -201,6 +210,29 @@ export interface Question {
   answered: boolean
 }
 
+// A thing of one day: its number, by which it is told from the others of its
+// block as they are read again; its title; when it begins and when it ends, each
+// a time or a date alone, or null; and whether it is done. Neither is held to
+// the day that the block is of, nor the one to the other, and what they say at a
+// moment is lib/schedule.ts's to tell.
+export interface Scheduled {
+  number: number
+  title: string
+  time: Moment | null
+  until: Moment | null
+  done: boolean
+}
+
+// One day in rows, for any panel: the day; its things, in the order they are
+// given, in groups, each with a title or none; and how many the day has, which
+// may be more than are here, and is never fewer.
+export interface ScheduleBlock {
+  kind: 'schedule'
+  day: Moment
+  total: number
+  groups: { title: string | null; items: Scheduled[] }[]
+}
+
 // How something stands, with a second line, where it has one: what is
 // said of a time, and the time.
 export interface StatusBlock {
@@ -218,6 +250,7 @@ export type Block =
   | { kind: 'pairs'; pairs: { name: string; value: string | Moment }[] }
   | { kind: 'meter'; label: string; share: number; resetsAt: Moment | null }
   | StatusBlock
+  | ScheduleBlock
 
 // What a panel is to hold, as far as is known before any of it is read: rows
 // of words, rows that each have a picture, or a reading.
@@ -233,8 +266,12 @@ export type PanelSize = (typeof PANEL_SIZES)[number]
 // its lead; the ID of the tool it shows, its kind and its state, or null for
 // each; whether it is shown; its blocks; how many things in it wait for the
 // user, as its source counts them, or null for none; the time that what it
-// shows is of, where that is not when it was read; and why it could not be
-// filled, or null, with the reason for that where the server gives one.
+// shows is of, where that is not when it was read; the icon that stands in its
+// mark's place, by an address that holds the whole of it; what it says while it
+// holds nothing, and what the user can do then; the title of the service that it
+// is of, or null for one of the server's own or of another tool; and why it could
+// not be filled, or null, with the reason for that, and what that service says of
+// it, where the server gives them.
 export interface Panel {
   id: string
   title: string
@@ -250,15 +287,20 @@ export interface Panel {
   blocks: Block[]
   count: number | null
   asOf: Date | null
+  icon: string | null
+  empty: { says: string; invites: string } | null
+  service: string | null
   failure: string | null
   reason: string | null
+  why: string | null
 }
 
-// A panel with when what it shows was read, or null where it never was; and
-// whether it could not be read again since the dashboard could not, and not
-// since the server said so of it.
+// A panel with when what it shows was read, or null where it never was; when it
+// was last asked for, whatever came of that; and whether it could not be read
+// again since the dashboard could not, and not since the server said so of it.
 export interface ReadPanel extends Panel {
   at: Date | null
+  asked: Date
   unanswered: boolean
 }
 
@@ -283,6 +325,10 @@ type Shaped = Record<string, unknown>
 const object = (given: unknown): Shaped | null => (given !== null && typeof given === 'object' && !Array.isArray(given) ? (given as Shaped) : null)
 const isText = (given: unknown): given is string => typeof given === 'string' && given !== ''
 const isNumber = (given: unknown): given is number => Number.isSafeInteger(given) && (given as number) >= 1
+// A whole number that may be past what JavaScript tells from the next one, as
+// JSON's may be: known to no more than that, it still says that something is
+// there.
+const isWhole = (given: unknown): given is number => Number.isInteger(given) && (given as number) >= 1
 const isSize = (given: unknown): given is number => Number.isSafeInteger(given) && (given as number) >= 0
 const orNull = (given: unknown): string | null => (isText(given) ? given : null)
 const present = <T>(one: T | null): one is T => one !== null
@@ -328,6 +374,19 @@ function pictureOf(given: unknown, { bytes, changed }: Pick<OutputFacts, 'bytes'
   return path && outputAddress(path, bytes, nanosecondOf(changed))
 }
 
+// The address of a panel's own icon: an SVG that is whole in the address, in
+// base64, so that it is asked of nobody, and nothing in it ends the style that
+// it is written into. Null for any other.
+const ICON = /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+={0,2}$/
+const iconOf = (given: unknown): string | null => (isText(given) && ICON.test(given) ? given : null)
+
+// What a panel says while it holds nothing, and what the user can do then: both,
+// or neither.
+function emptyOf(given: unknown): Panel['empty'] {
+  const [says, invites] = Array.isArray(given) ? given : []
+  return isText(says) && isText(invites) ? { says, invites } : null
+}
+
 // Each kind of block, shaped from an object of that kind, or null.
 const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
   text: ({ text }) => (isText(text) ? { kind: 'text', text } : null),
@@ -366,21 +425,37 @@ const BLOCKS: Record<Block['kind'], (given: Shaped) => Block | null> = {
     const tone = toneOf(given)
     return tone && isText(text) ? { kind: 'status', tone, text, note: orNull(note), time: momentOf(time) } : null
   },
+  schedule: ({ day: given, total, groups: several }) => {
+    const day = momentOf(given)
+    // One number is one thing's alone, whichever group each is in.
+    const numbers = new Set<number>()
+    const groups = shapedOf(several, ({ title: named, items: things }) => {
+      const items = shapedOf(things, ({ number, title, time, until, done }) => {
+        if (!isWhole(number) || !isText(title) || numbers.has(number)) return null
+        numbers.add(number)
+        return { number, title, time: momentOf(time), until: momentOf(until), done: done === true }
+      })
+      return items.length ? { title: orNull(named), items } : null
+    })
+    return day?.whole && groups.length ? { kind: 'schedule', day, total: Math.max(numbers.size, isWhole(total) ? total : 0), groups } : null
+  },
 }
 
 const blockOf = (given: Shaped): Block | null => (typeof given.kind === 'string' && Object.hasOwn(BLOCKS, given.kind) ? BLOCKS[given.kind as Block['kind']](given) : null)
 
 // What a panel is to hold, by the lead and the rows as they are sent, since
 // a lead that is not sent is given one here: only a list has a lead, and only
-// a list or questions rows, so one with neither is a reading.
+// a block of several things, whichever it is, has rows, so one with neither is a
+// reading.
 const awaitedOf = (lead: unknown, rows: unknown): Awaited => (lead === 'picture' ? 'pictures' : isText(lead) || isNumber(rows) ? 'rows' : 'reading')
 
-function panelOf({ id, title, mark, lead, size, rows, tool, kind, state, shown, blocks, count, as_of: asOf, failure, reason }: Shaped): Panel | null {
+function panelOf({ id, title, mark, lead, size, rows, tool, kind, state, shown, blocks, count, as_of: asOf, icon, empty, service, failure, reason, why }: Shaped): Panel | null {
   if (!isText(id) || !isText(title) || typeof shown !== 'boolean') return null
   return {
     id, title, mark: markOf(mark), lead: LEADS.find((each) => each === lead) ?? 'title', awaits: awaitedOf(lead, rows), size: PANEL_SIZES.find((each) => each === size) ?? 'small', rows: isNumber(rows) ? rows : null,
     tool: orNull(tool), kind: kindOf(kind), state: orNull(state), shown,
-    blocks: shapedOf(blocks, blockOf), count: isNumber(count) ? count : null, asOf: timeOf(orNull(asOf)), failure: orNull(failure), reason: orNull(reason),
+    blocks: shapedOf(blocks, blockOf), count: isNumber(count) ? count : null, asOf: timeOf(orNull(asOf)),
+    icon: iconOf(icon), empty: emptyOf(empty), service: orNull(service), failure: orNull(failure), reason: orNull(reason), why: orNull(why),
   }
 }
 
@@ -501,7 +576,7 @@ export type ArrangePanels = (order: readonly string[]) => Promise<Result<unknown
 const NEVER_READ: Pick<ReadPanel, 'blocks' | 'count' | 'asOf' | 'at'> = { blocks: [], count: null, asOf: null, at: null }
 
 // What is known of a panel once no answer came that was to have it.
-const missedBy = (failure: string) => ({ failure, reason: null, unanswered: true })
+const missedBy = (failure: string) => ({ failure, reason: null, why: null, unanswered: true })
 
 // A change the user has asked for: of one panel, what of it is changed and what
 // that sets; or the panels put in an order.
@@ -526,7 +601,7 @@ const chosen = (panels: HeldPanel[], { of, id, sets }: Choice): HeldPanel[] =>
   panels.map((panel) => {
     if (panel.id !== id) return panel
     const changed = { ...panel, ...sets, saving: panel.saving || of === 'panel' }
-    return changed.shown && !panel.shown ? { ...changed, ...NEVER_READ, failure: null, reason: null, unanswered: false } : changed
+    return changed.shown && !panel.shown ? { ...changed, ...NEVER_READ, failure: null, reason: null, why: null, unanswered: false } : changed
   })
 const isSet = (panel: Panel, sets: PanelChange): boolean => Object.entries(sets).every(([name, to]) => panel[name as keyof Panel] === to)
 
@@ -551,6 +626,22 @@ export const isShown = (id: string, panels: readonly Panel[]): boolean => panels
 interface Refused {
   change: Change
   failure: string
+}
+
+// How far past midnight a day that has ended is asked for again though it was read
+// since then: a device's clock may be a little ahead of the server's.
+const AHEAD = 2 * 60_000
+
+// Whether what a panel shows is over since it was last asked for. One of a
+// service that holds nothing is of a day too, one with nothing in it, which does not
+// say of which: just past midnight it may be the one that has ended.
+function isOver({ shown, service, blocks, asked, failure }: HeldPanel, now: Date): boolean {
+  const isEmptyDay = shown && service !== null && !blocks.length
+  const isOfADay = isEmptyDay || blocks.some(({ kind }) => kind === 'schedule')
+  const hasJustBegun = dayKey(new Date(now.getTime() - AHEAD)) < dayKey(now)
+  const mayHaveEnded = isEmptyDay || blocks.some((block) => block.kind === 'schedule' && dayKey(block.day.date) < dayKey(now))
+  const isGivenOld = failure === null && asked < now && hasJustBegun && mayHaveEnded
+  return isGivenOld || (isOfADay && dayKey(asked) < dayKey(now)) || blocks.some((block) => block.kind === 'meter' && block.resetsAt !== null && block.resetsAt.date > asked && block.resetsAt.date <= now)
 }
 
 const nothingRead = () => ({ phase: 'reading' as DashboardPhase, failure: null as string | null, refreshing: false })
@@ -642,7 +733,7 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
     const had = new Map(confirmed.value.map((panel) => [panel.id, panel]))
     confirmed.value = panels.map((panel) => {
       const before = had.get(panel.id)
-      const kept = { unanswered: false, refreshing: before?.refreshing ?? false }
+      const kept = { unanswered: false, refreshing: before?.refreshing ?? false, asked: at }
       if (panel.failure === null) return { ...panel, ...kept, at }
       // One that was hidden was not read, whatever its time.
       const { blocks, count, asOf, at: since } = panel.shown && before?.shown ? before : NEVER_READ
@@ -656,7 +747,7 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
   // Says of the whole dashboard that it could not be read.
   function say(kind: string) {
     if (held.phase !== 'shown') Object.assign(held, { phase: 'failed', failure: kind })
-    confirmed.value = confirmed.value.map((panel) => ({ ...panel, ...missedBy(kind) }))
+    confirmed.value = confirmed.value.map((panel) => ({ ...panel, ...missedBy(kind), asked: now() }))
   }
   // Lets go of what asked for the read, whose end is known.
   function release() {
@@ -831,8 +922,7 @@ export function createDashboard(read: ReadDashboard, set: ChangePanel, order: Ar
       if (saysSought()) sought.value = null
       letGoOf(saidNow().filter(isGone))
     },
-    lapsed: (at: Date): boolean =>
-      held.panels.some((panel) => panel.at !== null && panel.blocks.some((block) => block.kind === 'meter' && block.resetsAt !== null && block.resetsAt.date > panel.at! && block.resetsAt.date <= at)),
+    lapsed: (at: Date): boolean => held.panels.some((panel) => isOver(panel, at)),
   }
 }
 

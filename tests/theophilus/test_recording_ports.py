@@ -11,6 +11,7 @@ import importlib
 import inspect
 import pkgutil
 import types
+from dataclasses import replace
 from typing import Generic, Protocol, runtime_checkable
 
 import pytest
@@ -18,6 +19,13 @@ import pytest
 import theophilus.ports
 from log_support import fake_log  # noqa: F401
 from theophilus.ports.log import Log
+from theophilus.ports.module_server import (
+    ModuleUnavailable,
+    Operation,
+    Reached,
+)
+from theophilus.ports.panel_server import PanelsUnavailable
+from theophilus.ports.secret_store import ClientKeyUnavailable
 from theophilus.recording import TABLES, Recorded, Recorder, Table
 from theophilus.user_settings import UserSettings
 
@@ -164,7 +172,8 @@ CASES = [(part, member) for part, interface in sorted(ALL.items())
 
 # What is recorded only when it fails: each goes with a call of the
 # memory's, or with a read of the App's, that has an entry of its own.
-SILENT = {f"conversation.{member}" for member in (
+SILENT = {"panel_server.panels", "panel_server.read"} | {
+    f"conversation.{member}" for member in (
     "add_messages", "add_waiting", "close", "count", "count_at", "filled",
     "exchange", "forget_attachment", "holds", "latest_updates",
     "save_update", "unfinished", "unreplied", "waiting")}
@@ -223,3 +232,55 @@ def test_a_call_that_raises_is_recorded_by_its_class_and_raised_again(
     assert (entry.component, entry.name, entry.outcome, entry.level) == \
         (component(part, "worker"), f"{part}.{member}", "Refused", "error")
     assert "SENTINEL" not in repr(entry)
+
+
+def test_a_module_that_was_reached_is_kept_by_how_many_operations_it_has(
+        fake_log):
+    key = "SENTINEL" * 8
+    found = Reached("http://127.0.0.1:1/mcp", key, (
+        Operation("SENTINEL"), Operation("SENTINEL-2", True, True)))
+    assert "SENTINEL" not in repr(replace(found, operations=()))
+
+    class Module:
+        def reached(self):
+            return found
+
+    assert Recorder(fake_log).proxy(
+        Module(), "provider", "module_server").reached() is found
+    [entry] = fake_log.entries
+    assert (entry.level, entry.outcome, entry.fields) == (
+        "debug", "ok", {"count": 2})
+
+
+def test_a_module_that_was_missed_is_kept_by_its_id_and_the_reason(fake_log):
+    proxy = Recorder(fake_log).proxy(
+        Spy(ModuleUnavailable("lamp", "no_answer")), "provider",
+        "module_server")
+    with pytest.raises(ModuleUnavailable):
+        proxy.reached()
+    [entry] = fake_log.entries
+    assert (entry.component, entry.name, entry.level, entry.fields) == (
+        "provider", "module_server.reached", "warning",
+        {"server": "lamp", "reason": "no_answer"})
+
+
+@pytest.mark.parametrize("read", ["read_client_key", "read_host_key"])
+def test_a_clients_key_that_cannot_be_read_is_told_by_the_module_it_misses(
+        fake_log, read):
+    proxy = Recorder(fake_log).proxy(
+        Spy(ClientKeyUnavailable("SENTINEL", reason="key_missing")),
+        "provider", "secret_store")
+    with pytest.raises(ClientKeyUnavailable):
+        getattr(proxy, read)("lamp")
+    assert fake_log.entries == []
+
+
+@pytest.mark.parametrize("member", ["panels", "read"])
+def test_a_modules_panels_that_cannot_be_read_are_told_by_the_panel_it_leaves(
+        fake_log, member):
+    proxy = Recorder(fake_log).proxy(
+        Spy(PanelsUnavailable("lamp", "store_unavailable", "SENTINEL")),
+        "dashboard", "panel_server")
+    with pytest.raises(PanelsUnavailable):
+        getattr(proxy, member)()
+    assert fake_log.entries == []

@@ -126,11 +126,12 @@ def test_each_place_and_setting_is_read_from_its_variable(tmp_path):
             "docker exec -i 'a box' claude --max-turns 3",
         "THEOPHILUS_MODEL": "haiku",
         "THEOPHILUS_CONNECTORS": "off",
+        "THEOPHILUS_MODULES": str(tmp_path / "modules.json"),
     }) == Configuration(
         tmp_path / "s", tmp_path / "m", tmp_path / "k" / "key",
         tmp_path / "w", "127.0.0.2", 20480,
         ("docker", "exec", "-i", "a box", "claude", "--max-turns", "3"),
-        "haiku", False)
+        "haiku", False, modules=tmp_path / "modules.json")
 
 
 def test_what_is_not_set_takes_its_default(tmp_path):
@@ -138,8 +139,8 @@ def test_what_is_not_set_takes_its_default(tmp_path):
     del given["THEOPHILUS_PORT"]
     config = configuration({**given, "THEOPHILUS_MODEL": ""})
     assert (config.address, config.port, config.provider_command,
-            config.model, config.connectors) == \
-        ("127.0.0.1", 8642, ("claude",), None, True)
+            config.model, config.connectors, config.modules) == \
+        ("127.0.0.1", 8642, ("claude",), None, True, None)
 
 
 def test_a_relative_place_is_taken_from_the_working_directory(tmp_path,

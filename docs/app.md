@@ -95,14 +95,14 @@ A tool call that needs permission opens a request, with the command, the file or
 
 Settings lists the saved permissions. Remove one and the agent asks again.
 
-Reading a file in the Workspace needs no permission, by Claude Code's own rule. Neither does writing one under `outputs/` there, nor using Theophilus's own tools, which search the memory, present a file and keep the Work queue. By Claude Code's own rules the agent also runs some read-only shell commands in the Workspace, such as `ls`, and opens some documentation sites, both without asking. Subagents ask as the agent does.
+Reading a file in the Workspace needs no permission, by Claude Code's own rule. Neither does writing one under `outputs/` there, nor using Theophilus's own tools, which search the memory, present a file and keep the Work queue. Nor does anything that the agent does in [Hudson](hudson.md): it reads, adds, changes and removes there without asking. It changes something there only while it answers a message, and a subagent can only read there. By Claude Code's own rules the agent also runs some read-only shell commands in the Workspace, such as `ls`, and opens some documentation sites, both without asking. Subagents ask as the agent does.
 
 > [!WARNING]
 > "Allow all shell commands", in Settings, lets the agent run shell commands without asking. A command can read, change or send any data the agent's account can reach, and content the agent reads, such as a web page, can instruct it to run one. Claude Code's own checks still ask before a few destructive commands, and do not catch every case.
 
 ## Tools and connections
 
-The agent has Claude Code's tools for the shell, files, web search and web pages, and starts subagents for parts of a task. A reply waits for all of them. Background shell commands are turned off, and a command that reaches its timeout is stopped.
+The agent has Claude Code's tools for the shell, files, web search and web pages, and [Hudson](hudson.md)'s, and starts subagents for parts of a task. A reply waits for all of them. Background shell commands are turned off, and a command that reaches its timeout is stopped.
 
 In Settings, under Connections:
 

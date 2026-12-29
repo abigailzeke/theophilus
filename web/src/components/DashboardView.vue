@@ -8,8 +8,9 @@
 // It takes the App's one dashboard (src/dashboard.ts), and opens it for as long
 // as it is on the screen, which has it read afresh; asks for all of it again
 // where the page's Retry does; and has it read once more as a share's window
-// starts again, which no notice tells. While it is not on the screen it asks
-// for nothing.
+// starts again, or as a day that is shown has ended, neither of which any notice
+// tells (lib/dashboard.ts, lapsed()). While it is not on the screen it asks for
+// nothing.
 //
 // It offers arranging, and holds whether that is going on, and nothing more of
 // it: which tile is picked is the page's, and the order, the sizes and what is

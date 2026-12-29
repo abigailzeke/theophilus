@@ -88,6 +88,7 @@ def test_a_new_installation_gives_each_part_its_empty_text(ready):
         "\n\n".join([SUMMARIES_HEADING] + nothing),
         f"{DAYS_HEADING}\n\n## Yesterday, Wednesday 9 December 2026\n\n"
         "Nothing recorded.\n\n## Today, Thursday 10 December 2026\n\n"
+        "Local time is UTC+01:00.\n\n"
         "Nothing recorded.",
         f"{MESSAGES_HEADING}\n\nNo messages: the conversation begins with "
         "this session.",

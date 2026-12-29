@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 #
-# Theophilus in one container, under one unprivileged account, theo, which
-# runs the server and Claude Code. Built from the repository's root, through
+# The image of both containers, Theophilus's and Hudson's, each under one
+# unprivileged account, theo, which runs the server and Claude Code in the
+# first, and Hudson in the second. Built from the repository's root, through
 # Dockerfile.dockerignore beside this file:
 #
 #   docker compose -f deploy/docker/compose.yaml up -d --build
@@ -18,13 +19,21 @@ RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build && test -f /build/src/theophilus/app_files/index.html
 
-# Theophilus's wheel, with the App's files packed into it.
+# The project's wheel, with the App's files packed into it. The packages that
+# build it are a list of their own, each refused unless its SHA-256 is the one
+# listed, and stay in this stage: pip fetches no other for the build, which
+# fails here where one is asked for that the list does not name.
 FROM ${PYTHON_IMAGE} AS wheel
 WORKDIR /build
+COPY deploy/build-requirements.txt ./
+RUN pip install --no-cache-dir --disable-pip-version-check \
+        --root-user-action=ignore --require-hashes --only-binary :all: \
+        -r build-requirements.txt
 COPY pyproject.toml README.md ./
 COPY src ./src
 COPY --from=app /build/src/theophilus/app_files ./src/theophilus/app_files
-RUN pip wheel --no-cache-dir --no-deps --disable-pip-version-check \
+RUN pip wheel --no-cache-dir --no-deps --no-build-isolation \
+        --check-build-dependencies --disable-pip-version-check \
         --wheel-dir /wheel .
 
 # Claude Code's release signing key, refused unless its primary key has the
@@ -143,22 +152,52 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
     && node --version && npm --version
 
-# Theophilus's program, owned by root, its modules compiled as pip installs
-# them, since theo cannot write beside them. The memory reads a page of
-# messages with an aggregate that takes an ORDER BY, which SQLite has from
-# 3.44.0: a sqlcipher3 with an older SQLite fails the build here, and not
-# the memory's first read.
-COPY --from=wheel /wheel /tmp/wheel
+# The packages Theophilus and Hudson run with, from the one list of both
+# installs, each refused unless its SHA-256 is one listed. In a layer of their
+# own, below the program's, which changes with every version.
+COPY deploy/requirements.txt /tmp/requirements.txt
 RUN python -m venv /opt/theophilus \
     && /opt/theophilus/bin/pip install --no-cache-dir \
-        --disable-pip-version-check --only-binary sqlcipher3 \
-        /tmp/wheel/theophilus-*.whl \
+        --disable-pip-version-check --require-hashes --only-binary :all: \
+        -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
+
+# The program, Theophilus's and Hudson's, owned by root, its modules compiled
+# as pip installs them, since theo cannot write beside them. The memory reads
+# a page of messages with an aggregate that takes an ORDER BY, which SQLite
+# has from 3.44.0: a sqlcipher3 with an older SQLite fails the build here, and
+# not the memory's first read; and so does a package that the program asks for
+# and the list does not name, by pip's own check.
+COPY --from=wheel /wheel /tmp/wheel
+RUN /opt/theophilus/bin/pip install --no-cache-dir \
+        --disable-pip-version-check --no-deps /tmp/wheel/theophilus-*.whl \
     && rm -rf /tmp/wheel \
-    && /opt/theophilus/bin/python -c "import sqlcipher3, theophilus, mindpalace; \
+    && /opt/theophilus/bin/pip check \
+    && /opt/theophilus/bin/python -c "import sqlcipher3, theophilus, mindpalace, hudson.composition; \
 ordered = sqlcipher3.connect(':memory:').execute( \
 'SELECT json_group_array(value ORDER BY value DESC) FROM json_each(?)', \
 ('[2, 3, 1]',)).fetchone()[0]; \
 assert ordered == '[3,2,1]', ordered"
+
+# What tells Theophilus of Hudson, by the name and the port that compose.yaml
+# gives its container, and then with the sentence of what it keeps, which each
+# service's own package says, and without which the build fails here. The
+# list's folder is made first, since COPY would give it the file's mode, by
+# which theo could not enter it.
+RUN install -d -m 0755 /etc/theophilus
+COPY --chmod=0644 deploy/docker/modules.json /etc/theophilus/modules.json
+RUN HUDSON_DIR=/var/lib/hudson \
+    /opt/theophilus/bin/python -I - /etc/theophilus/modules.json <<'KEEPS'
+import json, pathlib, subprocess, sys
+
+place = pathlib.Path(sys.argv[1])
+listed = json.loads(place.read_text("utf-8"))
+for module in listed["modules"]:
+    module["keeps"] = subprocess.run(
+        [sys.executable, "-I", "-m", module["id"], "keeps"], check=True,
+        stdout=subprocess.PIPE, text=True).stdout.strip()
+place.write_text(json.dumps(listed, indent=2) + "\n", "utf-8")
+KEEPS
 
 # The account and the folders its volumes are mounted on. A new named
 # volume takes its owner and mode from the folder it is first mounted on.
@@ -166,7 +205,8 @@ RUN groupadd --gid 10002 theo \
     && useradd --uid 10002 --gid theo --home-dir /home/theo --no-create-home \
         --shell /bin/bash theo \
     && install -d -o theo -g theo -m 0700 \
-        /home/theo /home/theo/.claude /var/lib/theophilus /workspace
+        /home/theo /home/theo/.claude /var/lib/theophilus /workspace \
+        /var/lib/hudson /var/lib/hudson/clients
 
 # Where Theophilus keeps its files, read by the composition root; and Claude
 # Code's configuration directory, which holds the sign-in and .claude.json
@@ -178,6 +218,7 @@ ENV THEOPHILUS_SETTINGS_DIR=/var/lib/theophilus/settings \
     THEOPHILUS_CONVERSATION_KEY_FILE=/var/lib/theophilus/key/conversation.key \
     THEOPHILUS_LOG_DIR=/var/lib/theophilus/log \
     THEOPHILUS_RUN_DIR=/var/lib/theophilus/runs \
+    THEOPHILUS_MODULES=/etc/theophilus/modules.json \
     THEOPHILUS_WORKSPACE=/workspace \
     THEOPHILUS_ADDRESS=0.0.0.0 \
     THEOPHILUS_PORT=8642 \
@@ -191,8 +232,12 @@ USER theo:theo
 WORKDIR /home/theo
 EXPOSE 8642
 
-# A TCP connection to the API server's port, which makes no request and so
-# adds nothing to the log.
+# Theophilus reads the list of the services as theo: one that theo cannot read
+# fails the build here.
+RUN cat "$THEOPHILUS_MODULES" > /dev/null
+
+# Theophilus's: a TCP connection to the API server's port, which makes no
+# request and so adds nothing to the log. Hudson's is in compose.yaml.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD ["/opt/theophilus/bin/python", "-I", "-c", "import os, socket; socket.create_connection(('127.0.0.1', int(os.environ['THEOPHILUS_PORT'])), 5).close()"]
 

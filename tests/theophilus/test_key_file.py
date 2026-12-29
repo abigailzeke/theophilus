@@ -26,6 +26,8 @@ from theophilus.adapters.outbound.key_file import (
     create_memory_key,
 )
 from theophilus.ports.secret_store import (
+    ClientKey,
+    ClientKeyUnavailable,
     ConversationKeyUnavailable,
     MemoryKey,
     MemoryKeyUnavailable,
@@ -431,3 +433,71 @@ def test_a_new_conversation_key_is_its_owners_and_made_once(tmp_path):
     with pytest.raises(KeyExists, match="conversation record"):
         create_conversation_key(path, database=database)
     assert not path.exists()
+
+
+# The keys of a module's two clients, each by what reads it: the agent's, and
+# Theophilus's own.
+CLIENTS = {"read_client_key": "clients", "read_host_key": "hosts"}
+
+
+@pytest.fixture(params=CLIENTS)
+def client(tmp_path, request):
+    """Writes the file of one of a module's clients' keys, and gives what
+    reads it, by the module's ID, with that ID."""
+    def make(content=KEY.encode(), permissions=0o600):
+        path = written(tmp_path / "client.key", content, permissions)
+        store = KeyFileSecretStore(tmp_path / "memory.key", **{
+            CLIENTS[request.param]: {"lamp": path}})
+        return getattr(store, request.param), "lamp"
+    return make
+
+
+def test_a_clients_key_is_read_from_its_own_file_afresh_at_each_read(
+        tmp_path, client):
+    read, id = client(f"{KEY}\n".encode())
+    assert read(id) == ClientKey(KEY)
+    other = secrets.token_hex(32)
+    written(tmp_path / "client.key", other.encode())
+    assert read(id) == ClientKey(other)
+    assert other not in repr(read(id))
+
+
+def test_the_keys_of_a_modules_two_clients_are_not_each_others(tmp_path):
+    theirs, ours = secrets.token_hex(32), secrets.token_hex(32)
+    store = KeyFileSecretStore(
+        tmp_path / "memory.key",
+        clients={"lamp": written(tmp_path / "agent.key", theirs.encode())},
+        hosts={"lamp": written(tmp_path / "host.key", ours.encode())})
+    assert store.read_client_key("lamp") == ClientKey(theirs)
+    assert store.read_host_key("lamp") == ClientKey(ours)
+
+
+def client_refused(read, id):
+    """The refusal of a client's key. This frame, the first of its
+    traceback, holds nothing of the file."""
+    try:
+        read(id)
+    except ClientKeyUnavailable as error:
+        return error
+    raise AssertionError("the key was read")
+
+
+@pytest.mark.parametrize("content", CONTENTS.values(), ids=CONTENTS.keys())
+def test_a_file_that_holds_no_clients_key_is_refused(client, content):
+    key = secrets.token_hex(32)
+    error = client_refused(*client(content(key)))
+    assert error.reason == "key_refused" and key not in str(error)
+    assert held_in_locals(error, key) == []
+
+
+@pytest.mark.parametrize("permissions", [0o640, 0o604, 0o620, 0o601])
+def test_a_clients_key_open_to_others_is_refused(client, permissions):
+    error = client_refused(*client(KEY.encode(), permissions))
+    assert error.reason == "key_refused" and KEY not in str(error)
+
+
+def test_a_clients_key_that_is_missing_says_so(tmp_path, client):
+    read, id = client()
+    (tmp_path / "client.key").unlink()
+    assert client_refused(read, id).reason == "key_missing"
+    assert client_refused(read, "another").reason == "key_missing"

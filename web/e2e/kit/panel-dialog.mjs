@@ -20,10 +20,14 @@
 // nowhere that the panel is drawn whole over it. How much higher or lower it is
 // once it is read, which is said and held to nothing. The control that asks for
 // it again, by a key, and where the focus and what is heard go with each answer.
+// A day of a service, whole, under its own date, as it was read and as it could
+// not be read again; its own icon and its own words while it holds nothing; and the
+// word for what is under way, from pixels.
 // What a screen reader has of it, and that it has why it could not be read
 // once. And that nothing of it moves where less motion is asked for.
 import { drawnAt, overColour, sharpest } from '../pixels.mjs'
 import { atWidths, fixtures, lowestOf } from './panel-look.mjs'
+import { capsuleSeen } from './block-schedule.mjs'
 import { PAST, pressAt, pressTwice } from './press-twice.mjs'
 
 export { fixtures }
@@ -52,6 +56,15 @@ const SAYS = {
   'gone-tool': ['Connected', 'Account connector · 7 tools', 'old'],
   'tool-over-blocks': ['Needs sign-in', 'Connection', 'wanting'],
   'tool-with-status': ['On time', 'Checked today at 07:50', 'plain'],
+  'day-none': ['No sailing today.', 'Tell Lark when the boat goes out.', 'plain'],
+}
+// What a day of a service says at its head, less its title, and over its first
+// thing; and that thing, with what is under way beside it, or null for none.
+const DAYS = {
+  'day-twelve': ['', 'Today, Thursday 15 April', '06:30 06:45 Read the forecast', ['High tide', 'Dry the sails']],
+  'day-kept': ['Almanac is not responding. As of today at 07:56', 'Today, Thursday 15 April', '06:30 06:45 Read the forecast', []],
+  'day-past': ['Almanac refused the key from Theophilus. As of yesterday at 22:05 If this continues, reinstall Theophilus. Your data is kept.', 'Yesterday, Wednesday 14 April', '17:00 Scrub the deck', []],
+  'day-unread': ['Almanac cannot use its data. The file that holds the tides is locked by another program. Close that program.', null, null, []],
 }
 // What of a panel's own can be pressed: each question, and each file that opens.
 const ROW_CONTROLS = ':is(ol button, ul a)'
@@ -186,6 +199,25 @@ export default async function panelDialog(kit) {
     if (now.why !== `${title} is no longer on the dashboard.` || now.controls !== 'panel-close' || Math.abs(now.room - (isPhone ? 16 : 68)) > 0.5) gone.push(`${name}: ${JSON.stringify(now)}`)
   }
   check('one that has gone says so by its own title, with nothing to ask for it again and no room kept for that', gone.length === 0, gone.join(' | '))
+
+  const days = []
+  for (const [name, meant] of Object.entries(DAYS)) {
+    await open(name)
+    const found = await page.$eval(DIALOG, (dialog) => {
+      const wordsOf = (part) => part?.innerText.replace(/[\u2068\u2069]/g, '').replace(/\s+/g, ' ').trim() ?? null
+      const first = dialog.querySelector('[data-slot=block-scheduled]')
+      return [
+        [...dialog.querySelectorAll('[data-testid=panel-head] > p:not(.sr-only)')].map(wordsOf).join(' '),
+        wordsOf(dialog.querySelector('h3')),
+        first && ['block-when', 'block-what'].map((slot) => wordsOf(first.querySelector(`[data-slot=${slot}]`))).join(' '),
+        [...dialog.querySelectorAll('[data-stands=now] [data-slot=block-what]')].map(wordsOf),
+      ]
+    })
+    if (JSON.stringify(found) !== JSON.stringify(meant)) days.push(`${name}: ${JSON.stringify(found)}`)
+    if (name === 'day-twelve') await capsuleSeen(kit, 'day-twelve, opened', DIALOG)
+    await shut()
+  }
+  check('a day of a service is whole, under its own date, with what is under way; and one that could not be read again says why, how old it is and, where asking again gets the same or there is nothing else to show, what to do, with nothing under way', days.length === 0, days.join(' | '))
 
   // The three ways to close it, and the cross by a key.
   const outside = isPhone ? [195, 12] : [100, 400]
@@ -1008,7 +1040,7 @@ function saysLook(dialog, meant) {
   const FILLS = { well: 'niche-top', plain: 'niche-top', wanting: 'warning-subtle', wrong: 'destructive-subtle', old: 'muted' }
   const INKS = { well: 'niche-foreground', plain: 'niche-foreground', wanting: 'warning', wrong: 'destructive', old: 'muted-foreground' }
   const which = ground.replace(/-old$/, '')
-  if (!getComputedStyle(niche).backgroundImage.includes(colour(FILLS[which])) || getComputedStyle(niche.querySelector('svg')).color !== colour(INKS[which])) problems.push(`its niche ${getComputedStyle(niche).backgroundImage}, its mark ${getComputedStyle(niche.querySelector('svg')).color}`)
+  if (!getComputedStyle(niche).backgroundImage.includes(colour(FILLS[which])) || getComputedStyle(niche.querySelector('[data-testid=panel-mark]')).color !== colour(INKS[which])) problems.push(`its niche ${getComputedStyle(niche).backgroundImage}, its mark ${getComputedStyle(niche.querySelector('[data-testid=panel-mark]')).color}`)
   const look = getComputedStyle(words)
   const [size, ink] = isOld ? [themed('font-size', '--text-base'), colour('muted-foreground')] : [themed('font-size', '--text-xl'), colour('popover-foreground')]
   if (look.fontSize !== size || look.fontWeight !== '600' || look.color !== ink) problems.push(`its words ${look.fontSize} ${look.fontWeight} ${look.color}, for ${size} 600 ${ink}`)

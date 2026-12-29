@@ -45,7 +45,7 @@ interface Served {
 // As the server shows them: a program by its
 // command's last path component and how many arguments it has, a URL by its
 // scheme and host.
-const program = (name: string, more: Record<string, unknown> = {}) => ({ name, kind: 'program', command: 'uvx', arguments: 3, scheme: null, host: null, env: ['RECIPES_KEY'], ...more })
+const program = (name: string, more: Record<string, unknown> = {}) => ({ name, kind: 'program', command: 'uvx', arguments: 3, scheme: null, host: null, env: ['RECIPES_KEY'], left_out: null, ...more })
 const atUrl = (name: string) => ({ name, kind: 'url', command: null, arguments: null, scheme: 'https', host: 'mcp.example.com', env: [] })
 
 let served: Served
@@ -108,7 +108,7 @@ function type(root: Element, id: string, value: string) {
 describe('the data the group reads', () => {
   it('shapes the connections, and takes nothing it does not know', () => {
     expect(shapeConnections({ servers: [program('recipes'), { name: 3 }, 'x'], connectors: { on: false, chosen: false, deployment: true }, found: [{ name: 'mail', kind: 'program' }, { name: 'odd', kind: 'sdk' }] })).toEqual({
-      servers: [{ name: 'recipes', kind: 'program', command: 'uvx', arguments: 3, scheme: null, host: null, env: ['RECIPES_KEY'] }],
+      servers: [{ name: 'recipes', kind: 'program', command: 'uvx', arguments: 3, scheme: null, host: null, env: ['RECIPES_KEY'], leftOut: null }],
       connectors: { on: false, chosen: false, deployment: true },
       found: [{ name: 'mail', kind: 'program', command: null, arguments: null, scheme: null, host: null }],
     })
@@ -123,6 +123,7 @@ describe('the data the group reads', () => {
         servers: [
           { name: 'claude.ai Gmail', status: 'connected', from: 'account', tools: ['search_threads', 4] },
           { name: 'x', status: null, from: 'elsewhere', tools: null },
+          { name: 'lamp', status: 'connected', from: 'module', tools: ['fill'] },
         ],
         seen_at: '2026-12-13T14:02:00+08:00',
         connectors: true,
@@ -131,6 +132,7 @@ describe('the data the group reads', () => {
       servers: [
         { name: 'claude.ai Gmail', status: 'connected', from: 'account', tools: ['search_threads'] },
         { name: 'x', status: null, from: 'other', tools: null },
+        { name: 'lamp', status: 'connected', from: 'module', tools: ['fill'] },
       ],
       seenAt: '2026-12-13T14:02:00+08:00',
       connectors: true,
@@ -177,6 +179,26 @@ describe('the Connections group', () => {
     expect(all(root, '[data-testid=connection-thing]')).toEqual(['Local program · uvx, 3 arguments', 'URL · mcp.example.com', 'Unknown type'])
     expect(all(root, '[data-testid=connection-names]')).toEqual(['Environment variables: RECIPES_KEY'])
     expect(root.textContent).not.toContain(SECRET)
+  })
+
+  it('says of one whose name a service installed with Theophilus has that it is not used, and what to do, and of no other', async () => {
+    served.data.servers = [program('recipes'), { ...atUrl('Lamp'), left_out: 'named_like_a_module' }, { ...atUrl('later'), left_out: 'a reason of a later version' }]
+    const { root } = await group()
+    const lines = [...root.querySelectorAll('[data-testid=connections-own] [data-testid=connection]')].map((row) => [text(row.querySelector('[data-testid=connection-name]')), all(row, '[data-testid=connection-not-used]')])
+    expect(lines).toEqual([['recipes', []], ['Lamp', ['Not used: this name belongs to a service installed with Theophilus. Remove it, and add it again under another name.']], ['later', []]])
+    // It is the user's still, and can be removed.
+    expect([...root.querySelectorAll('[data-testid=connection]')].map((row) => Boolean(button(row, 'Remove')))).toEqual([true, true, true])
+  })
+
+  it('says of a name that the server keeps for such a service whose it is, at the field', async () => {
+    const { root } = await group()
+    type(root, 'connection-new-name', 'lamp')
+    type(root, 'connection-new-command', 'uvx')
+    served.answers = [{ ok: false, kind: 'refused', status: 400, error: 'name_module', message: 'whatever the server says', field: 'name' }]
+    button(root, 'Add connection').click()
+    await flush()
+    expect(text(root.querySelector('#connection-new-name-error'))).toBe('This name is reserved for a service installed with Theophilus.')
+    expect(root.querySelector('#connection-new-name')!.getAttribute('aria-invalid')).toBe('true')
   })
 
   it('says there are none, and the line about the next message', async () => {

@@ -4,9 +4,11 @@ import { CheckIcon, CircleAlertIcon, ClockIcon, TriangleAlertIcon } from '@lucid
 
 export { default as BlockList } from './BlockList.vue'
 export { default as BlockMeter } from './BlockMeter.vue'
+export { default as BlockMore } from './BlockMore.vue'
 export { default as BlockPairs } from './BlockPairs.vue'
 export { default as BlockQuestions } from './BlockQuestions.vue'
 export { default as BlockRows } from './BlockRows.vue'
+export { default as BlockSchedule } from './BlockSchedule.vue'
 export { default as BlockStatus } from './BlockStatus.vue'
 export { default as BlockText } from './BlockText.vue'
 
@@ -76,6 +78,27 @@ export interface BlockQuestion {
   // the place of what is suggested.
   state?: 'asked' | 'quoted' | 'answered'
   stands?: string | null
+}
+
+// A thing of a day, in words.
+export interface BlockScheduled {
+  // What tells it from the others of its block.
+  number: number
+  // When it is, in short, as "09:30" or "14 Apr", or null where what heads it
+  // says so; and when it ends, as "10:30", where there is that to say.
+  when: string | null
+  until?: string | null
+  // Both of those as a screen reader hears them, before the title, or "".
+  spoken: string
+  title: string
+  // How it stands, where that is anything, and the word for it.
+  stands?: 'done' | 'now' | null
+  says?: string
+}
+
+export interface BlockScheduleGroup {
+  title?: string | null
+  items: readonly BlockScheduled[]
 }
 
 export interface BlockPair {

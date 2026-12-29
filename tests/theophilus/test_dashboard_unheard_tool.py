@@ -2,15 +2,17 @@
 tool and a source all made up here, with an ID and a title drawn at random,
 give a panel that is read off the wire whole, with its mark, its lead, its
 size, its rows, where its tool comes from, how many things in it wait for
-the user, the time it is of, and its blocks; and a tool with no definition
-has the generic one. And no part of the dashboard names a panel that ships,
-nor does what reads and hears a message's quotes of their things, nor what
-passes those on, the route of a message and the Chat turn, with what they call
-in their own module and in those it takes from, as far as called() follows
-that; and the join passes on a panel's mark, its lead and its rows and reads
-none of them, and gives its definition's size where the user has chosen none
-and reads it for nothing else, so that none is drawn, filled or ordered by a
-case of its own.
+the user, the time it is of, and its blocks, of every kind between two such
+panels, since there are more kinds than one panel has blocks; a tool with no
+definition has the generic one; and a module nobody has heard of has the
+panels that it offers, beside those that ship, which are as they were. And no
+part of the dashboard names a panel that ships, nor does what reads and hears
+a message's quotes of their things, nor what passes those on, the route of a
+message and the Chat turn, with what they call in their own module and in
+those it takes from, as far as called() follows that; and the join passes on a
+panel's mark, its lead and its rows and reads none of them, and gives its
+definition's size where the user has chosen none and reads it for nothing
+else, so that none is drawn, filled or ordered by a case of its own.
 
 A panel is found by its ID or its title, as a word in any string of the code,
 and by what is read of a quote. A name put together from pieces of which none
@@ -21,14 +23,19 @@ import ast
 import functools
 import re
 import secrets
+from datetime import datetime
 from functools import partial
 
 import pytest
 
+from module_support import Shown, StandIn, icon_of
 from test_api_server import World
 from test_boundaries import KNOWN
-from theophilus.dashboard import Dashboard, fill
+from theophilus.dashboard import Dashboard, fill, no_modules
 from theophilus.dashboard_file import DashboardFile
+from theophilus.module_panels import ModulePanels
+from theophilus.offered_file import OfferedFile
+from theophilus.panel_blocks import KINDS as BLOCK_KINDS
 from theophilus.panel_blocks import Given
 from theophilus.panel_definitions import (
     LEADS,
@@ -41,6 +48,7 @@ from theophilus.tool_registry import (
     CONNECTED,
     CONNECTION,
     KINDS,
+    MODULE,
     NEEDS_SIGN_IN,
     Entry,
     Tool,
@@ -50,7 +58,8 @@ from theophilus.tool_registry import (
 
 AT = "2026-12-24T09:30:00+08:00"
 
-# One of every kind of block, with every field it has.
+# One of every kind of block, with every field it has: those of a panel with a
+# list, and those of another.
 BLOCKS = [
     {"kind": "list", "items": [
         {"title": "Pier 7", "note": "The night ferry", "detail": "Seat 12",
@@ -76,6 +85,16 @@ BLOCKS = [
          "changed": "2026-12-24T01:12:44.123456789+00:00",
          "time": AT, "answered": True}]},
     {"kind": "text", "text": "No delay is known of."}]
+OTHERS = [
+    {"kind": "schedule", "day": "2026-12-24", "total": 60, "groups": [
+        {"items": [
+            {"number": 12, "title": "Boat show",
+             "time": "2026-12-23T10:00+08:00",
+             "until": "2026-12-26T18:00+08:00"},
+            {"number": 3, "title": "The night ferry", "time": AT,
+             "until": "2026-12-24T10:15:00+08:00", "done": True}]},
+        {"title": "No time set", "items": [
+            {"number": 8, "title": "Pack a torch", "time": "2026-12-24"}]}]}]
 TAKEN = {"list": ["title", "note", "detail", "time", "until", "file",
                   "media_type", "bytes", "picture", "changed", "refused",
                   "tone"],
@@ -85,7 +104,8 @@ TAKEN = {"list": ["title", "note", "detail", "time", "until", "file",
                        "suggestion", "why", "file", "file_name",
                        "media_type", "bytes", "picture", "changed", "time",
                        "answered"],
-         "text": ["text"]}
+         "text": ["text"],
+         "schedule": ["number", "title", "time", "until", "done"]}
 
 
 def drawn():
@@ -104,40 +124,46 @@ def test_a_tool_nobody_has_heard_of_is_read_off_the_wire_whole(tmp_path,
     told = {"lead": "title", "mark": "calendar", "size": "wide",
             "rows": None, "kind": CONNECTION, "count": None, "as_of": None,
             **told}
-    id, title, tool = (drawn(), f"{drawn()} {drawn()}",
-                       tool_id(told["kind"], drawn()))
-    blocks = BLOCKS if told["lead"] else BLOCKS[1:]
+    # Only a panel with a list has a lead.
+    panels = [{"id": drawn(), "title": f"{drawn()} {drawn()}", **each,
+               "tool": tool_id(told["kind"], drawn())} for each in (
+        {**told, "blocks": BLOCKS if told["lead"] else BLOCKS[1:]},
+        {**told, "lead": None, "blocks": OTHERS})]
+    held = {panel["id"]: panel["blocks"] for panel in panels}
+    assert {block["kind"] for block in BLOCKS + OTHERS} == set(BLOCK_KINDS)
     asked = []
 
     def source(definition, entry):
         asked.append((definition.id, entry))
-        return Given(blocks, told["count"], told["as_of"])
+        return Given(held[definition.id], told["count"], told["as_of"])
 
-    entry = Entry(tool, told["kind"], drawn(), NEEDS_SIGN_IN)
+    entries = [Entry(panel["tool"], told["kind"], drawn(), NEEDS_SIGN_IN)
+               for panel in panels]
     definitions = definitions_of({
         "panels": [{
-            "id": id, "title": title, "mark": told["mark"],
+            "id": panel["id"], "title": panel["title"], "mark": told["mark"],
             "size": told["size"], "source": "own",
-            "shown": True, "tool": tool, "blocks": {
-                block["kind"]: TAKEN[block["kind"]] for block in blocks},
-            **{key: told[key] for key in ("lead", "rows") if told[key]},
-            **({"count": True} if told["count"] else {})}],
+            "shown": True, "tool": panel["tool"], "blocks": {
+                block["kind"]: TAKEN[block["kind"]]
+                for block in panel["blocks"]},
+            **{key: panel[key] for key in ("lead", "rows") if panel[key]},
+            **({"count": True} if told["count"] else {})}
+            for panel in panels],
         "tool": {"mark": "tool", "size": "small", "source": "tool",
                  "shown": False, "blocks": {"text": ["text"]}}},
         kind_and_name)
     world = World([], dashboard=Dashboard(
-        definitions, registry=lambda: [entry], unseen=lambda id: None,
-        choices=DashboardFile(tmp_path), fill=partial(fill,
-                                                      {"own": source})))
+        definitions, registry=lambda: entries, unseen=lambda id: None,
+        choices=DashboardFile(tmp_path), modules=no_modules,
+        fill=partial(fill, {"own": source})))
     try:
         status, _, body = world.request("GET", "/api/dashboard")
     finally:
         world.server.stop()
     assert (status, body) == (200, {"panels": [{
-        "id": id, "title": title, **told, "tool": tool,
-        "state": "needs sign-in", "shown": True, "failure": None,
-        "blocks": blocks}]})
-    assert asked == [(id, entry)]
+        **panel, "state": "needs sign-in", "shown": True, "failure": None}
+        for panel in panels]})
+    assert asked == list(zip(held, entries, strict=True))
 
 
 def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
@@ -147,7 +173,8 @@ def test_one_with_no_definition_has_the_generic_panel_and_can_be_first(
     world = World([], dashboard=Dashboard(
         shipped(kind_and_name), registry=lambda: [entry],
         unseen=lambda id: None,
-        choices=DashboardFile(tmp_path), fill=partial(fill, {
+        choices=DashboardFile(tmp_path), modules=no_modules,
+        fill=partial(fill, {
             "own": lambda definition, tool: Given([]),
             "tool": lambda definition, tool: Given([{"kind": "text",
                                                      "text": line}])})))
@@ -174,6 +201,7 @@ def test_one_given_another_size_over_the_wire_is_read_with_it(tmp_path,
     world = World([], dashboard=Dashboard(
         shipped(kind_and_name), registry=lambda: [entry],
         unseen=lambda id: None, choices=DashboardFile(tmp_path),
+        modules=no_modules,
         fill=partial(fill, {"own": lambda definition, tool: Given([]),
                             "tool": lambda definition, tool: Given([])})))
     try:
@@ -186,6 +214,60 @@ def test_one_given_another_size_over_the_wire_is_read_with_it(tmp_path,
     assert status == 200 and body == after
     assert (before[-1]["id"], before[-1]["size"]) == (id, "small")
     assert after["panels"] == [*before[:-1], {**before[-1], "size": size}]
+
+
+@pytest.mark.parametrize("offers", [True, False],
+                         ids=["with a module", "with none"])
+def test_a_panel_of_a_module_nobody_has_heard_of_is_read_off_the_wire_whole(
+        tmp_path, offers):
+    """With a day in rows, beside those that ship, which are as they are with
+    no module; and with none there is no panel of one."""
+    at = datetime.fromisoformat(AT)
+    panel = Shown()
+    almanac = StandIn(panel)
+    blocks = panel.holds(at.date(), *OTHERS[0]["groups"][0]["items"],
+                         {"number": 8, "title": drawn(),
+                          "time": "2026-12-24"})
+    modules = ModulePanels(
+        {almanac.module: almanac} if offers else {},
+        OfferedFile(tmp_path, unread=pytest.fail, unkept=pytest.fail),
+        clock=lambda: at, agent=lambda: "Lark", left_out=pytest.fail,
+        icon_refused=pytest.fail)
+    entry = Entry(f"module:{almanac.module.id}", MODULE,
+                  almanac.module.title, CONNECTED, ())
+    definitions = shipped(kind_and_name)
+    world = World([], dashboard=Dashboard(
+        definitions, registry=lambda: [entry], unseen=lambda id: None,
+        choices=DashboardFile(tmp_path), modules=modules.offered,
+        fill=partial(fill, {"own": lambda definition, tool: Given(
+            [{"kind": "text", "text": definition.id}])})))
+    try:
+        status, _, body = world.request("GET", "/api/dashboard")
+    finally:
+        world.server.stop()
+    *others, last = body["panels"]
+    assert status == 200 and others == [{
+        "id": each.id, "title": each.title, "mark": each.mark,
+        "lead": each.lead, "size": each.size, "rows": each.rows,
+        "tool": None, "kind": None, "state": None, "shown": True,
+        "failure": None, "count": None, "as_of": None,
+        "blocks": [{"kind": "text", "text": each.id}]
+        if "text" in each.blocks else []} for each in definitions.panels]
+    assert last == ({
+        "id": almanac.board_id(panel), "title": panel.title, "mark": "tool",
+        "lead": None, "size": "wide", "rows": 3, "tool": entry.id,
+        "kind": "module", "state": None, "service": almanac.module.title,
+        "icon": icon_of(panel.shape, fill="none", stroke="#000", **{
+            "stroke-width": "1.75", "stroke-linecap": "round",
+            "stroke-linejoin": "round"}),
+        "empty": [line.replace("{agent}", "Lark")
+                  for line in panel.says["empty"]],
+        "shown": True, "failure": None, "count": None, "as_of": None,
+        "blocks": blocks} if offers else {
+        "id": entry.id, "title": entry.title, "mark": "tool", "lead": None,
+        "size": "small", "rows": None, "tool": entry.id, "kind": "module",
+        "state": "connected", "shown": False, "failure": None, "count": None,
+        "as_of": None, "blocks": []})
 
 
 # No panel is named in the code.
@@ -218,6 +300,8 @@ def named(source, table=None):
 
 @pytest.mark.parametrize("module, table", [
     ("dashboard", None), ("panel_blocks", None), ("quotes", None),
+    ("module_panels", None), ("offered_file", None), ("panel_icon", None),
+    ("ports.panel_server", None), ("adapters.outbound.mcp_modules", None),
     ("panel_definitions", "MARKS")])
 def test_no_part_names_a_panel_that_ships_but_in_the_table_of_marks(module,
                                                                     table):

@@ -278,7 +278,8 @@ export function asOlder(root, isOlder) {
 // tile's number on its wall or the name of its state. It is `drawn`, all of its
 // words within the room it stands in, where that has the height for it under
 // what comes before it, and `gone`, none of them, where it has not; and its
-// words are those the title is heard by, with no end of their own.
+// words, with no end of their own, are the last that the title is heard by, but
+// for how old what the panel shows is.
 export function causes(root) {
   const found = { problems: [], drawn: [], gone: [] }
   for (const cause of root.querySelectorAll('[data-testid=tile-cause]')) {
@@ -301,7 +302,8 @@ export function causes(root) {
     if (hasRoom !== found.drawn.includes(name)) said(`it is ${hasRoom ? 'not drawn' : 'drawn'}, ${high.toFixed(1)} high with what is before it in a room of ${box.height.toFixed(1)}`)
     const { webkitLineClamp, textOverflow } = getComputedStyle(cause)
     if (webkitLineClamp !== 'none' || textOverflow !== 'clip' || cause.scrollHeight > cause.clientHeight + 1) said('it is ended before its end')
-    if (!tile.querySelector('[data-testid=tile-title]').getAttribute('aria-label').endsWith(cause.textContent)) said('the title is heard by other words')
+    const heard = tile.querySelector('[data-testid=tile-title]').getAttribute('aria-label').replace(/ As of [^.]+\.$/, '')
+    if (!heard.endsWith(cause.textContent)) said('the title is heard by other words')
   }
   return found
 }

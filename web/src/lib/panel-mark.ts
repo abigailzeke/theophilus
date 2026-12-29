@@ -12,9 +12,10 @@ export type Mark = (typeof MARKS)[number]
 // not know, is about a tool.
 export const markOf = (given: unknown): Mark => MARKS.find((mark) => mark === given) ?? 'tool'
 
-// The kinds of the server's tool registry: the user's account, the user's
-// own list, what the agent is built with, and Theophilus.
-export const KINDS = ['account', 'connection', 'built-in', 'own'] as const
+// The kinds of the server's tool registry, in the order they are listed in:
+// the services installed with Theophilus, the user's account, the user's own
+// list, what the agent is built with, and Theophilus.
+export const KINDS = ['module', 'account', 'connection', 'built-in', 'own'] as const
 export type Kind = (typeof KINDS)[number]
 
 // A kind from untrusted JSON, or null where there is none, or none this App

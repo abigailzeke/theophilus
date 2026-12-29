@@ -34,6 +34,7 @@ const raw = (subject: string) => {
 }
 const figure = (value: number) => value.toLocaleString('en-GB')
 const counted = (value: number, one: string, many: string) => (value === 1 ? `1 ${one}` : `${figure(value)} ${many}`)
+const moreItems = (count: number) => counted(count, 'more item', 'more items')
 const when = (text: string): Said => {
   const date = timeOf(text)
   return [t(date ? sessionWhen(date.toISOString()) : W.log.anUnknownTime)]
@@ -100,6 +101,12 @@ const FAILURES: Record<string, string> = {
   NotFilled: 'what it shows cannot be read',
   QueueRefused: 'the work queue did not accept the change',
   QueueUnread: 'the work queue cannot be read',
+  // The services installed with Theophilus.
+  ModulesRefused: 'the list of the installed services cannot be read',
+  ModuleUnavailable: 'the installed service cannot be reached',
+  ClientKeyUnavailable: 'the key to an installed service cannot be read',
+  ClientKeyFileRefused: 'the key to an installed service cannot be read',
+  PanelsUnavailable: 'the dashboard panels of an installed service cannot be read',
   // Theophilus itself.
   StartRefused: 'another Theophilus is using its memory, or its memory key is missing',
   Stopping: 'Theophilus is stopping',
@@ -291,6 +298,8 @@ const period = (facts: Facts): Said => {
 const DECIDED_BY: Record<string, string> = {
   own_tool: ' (one of Theophilus’s own tools)',
   not_callable: ' (a Theophilus tool that cannot be called)',
+  module: ' (a service installed with Theophilus)',
+  module_refused: ' (its caller cannot make this change)',
   outputs: ' (in the Workspace’s outputs folder)',
   grant: ' (saved permission)',
   stopped: ' (Theophilus is stopping)',
@@ -323,6 +332,7 @@ const SKIPPED_FOR: Record<string, string> = {
   no_name: ': its name is missing or invalid.',
   named_like_a_connector: ': a name that begins with “claude.ai” or “claude_ai” is reserved for the account’s connectors.',
   named_like_the_tool_server: ': the name “theophilus” is reserved for Theophilus’s own tools.',
+  named_like_a_module: ': this name belongs to a service installed with Theophilus.',
   named_with_two_underscores: ': a name with two underscores in a row can give its tools another server’s names.',
 }
 
@@ -451,8 +461,40 @@ const DASHBOARD_REFUSED: Record<string, string> = {
   too_large: 'the dashboard’s file is too large',
   not_choices: 'the dashboard’s file is damaged',
   newer_version: 'the dashboard’s file was saved by a newer version of Theophilus',
+  // A panel of a service installed with Theophilus: one whose service is
+  // unavailable has a cause beside that, which says why.
+  service_unavailable: 'its service is unavailable',
+  failed: 'its service reported an error',
 }
-const dashboardRefused = (f: Facts): Said => [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
+const SERVICE_UNAVAILABLE: Record<string, string> = {
+  no_answer: 'its service did not respond',
+  key_missing: 'the key to its service is missing',
+  key_refused: 'its service refused the key',
+  not_understood: 'the response of its service could not be read',
+  store_unavailable: 'its service cannot use its data',
+}
+const dashboardRefused = (f: Facts): Said => {
+  const cause = f.text('reason') === 'service_unavailable' ? f.text('cause') : null
+  if (cause === null) return [t(': '), why(f, DASHBOARD_REFUSED), t('.')]
+  return [t(': '), Object.hasOwn(SERVICE_UNAVAILABLE, cause) ? t(SERVICE_UNAVAILABLE[cause]) : raw(cause), t('.')]
+}
+
+// Why the services installed with Theophilus are not used, and why the agent
+// goes without one of them for a reply.
+const MODULES_UNUSED: Record<string, string> = {
+  missing: 'their list is missing',
+  cannot_read: 'their list cannot be read',
+  newer_version: 'their list was saved by a newer version of Theophilus',
+  named_twice: 'their list has one name twice',
+  no_run_dir: 'no folder is set for the agent’s run files',
+}
+const MODULE_MISSED: Record<string, string> = {
+  no_answer: 'it did not respond',
+  key_missing: 'its key is missing',
+  key_refused: 'its key was refused',
+  not_understood: 'its response could not be read',
+  failed: 'it reported an error',
+}
 
 // Entry sentences by component, then by entry name.
 const BY_PART: Record<string, Record<string, Say>> = {
@@ -468,6 +510,15 @@ const BY_PART: Record<string, Record<string, Say>> = {
     setting_unknown: (f) => {
       const setting = f.text('setting')
       return setting !== null ? [t('Ignored an unknown setting in the settings file: '), s(setting), t('.')] : [t('Ignored an unknown setting in the settings file.')]
+    },
+    modules_unused: (f) => [t('The services installed with Theophilus are not used: '), why(f, MODULES_UNUSED), t('.')],
+    module_left_out: (f) => {
+      const server = f.text('server')
+      const reason = f.text('reason')
+      return [
+        ...(server !== null ? [t('Left out the service '), s(server), t(', installed with Theophilus')] : [t('Left out a service installed with Theophilus')]),
+        t(reason !== null && Object.hasOwn(SKIPPED_FOR, reason) ? SKIPPED_FOR[reason] : '.'),
+      ]
     },
     start_refused: (f) => [t('Theophilus did not start'), ...(f.text('error') !== null || f.outcome === null ? error(f) : [t(': '), failure(f.outcome)]), ...(f.text('errno') !== null ? [t(', '), s(f.text('errno') ?? '')] : []), t('.')],
     run_left: (f) => {
@@ -516,6 +567,38 @@ const BY_PART: Record<string, Record<string, Say>> = {
     // A panel could not be looked through for what a message with no reply
     // had answered, as a message ends or is heard, or as the server starts.
     answers_unchecked: (f) => [t('Could not check the dashboard panel'), ...panelOf(f), t(' for answers whose message has no reply'), ...(f.outcome !== null ? [t(': '), failure(f.outcome)] : []), t('.')],
+    // The panels of a service installed with Theophilus: which it has, as a
+    // stream of their changes is opened, that it has more than are taken, and
+    // that such a stream is over.
+    panels_listed: (f) => {
+      const server = f.text('server')
+      const count = f.count('count')
+      return [
+        t('Read which dashboard panels '), ...(server !== null ? [t('the service '), s(server)] : [t('a service installed with Theophilus')]),
+        t(` has${count !== null ? `: ${counted(count, 'panel', 'panels')}` : ''}.`),
+      ]
+    },
+    panels_cut: (f) => {
+      const server = f.text('server')
+      const count = f.count('count')
+      return [
+        ...(server !== null ? [t('The service '), s(server)] : [t('A service installed with Theophilus')]),
+        t(` offers more dashboard panels than are taken${count !== null ? `: the first ${figure(count)} are used` : ''}.`),
+      ]
+    },
+    panels_lost: (f) => {
+      const server = f.text('server')
+      return [
+        ...(server !== null ? [t('The service '), s(server)] : [t('A service installed with Theophilus')]), t(' no longer tells of changes to its dashboard panels'),
+        ...(f.text('reason') !== null ? [t(': '), why(f, MODULE_MISSED)] : []), t('.'),
+      ]
+    },
+    // What such a service says of a panel, or its icon, could not be used.
+    panel_left_out: (f) => [t('Left out the dashboard panel'), ...panelOf(f), t(': its definition could not be used.')],
+    panel_icon_refused: (f) => [t('The dashboard panel'), ...panelOf(f), t(' has no icon of its own: the file could not be used.')],
+    // What each service last had is kept, for a start at which it is down.
+    saved_panels_unread: () => [t('The saved panels of the services could not be read.')],
+    saved_panels_unkept: (f) => [t(`The panels of the services could not be saved${f.text('reason') === 'too_large' ? ': their file would be too large' : ''}.`)],
   },
   tool_server: {
     request: (f) => {
@@ -742,6 +825,16 @@ const BY_PART: Record<string, Record<string, Say>> = {
       return [
         ...(server !== null ? [t('Left out the MCP server '), s(server)] : [t('Left out an MCP server')]),
         t(reason !== null && Object.hasOwn(SKIPPED_FOR, reason) ? SKIPPED_FOR[reason] : '.'),
+      ]
+    },
+    // Tools of one service that a run would call by one full name.
+    module_operations_left_out: (f) => {
+      const server = f.text('server')
+      const tool = f.text('tool')
+      return [
+        t('Left out the tools of '), server !== null ? s(server) : t('a service installed with Theophilus'),
+        ...(tool !== null ? [t(' that share the name '), s(mcpParts(tool)?.tool ?? tool)] : [t(' that share a name')]),
+        t('.'),
       ]
     },
   },
@@ -1081,6 +1174,24 @@ const CALLS: Record<string, Call> = {
   },
   'secret_store.read_memory_key': plainCall('Read the memory key', 'Reading the memory key'),
   'secret_store.read_conversation_key': plainCall('Read the conversation key', 'Reading the conversation key'),
+  'secret_store.read_client_key': plainCall('Read the key to a service installed with Theophilus', 'Reading the key to a service installed with Theophilus'),
+  'secret_store.read_host_key': plainCall('Read the key to a service installed with Theophilus', 'Reading the key to a service installed with Theophilus'),
+  // A service installed with Theophilus, as a message's run looks for it.
+  'module_server.reached': {
+    done: (f) => [t('Reached a service installed with Theophilus'), ...(f.count('count') !== null ? [t(`: ${counted(f.count('count') ?? 0, 'tool', 'tools')}`)] : [])],
+    doing: () => [t('Looking for a service installed with Theophilus')],
+    failed: (f) => {
+      const server = f.text('server')
+      return [t('The agent has no tools of '), ...(server !== null ? [t('the service '), s(server)] : [t('a service installed with Theophilus')]), t(' for this reply: '), why(f, MODULE_MISSED), t('.')]
+    },
+  },
+  'module_server.close': plainCall('Stopped looking for a service installed with Theophilus', 'Ending the search for a service installed with Theophilus'),
+  // Its panels, as the dashboard reads one. One that could not be read is a
+  // panel that was not filled, which is said there, with why.
+  'panel_server.panels': plainCall('Listed the dashboard panels of a service installed with Theophilus', 'Listing the dashboard panels of a service installed with Theophilus'),
+  'panel_server.read': plainCall('Read a dashboard panel of a service installed with Theophilus', 'Reading a dashboard panel of a service installed with Theophilus'),
+  'panel_server.begin': plainCall('Started following the dashboard panels of a service installed with Theophilus', 'Starting to follow the dashboard panels of a service installed with Theophilus'),
+  'panel_server.close': plainCall('Stopped following the dashboard panels of a service installed with Theophilus', 'Ending the connection to the dashboard panels of a service installed with Theophilus'),
   // The conversation's own record. All but the first two are logged only
   // when they fail.
   'conversation.fill': {
@@ -1582,6 +1693,18 @@ export const W = {
       queue_unread: 'The work queue cannot be read.',
       settings_unreadable: 'The settings file cannot be read.',
     } as Record<string, string>,
+    // The same of a panel of a service that is installed with the server, by the
+    // server's word for the reason, with that service's title; and what to do,
+    // where asking again does not help, of any reason but that of its own data,
+    // of which the service says that itself.
+    serviceFor: {
+      no_answer: (service: string) => `${isolated(service)} is not responding.`,
+      key_missing: (service: string) => `The key for ${isolated(service)} is missing.`,
+      key_refused: (service: string) => `${isolated(service)} refused the key from Theophilus.`,
+      not_understood: (service: string) => `The response from ${isolated(service)} could not be read.`,
+      store_unavailable: (service: string) => `${isolated(service)} cannot use its data.`,
+    } as Record<string, (service: string) => string>,
+    serviceAdvice: 'If this continues, reinstall Theophilus. Your data is kept.',
     // Why a panel shown or hidden was not kept, but where it has gone, and why
     // the panels' order was not, which a panel it names that has gone refuses
     // whole.
@@ -1591,7 +1714,7 @@ export const W = {
     // What closes an opened panel; and where a panel's tool comes from, by
     // its kind.
     close: 'Close',
-    kindOf: { 'account': 'Account connector', 'connection': 'Connection', 'built-in': 'Built-in tool', 'own': 'Theophilus' },
+    kindOf: { 'module': 'Installed service', 'account': 'Account connector', 'connection': 'Connection', 'built-in': 'Built-in tool', 'own': 'Theophilus' },
     // A panel that was read and holds nothing.
     nothing: 'Nothing to show.',
     // The name of a status, and of when a meter's share starts again; and
@@ -1634,9 +1757,34 @@ export const W = {
     // How many more there are than the rows a tile shows, by the kind of the
     // block they are of.
     moreOf: {
-      list: (count: number) => counted(count, 'more item', 'more items'),
+      list: moreItems,
+      schedule: moreItems,
       questions: (count: number) => counted(count, 'more question', 'more questions'),
     },
+    // A day in rows: its name over it, before its date; how a thing of it
+    // stands, one that is done being heard and drawn as a mark; how many are
+    // left, and how many are done, after those or by themselves; how many more
+    // there are than an opened panel is given; until when the one that leads a
+    // tile is under way, as that stands under it; and that every one is done,
+    // over how many there are.
+    dayNamed: (day: string, date: string) => `${day}, ${date}`,
+    stands: { done: 'Done', now: 'Now' },
+    leftCount: (count: number) => `${figure(count)} left`,
+    doneCount: (count: number) => `${figure(count)} done`,
+    itemsDone: (count: number) => `${counted(count, 'item', 'items')} done`,
+    notGiven: (count: number) => `${counted(count, 'more item is', 'more items are')} not shown.`,
+    until: (time: string) => `Until ${time}`,
+    allDone: 'All done',
+    itemsCount: (count: number) => counted(count, 'item', 'items'),
+    // What became of a day's things while it is open, for a screen reader: of
+    // one what it is, and of several how many.
+    changes: {
+      added: (what: string) => `Added: ${what}`,
+      changed: (what: string) => `Changed: ${what}`,
+      done: (what: string) => `Done: ${what}`,
+      removed: (what: string) => `Removed: ${what}`,
+    },
+    changesCount: (count: number) => `${counted(count, 'item', 'items')} changed`,
     // The words that join a panel's own in the sentence a screen reader
     // hears of it at a glance (lib/glance.ts). They say nothing of what the
     // panel is about, so that they fit any tool's.
@@ -1648,6 +1796,12 @@ export const W = {
       dated: (name: string, time: string) => `${name}, ${time}`,
       next: (name: string) => `Next: ${name}`,
       more: (count: number) => `${figure(count)} more`,
+      // Of a thing of a day: that it is under way, or its hour; and, in a row
+      // of its own, from when to when, before what it is.
+      nowUntil: (time: string) => `now, until ${time}`,
+      atHour: (time: string) => `at ${time}`,
+      fromTo: (from: string, to: string) => `${from} to ${to}`,
+      before: (when: string) => `${when},`,
     },
     // The page's notice where several panels could not be read: that they
     // could not be refreshed, or, where one of them never was, loaded.
@@ -1670,7 +1824,7 @@ export const W = {
     place: (at: number, of: number) => `${figure(at)} of ${figure(of)}`,
     notShown: 'Not shown',
     whileHidden: (agent: string) => `While a panel with questions for you is hidden, ${agent ? isolated(agent) : 'the agent'} asks new ones in the conversation.`,
-    kinds: { 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
+    kinds: { 'module': 'Installed services', 'account': 'Account connectors', 'connection': 'Connections', 'built-in': 'Built-in tools', 'own': 'Theophilus', 'other': 'Other tools' },
     show: (title: string) => `Show ${isolated(title)}`,
   },
 
@@ -1959,6 +2113,9 @@ export const W = {
     url: 'URL',
     unknownKind: 'Unknown type',
     environment: 'Environment variables: ',
+    // Under a server that no run of the agent has, since a service installed
+    // with Theophilus has its name.
+    notUsed: 'Not used: this name belongs to a service installed with Theophilus. Remove it, and add it again under another name.',
     // Removing a server, which asks for confirmation. `removeAsk` is split
     // around its name.
     remove: 'Remove',
@@ -1989,6 +2146,7 @@ export const W = {
     name_missing: 'Enter a name.',
     name_connector: 'A name that begins with “claude.ai” or “claude_ai” is reserved for your Claude account’s connectors.',
     name_tool_server: 'The name “theophilus” is reserved for Theophilus’s own tools.',
+    name_module: 'This name is reserved for a service installed with Theophilus.',
     name_form: 'Use 1 to 64 letters, digits, hyphens or underscores, with no spaces.',
     name_taken: 'Another connection has this name.',
     command_missing: 'Enter the command that starts the program.',

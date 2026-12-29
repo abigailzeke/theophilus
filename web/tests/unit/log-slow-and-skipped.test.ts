@@ -44,6 +44,10 @@ describe('a server left out', () => {
       'Left out the MCP server claude.ai Gmail: a name that begins with “claude.ai” or “claude_ai” is reserved for the account’s connectors.',
     )
   })
+  it('says of one with the name of a service installed with Theophilus whose name it is', () => {
+    expect(says('server_skipped', { server: 'Lamp', reason: 'named_like_a_module' })).toBe('Left out the MCP server Lamp: this name belongs to a service installed with Theophilus.')
+  })
+
   it('never hides it when it gives no reason', () => {
     expect(says('server_skipped', { server: 'x' })).toBe('Left out the MCP server x.')
   })

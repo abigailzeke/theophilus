@@ -64,6 +64,7 @@ def test_a_memory_with_nothing_in_it_gives_each_part_its_empty_text(
                     + nothing),
         f"{DAYS_HEADING}\n\n## Yesterday, Wednesday 9 December 2026\n\n"
         "Nothing recorded.\n\n## Today, Thursday 10 December 2026\n\n"
+        "Local time is UTC+01:00.\n\n"
         "Nothing recorded.",
         f"{MESSAGES_HEADING}\n\nNo messages: the conversation begins with "
         "this session.",
@@ -108,7 +109,8 @@ def test_after_one_consolidation_each_part_gives_what_it_stored(palace):
         "things to do in Fenwick on a Saturday.\n"
         "- Mon 18:15 [episode:5] Jonah Price means to try the Saturday "
         "market on Mill Lane on 12 December 2026.\n\n"
-        "## Today, Tuesday 8 December 2026\n\nNothing recorded.",
+        "## Today, Tuesday 8 December 2026\n\nLocal time is UTC+01:00.\n\n"
+        "Nothing recorded.",
         f"{MESSAGES_HEADING}\n\n{messages}",
     ]
 

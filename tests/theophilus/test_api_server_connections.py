@@ -134,10 +134,10 @@ def test_a_program_and_a_url_are_added_and_shown(place):
     assert data["servers"] == [
         {"name": "recipes", "kind": "program", "command": "uvx",
          "arguments": 4, "scheme": None, "host": None,
-         "env": ["RECIPES_KEY"]},
+         "env": ["RECIPES_KEY"], "left_out": None},
         {"name": "weather", "kind": "url", "command": None,
          "arguments": None, "scheme": "https", "host": "mcp.example.com",
-         "env": []}]
+         "env": [], "left_out": None}]
     assert place.settings.read().mcp_servers[0]["env"] == \
         {"RECIPES_KEY": MARKER}
 
@@ -353,6 +353,8 @@ def test_no_secret_comes_back_in_any_response_or_log_entry(place):
     assert last["servers"] == [
         {"name": "personal-mail", "kind": "program", "command": "uvx",
          "arguments": 3, "scheme": None, "host": None,
-         "env": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"]},
+         "env": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"],
+         "left_out": None},
         {"name": "board", "kind": "url", "command": None, "arguments": None,
-         "scheme": "https", "host": "board.example", "env": []}]
+         "scheme": "https", "host": "board.example", "env": [],
+         "left_out": None}]

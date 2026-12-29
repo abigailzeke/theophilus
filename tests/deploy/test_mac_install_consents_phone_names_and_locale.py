@@ -18,6 +18,7 @@ from mac_support import (
     make_home,
     put_data,
     remove,
+    running,
     snapshot,
 )
 from deployment import AWAKE_LABEL, CONSENTS_LABEL, LABEL, Paths
@@ -30,12 +31,6 @@ def load(path: Path) -> dict:
 
 def variables(home: Path) -> dict:
     return load(Paths(home).plist(LABEL))["EnvironmentVariables"]
-
-
-def running(home: Path) -> dict:
-    paths = Paths(home)
-    return {LABEL: str(paths.plist(LABEL)),
-            AWAKE_LABEL: str(paths.plist(AWAKE_LABEL))}
 
 
 def unchanged(home, repo, rec, *flags):

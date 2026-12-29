@@ -26,7 +26,9 @@ one source: the reads.
                ended
   outputs      a file under outputs/ deleted from the App
   panels       a panel of the dashboard shown, hidden or given another size,
-               or the panels put in another order
+               or the panels put in another order; or what a service installed
+               with Theophilus offers, or what a panel of it holds, may have
+               changed, or whether it can be read
   queue        an item of the work queue added, changed or settled by the
                agent, or answered by the user; or waiting for the user again,
                as the message that answered it ended with no reply

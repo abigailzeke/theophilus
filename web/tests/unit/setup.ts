@@ -1,7 +1,8 @@
 // What every browser the App runs in gives it and jsdom does not: a
-// ResizeObserver, which here observes nothing and never calls back; the
-// boxes of a range's lines, of which here there are none, since jsdom lays
-// nothing out; and a press that comes later than what it presses was drawn.
+// ResizeObserver, which here observes nothing and never calls back; the boxes
+// of a range's lines, of which here there are none, since jsdom lays nothing
+// out; an element's animations, of which there are none either; and a press that
+// comes later than what it presses was drawn.
 
 class ResizeObserverStub implements ResizeObserver {
   observe(): void {}
@@ -13,6 +14,7 @@ globalThis.ResizeObserver = ResizeObserverStub
 
 // A test that Node runs without jsdom has no ranges.
 if (globalThis.Range) Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+if (globalThis.Element) Element.prototype.getAnimations = () => []
 
 // A person's press comes later than the millisecond in which what it presses was
 // drawn, and a test's may come in it. Vue then calls the first listener for it

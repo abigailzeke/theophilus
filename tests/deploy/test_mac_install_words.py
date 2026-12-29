@@ -17,15 +17,9 @@ from mac_support import (
     Recorder,
     install,
     make_home,
+    running,
     snapshot,
 )
-
-
-def running(home):
-    paths = Paths(home)
-    return {LABEL: str(paths.plist(LABEL)),
-            "local.theophilus.awake": str(paths.plist(
-                "local.theophilus.awake"))}
 
 
 class EndsAtAQuestion(Recorder):

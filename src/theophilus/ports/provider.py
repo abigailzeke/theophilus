@@ -355,17 +355,20 @@ class Provider(Protocol):
 
         It runs in the provider's conversation for its session. Before it
         starts the agent, the provider reads the MCP server list through
-        User settings. The agent's tools are the provider's and the Tool
-        server's, and each permission request goes to Guardrails. A
+        User settings, and looks for the modules, the services installed with
+        Theophilus. The agent's tools are the provider's, the Tool server's
+        and theirs, and each permission request goes to Guardrails. A
         submission whose tools is False is answered with no tool at all:
-        none of the provider's, the Tool server's or an External MCP
-        server's, the account's own included. So it raises no permission
-        request, and the MCP server list is not read for it. It is in the
-        session's conversation, so the next message continues it.
+        none of the provider's, the Tool server's, a module's or an External
+        MCP server's, the account's own included. So it raises no permission
+        request, the MCP server list is not read for it, and no module is
+        looked for. It is in the session's conversation, so the next message
+        continues it.
 
         The agent may start subagents. Each has the agent's tools, or fewer,
-        under the same permissions, and by the time submit returns or raises
-        every one of them has ended.
+        under the same permissions, but that it can change nothing in a
+        module, and by the time submit returns or raises every one of them has
+        ended.
 
         The provider's conversation is named from the session's ID. So a
         session's ID must never be reused for another conversation by

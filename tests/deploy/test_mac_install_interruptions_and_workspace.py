@@ -18,19 +18,14 @@ from mac_support import (
     kind,
     put_data,
     remove,
+    running,
 )
-from deployment import AWAKE_LABEL, CONSENTS_LABEL, LABEL, Paths
+from deployment import CONSENTS_LABEL, LABEL, Paths
 
 
 def load(path: Path) -> dict:
     with open(path, "rb") as file:
         return plistlib.load(file)
-
-
-def running(home: Path) -> dict:
-    paths = Paths(home)
-    return {LABEL: str(paths.plist(LABEL)),
-            AWAKE_LABEL: str(paths.plist(AWAKE_LABEL))}
 
 
 class Interrupted(Recorder):

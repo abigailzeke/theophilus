@@ -71,6 +71,8 @@ Nothing recorded.
 
 ## Today, Thursday 10 December 2026
 
+Local time is UTC+01:00.
+
 - Thu 20:30 [episode:10] Jonah Price's stomach ache has gone.
 - Thu 20:40 [event:5] Jonah Price starts a pottery course at the community hall on 9 January 2027.
 - Thu 20:40 [event:6] Marta Kovač talked Jonah Price into the pottery course, which she goes to too.

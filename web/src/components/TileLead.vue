@@ -21,8 +21,15 @@
 //   the tile's foot. A status that is old is no larger than the words round
 //   it, and in grey, but on a ground of its own: it is a claim about now, and
 //   what is so now is not known.
+// - The turn of a day: when it is, large, as "Now" or its hour, over its title;
+//   or, of one with no hour, its title, large. Under that, in one line, or in one
+//   each on a tile too narrow for both, until when it is under way or its group's
+//   title, and how many more are left. Its title goes on in its own direction from
+//   the left, as it does in a row (ui/block's BlockSchedule), and so is no bdi.
 // - That the panel is empty, in one sentence, as "No files yet.": under the
-//   tile's head, where the first of what the panel is to hold will stand.
+//   tile's head, where the first of what the panel is to hold will stand. One
+//   that says so in its own words has under them what the user can do then,
+//   small, whole or not at all.
 // - That the panel could not be read: in few words, by themselves or under its
 //   tool's state, and under them the cause, whole. That is its room's last
 //   part and has no end of its own, so that it is the first to go, and is
@@ -90,7 +97,7 @@ const isAlone = computed(() => (lead.value.kind === 'status' ? lead.value.note =
 </script>
 
 <template>
-  <PanelMark v-if="lead.kind === 'status' && glance.ground !== 'plain' && !glance.old" :mark="glance.mark" :kind="glance.kind" class="absolute top-8 -right-3 -z-1 size-[min(5.5rem,46cqw)] opacity-12 transition-opacity group-hover/tile:opacity-6 group-active/tile:opacity-6 motion-reduce:transition-none" />
+  <PanelMark v-if="lead.kind === 'status' && glance.ground !== 'plain' && !glance.old" :mark="glance.mark" :kind="glance.kind" :icon="glance.icon" class="absolute top-8 -right-3 -z-1 size-[min(5.5rem,46cqw)] opacity-12 transition-opacity group-hover/tile:opacity-6 group-active/tile:opacity-6 motion-reduce:transition-none" />
   <Picture v-if="wide && lead.kind === 'item' && lead.by === 'picture' && lead.picture" marks-lost :src="lead.picture" :of="read" class="absolute inset-y-0 right-0 w-1/2" />
 
   <div :class="['flex min-h-0 flex-1 gap-3', isAtTop ? 'pt-2' : 'pt-1']">
@@ -126,6 +133,16 @@ const isAlone = computed(() => (lead.value.kind === 'status' ? lead.value.note =
         <div v-if="facts.length" :class="['flex h-4 flex-wrap overflow-hidden text-xs whitespace-pre tabular-nums', inks.small]"><span v-for="(fact, index) in facts" :key="index" class="max-w-full overflow-hidden text-ellipsis">{{ index ? D.between : '' }}<bdi>{{ fact }}</bdi></span></div>
       </template>
 
+      <template v-else-if="lead.kind === 'turn'">
+        <div v-if="lead.when !== null" :class="['font-heading font-semibold tabular-nums', small ? 'text-lead' : 'text-figure', inks.words]">{{ lead.when }}</div>
+        <div dir="auto" :class="['text-left wrap-anywhere', lead.when === null ? 'line-clamp-room-4/3 font-heading text-lg leading-6 font-semibold text-balance' : ['font-medium', small ? 'truncate text-sm' : 'line-clamp-room-10/3 text-base'], inks.words]">{{ lead.title }}</div>
+        <div v-if="lead.note !== null || glance.more" :class="['flex flex-wrap gap-x-1 text-xs tabular-nums', inks.small]">
+          <bdi v-if="lead.note !== null" class="max-w-full truncate @max-[7.25rem]:w-full">{{ lead.note }}</bdi>
+          <span v-if="lead.note !== null && glance.more" class="@max-[7.25rem]:hidden">{{ D.between.trim() }}</span>
+          <span v-if="glance.more">{{ D.spoken.more(glance.more) }}</span>
+        </div>
+      </template>
+
       <template v-else-if="lead.kind === 'share'">
         <div class="flex items-center justify-between gap-2">
           <div :class="['font-heading text-figure font-semibold tabular-nums', inks.words]">{{ lead.says }}</div>
@@ -146,6 +163,7 @@ const isAlone = computed(() => (lead.value.kind === 'status' ? lead.value.note =
 
       <div v-else :class="['line-clamp-room-0/6 text-base font-medium wrap-anywhere', inks.words]"><bdi>{{ lead.text }}</bdi></div>
 
+      <div v-if="lead.kind === 'nothing' && lead.invites !== null" data-testid="tile-invites" :class="['pt-1 text-xs wrap-anywhere', inks.small]"><bdi>{{ lead.invites }}</bdi></div>
       <div v-if="glance.cause && !told" data-testid="tile-cause" :class="['pt-1 text-xs wrap-anywhere', inks.small]">{{ glance.cause }}</div>
 
       <div v-for="(item, index) in following" :key="index" data-testid="tile-after" :class="['pt-2.5', index === 0 && 'mt-auto']">

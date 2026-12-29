@@ -181,7 +181,7 @@ def test_a_program_is_shown_with_its_variables_names_alone(tmp_path):
     assert connections.servers() == [{
         "name": "recipes", "kind": "program", "command": "uvx",
         "arguments": 1, "scheme": None, "host": None,
-        "env": ["RECIPES_KEY", "OTHER"]}]
+        "env": ["RECIPES_KEY", "OTHER"], "left_out": None}]
 
 
 def test_a_url_is_shown_with_no_user_query_fragment_or_header_value():
@@ -300,3 +300,46 @@ def test_the_users_choice_stands_over_the_deployments(tmp_path, deployment,
     assert connections.connectors() == {"on": on, "chosen": on,
                                         "deployment": deployment}
     assert connectors_on(settings, deployment) is on
+
+
+# ------------------------------------------------- the name of a module
+
+# A module's ID, and the names of servers of the user's that would be its.
+LAMP = "lamp-oil"
+ITS_NAMES = ("lamp-oil", "LAMP-Oil", "lamp-oiL")
+
+
+@pytest.mark.parametrize("name", ITS_NAMES)
+def test_a_modules_id_is_refused_as_it_is_added_whichever_way(tmp_path, name):
+    settings = UserSettings(tmp_path)
+    connections = Connections(settings, reserved=(LAMP,))
+    for refusal in (refused(connections.add_url, name, "https://x.example"),
+                    refused(connections.add_program, name, "uvx", [], {})):
+        assert (refusal.kind, refusal.field) == ("name_module", "name")
+        assert str(refusal) == ("This name is reserved for a service "
+                                "installed with Theophilus.")
+    assert settings.read().mcp_servers == []
+
+
+@pytest.mark.parametrize("name", ITS_NAMES)
+def test_a_modules_id_is_refused_as_it_is_copied_and_is_not_offered(
+        tmp_path, name):
+    settings = UserSettings(tmp_path)
+    connections = Connections(settings, reserved=(LAMP,), found=Found(
+        {name: MAIL, "weather": WEATHER}))
+    assert [each["name"] for each in connections.found()] == ["weather"]
+    assert refused(connections.copy, name).kind == "not_offered"
+    assert settings.read().mcp_servers == []
+
+
+def test_a_server_that_was_there_before_the_module_stays_and_says_why_not_used(
+        tmp_path):
+    before, settings = made(tmp_path)
+    before.add_url("Lamp-Oil", "https://x.example/mcp")
+    before.add_url("weather", "https://y.example/mcp")
+    connections = Connections(settings, reserved=(LAMP,))
+    assert [(each["name"], each["left_out"])
+            for each in connections.servers()] == [
+        ("Lamp-Oil", "named_like_a_module"), ("weather", None)]
+    assert connections.remove("Lamp-Oil") is True
+    assert [each["name"] for each in connections.servers()] == ["weather"]

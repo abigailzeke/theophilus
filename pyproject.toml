@@ -8,7 +8,10 @@ dynamic = ["version"]
 description = "The orchestrator of a self-hosted personal AI agent for one user."
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = ["sqlcipher3==0.6.5"]
+# mcp is the protocol's own SDK: Hudson's server is made of it, and Theophilus
+# asks Hudson by its client. It is pinned to one version, since Hudson stands on
+# parts of it that a minor release may change.
+dependencies = ["mcp==2.4.1", "sqlcipher3==0.6.5"]
 
 [project.optional-dependencies]
 # jsonschema checks the memory's task schemas in Mind Palace's tests.
@@ -25,7 +28,7 @@ path = "src/theophilus/__init__.py"
 artifacts = ["src/theophilus/app_files/"]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/theophilus", "src/mindpalace", "src/palace"]
+packages = ["src/theophilus", "src/mindpalace", "src/palace", "src/hudson"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
