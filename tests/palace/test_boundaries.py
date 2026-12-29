@@ -164,6 +164,13 @@ def test_neither_imports_the_other(other):
             if module and _under(module, other)] == []
 
 
+def test_a_run_has_one_way_to_a_model():
+    """So that what it does with every answer it does once, whatever was
+    asked."""
+    assert [name for name, source in PALACE.items()
+            if ".complete(" in source] == ["palace.core.running"]
+
+
 def test_the_environment_is_read_by_the_composition_root_alone():
     assert [name for name, source in PALACE.items()
             if reads_the_environment(source)] == ["palace.composition"]

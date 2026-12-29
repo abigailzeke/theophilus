@@ -8,10 +8,11 @@ import json
 import unicodedata
 from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
-from palace.core import answers, limits, updating
+from palace.core import limits, updating
 from palace.core.answers import (
     Given,
     Numbers,
@@ -47,6 +48,7 @@ from palace.core.references import (
     shown,
     with_references,
 )
+from palace.core.running import Refused, Running
 from palace.outbound.sqlite import characters, schema
 from palace.ports.db import (
     NewMoment,
@@ -55,6 +57,7 @@ from palace.ports.db import (
     RelationshipProfile,
     Source,
 )
+from palace.ports.provider import Completion
 from records import event, episode, moment, somebody
 from runs import (
     Model,
@@ -67,6 +70,7 @@ from runs import (
 from support import (
     MADE,
     MAKING,
+    Lines,
     added,
     ended,
     joined,
@@ -380,8 +384,8 @@ UPDATE = Given("Someone.", {"facts": "", "state": "", "essence": ""}, 2_000,
 OF_TWO = UPDATE._replace(parts={**UPDATE.parts, "for_each_other": ""},
                          entity=None)
 EDIT = edit("", "She rows.", "episode:31")
-# A good answer of each output there is, that has a text in every place that
-# may have one, and what checks it.
+# A good answer of each function, that has a text in every place that may have
+# one, and what checks it.
 OUTPUTS = {
     "EXTRACT": (
         {"new_entities": [new("Mara", "Mum")], "episodes": [told_in(
@@ -409,43 +413,104 @@ OUTPUTS = {
         lambda answer: wrong_with_update(answer, OF_TWO))}
 
 
-def _spoiled(held, character, name="The answer"):
+def _spoiled(held, character):
     """The answer with the character in one of its texts, for each of these in
-    turn, beside what that is called."""
+    turn."""
     if isinstance(held, str):
-        yield f"{held}{character}", name, len(held) + 1
+        yield f"{held}{character}"
     for key, each in held.items() if isinstance(held, dict) else \
             enumerate(held) if isinstance(held, list) else ():
-        inside = f"{name}.{key}" if isinstance(held, dict) else \
-            f"{name}[{key}]"
-        for spoiled, *where in _spoiled(each, character, inside):
+        for spoiled in _spoiled(each, character):
             whole = held.copy()
             whole[key] = spoiled
-            yield whole, *where
+            yield whole
 
 
-def test_there_is_an_answer_here_of_every_output_that_is_built():
-    """Each is a schema of answers, so that one more is one more here."""
-    assert {*OUTPUTS} == {name for name, held in vars(answers).items()
-                          if name.isupper() and not name.startswith("_") and
-                          isinstance(held, dict) and "properties" in held}
+class _Gives(Model):
+    """A provider that gives these, one after another, whatever it is asked,
+    and keeps the prompts."""
+
+    def __init__(self, *outputs):
+        super().__init__()
+        self.outputs, self.prompts = [*outputs], []
+
+    def complete(self, function, prompt, schema, deadline, model):
+        self.prompts.append(prompt)
+        return Completion(self.outputs.pop(0), None, None, None)
+
+
+def _asked(provider, attempts, check=lambda answer: ()):
+    """What a run is given by the one way that it has to a model, of a
+    function that nobody knows: there is no schema and no check but this
+    one."""
+    beside = SimpleNamespace(read=None, write=lambda work: None,
+                             go_on=lambda: None)
+    run = SimpleNamespace(number=1, at=None, count=0, done=0, total=1,
+                          answered=(), waited=False, model=None)
+    return Running(run, provider, beside, Lines(), "0.5.0").ask(
+        "a_function_to_come", lambda reasons: reasons, {},
+        lambda answer, numbers: check(answer), attempts, True)
+
+
+@pytest.mark.parametrize("character", [OPENS, CLOSES])
+@pytest.mark.parametrize("answer, name, place", [
+    ("She {}rows.", "The answer", 5),
+    ({"summary": "She rows.{}"}, "The answer.summary", 10),
+    (["a", "{}"], "The answer[1]", 1),
+    ({"calls": None, "records": [3, True, None, 0.5, {"a": [["b", "c{}"]]}]},
+     "The answer.records[4].a[0][1]", 2),
+    ({"{}": 1}, "The answer has a field whose name", 1),
+    ({"a": {"b{}": []}}, "The answer.a has a field whose name", 2)])
+def test_neither_character_is_taken_in_an_answer_of_any_shape_to_anything(
+        answer, name, place, character):
+    """It is asked for again, once all else is right with it, and the model is
+    told where the character stands. No output has to look for it itself."""
+    spoiled = json.loads(json.dumps(answer).replace(
+        "{}", json.dumps(character)[1:-1]))
+    good = json.loads(json.dumps(answer).replace("{}", ""))
+    provider = _Gives(spoiled, good)
+    assert _asked(provider, 2) == good
+    first, second = provider.prompts
+    assert first == "" and second.splitlines()[1:] == [
+        f"- {name} holds U+{ord(character):04X}, character number {place} of "
+        f"it, which the memory keeps for itself. Give the same words without "
+        f"it."]
+    with pytest.raises(Refused):
+        _asked(_Gives(spoiled), 1)
+
+
+def test_each_text_that_holds_one_is_told_of_in_its_order():
+    provider = _Gives({"a": [to(1), "b"], "c": to(2)}, "good")
+    assert _asked(provider, 2) == "good"
+    assert [line.split(" holds ")[0] for line in
+            provider.prompts[1].splitlines()[1:]] == [
+        "- The answer.a[0]", "- The answer.c"]
 
 
 @pytest.mark.parametrize("character", [OPENS, CLOSES])
 @pytest.mark.parametrize("output", OUTPUTS)
-def test_neither_character_is_taken_in_any_text_of_an_answer(output,
-                                                             character):
-    """And the model is told where it stands, so that the next is without
-    it."""
+def test_neither_character_is_taken_in_any_text_of_a_function_there_is(
+        output, character):
+    """Beside what its own check says of the answer, as of a time or an ID
+    that is none with it."""
     answer, wrong = OUTPUTS[output]
-    assert wrong(answer) == []
+    assert _asked(_Gives(answer), 1, wrong) == answer
     spoiled = [*_spoiled(answer, character)]
     assert spoiled
-    for each, name, place in spoiled:
-        assert (f"{name} holds U+{ord(character):04X}, character number "
-                f"{place} of it, which the memory keeps for itself. Give the "
-                f"same words without it.") in [
-            reason.text for reason in wrong(each)], name
+    for each in spoiled:
+        with pytest.raises(Refused):
+            _asked(_Gives(each), 1, wrong)
+
+
+@pytest.mark.parametrize("depth", [200, 1_100, 3_000, 20_000])
+def test_an_answer_of_another_type_is_refused_however_deep_it_is(depth):
+    """By its schema, before anything looks for a character in it."""
+    answer, wrong = OUTPUTS["DECIDE"]
+    deep = []
+    for _ in range(depth):
+        deep = [deep]
+    with pytest.raises(Refused):
+        _asked(_Gives({**answer, "joins": deep}), 1, wrong)
 
 
 def test_an_answer_that_holds_one_is_asked_for_again_and_nothing_is_kept(

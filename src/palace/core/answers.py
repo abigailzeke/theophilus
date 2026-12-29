@@ -29,7 +29,6 @@ from palace.core.quoting import on_one_line, unquoted
 from palace.core.reasons import Reason
 from palace.core.references import names_of
 from palace.core.schemas import faults
-from palace.core.texts import not_to_be_written
 from palace.core.times import as_told, is_told
 from palace.ports.db import Entity, Message, Person
 from palace.ports.names import alike
@@ -195,26 +194,8 @@ def wrong_with_update(answer: Any, given: Given) -> list[Reason]:
 
 
 def _of_its_form(answer: Any, schema: Mapping[str, Any]) -> list[Reason]:
-    """What is wrong with any answer, whatever it is about: where it does not
-    fit its schema, and where it holds a character that no text of a model's
-    may."""
-    return [Reason(on_one_line(each)) for each in (
-        *faults(answer, schema, "The answer"),
-        *_of_its_characters(answer, "The answer"))]
-
-
-def _of_its_characters(held: Any, name: str) -> Iterator[str]:
-    """What is wrong with the characters of each text in a part of an answer,
-    which is called name."""
-    if isinstance(held, str):
-        if slip := not_to_be_written(held, name):
-            yield slip
-    elif isinstance(held, Mapping):
-        for key, each in held.items():
-            yield from _of_its_characters(each, f"{name}.{key}")
-    elif isinstance(held, list):
-        for place, each in enumerate(held):
-            yield from _of_its_characters(each, f"{name}[{place}]")
+    return [Reason(on_one_line(each))
+            for each in faults(answer, schema, "The answer")]
 
 
 def _of_the_joins(joins: Sequence[Mapping[str, Any]], given: Numbers

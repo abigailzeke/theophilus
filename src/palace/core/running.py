@@ -13,13 +13,21 @@ No transaction is open while a model is called."""
 
 import json
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+)
 from typing import Any, Protocol, TypeVar
 
 from palace.core import limits
 from palace.core.access import Access
 from palace.core.limits import tokens
+from palace.core.quoting import on_one_line
 from palace.core.reasons import Reason, told
+from palace.core.texts import not_to_be_written
 from palace.core.times import shown_time
 from palace.ports.db import (
     Aside,
@@ -253,15 +261,17 @@ class Running:
             attempts: int, cut_when_too_much: bool) -> Any:
         """The model's answer, once one passes check, which is given it with
         the numbers of the people in the reasons that the prompt held, and
-        says what is wrong with it. prompt gives the prompt, with these
-        reasons in it. One that is refused is asked for again, so many times
-        in all. Where cut_when_too_much says that less can be asked for, an
-        answer that is too long, or was cut off for that, or that did not come
-        by the call's deadline, is not asked for again: it was too much. Where
-        it does not, the first two are answers that are refused, and the last
-        is a call that failed. Raises Refused, and by how the last of these
-        calls ended Unanswered, where no answer came, NotTaken, or
-        NotValid."""
+        says what is wrong with it. One that passes is refused all the same
+        where a text in it holds a character that no text of a model's may.
+        That is looked for here alone, whatever was asked, so that no check
+        has to. prompt gives the prompt, with these reasons in it. One that is
+        refused is asked for again, so many times in all. Where
+        cut_when_too_much says that less can be asked for, an answer that is
+        too long, or was cut off for that, or that did not come by the call's
+        deadline, is not asked for again: it was too much. Where it does not,
+        the first two are answers that are refused, and the last is a call
+        that failed. Raises Refused, and by how the last of these calls ended
+        Unanswered, where no answer came, NotTaken, or NotValid."""
         reasons: list[Reason] = []
         refused = Refused()
         for attempt in range(1, attempts + 1):
@@ -280,6 +290,8 @@ class Running:
                 reasons.insert(0, Reason(
                     f"The answer is {size:,} tokens long, and may be "
                     f"{limits.ANSWER:,} at most."))
+            if not reasons:
+                reasons = [*_of_its_characters(answer)]
             if not reasons:
                 return answer
         raise refused
@@ -391,6 +403,24 @@ def shown_usage(usage: Usage | None) -> dict[str, Any] | None:
     return usage and {"window_seconds": usage.window_seconds,
                       "used": usage.used,
                       "resets_at": shown_time(usage.resets_at)}
+
+
+def _of_its_characters(answer: Any) -> Iterator[Reason]:
+    """What is wrong with the characters of the texts in an answer, whatever
+    its shape is, each by where it stands."""
+    left = [("The answer", answer)]
+    while left:
+        name, held = left.pop()
+        if isinstance(held, str):
+            if slip := not_to_be_written(held, name):
+                yield Reason(on_one_line(slip))
+        elif isinstance(held, dict):
+            for key, each in reversed(held.items()):
+                left += [(f"{name}.{key}", each),
+                         (f"{name} has a field whose name", key)]
+        elif isinstance(held, list):
+            left += [(f"{name}[{place}]", each) for place, each in reversed(
+                [*enumerate(held)])]
 
 
 def _size(answer: Any) -> int:

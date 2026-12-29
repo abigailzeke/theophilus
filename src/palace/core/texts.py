@@ -4,7 +4,8 @@ Its line breaks are line feeds: a carriage return before one is dropped. It
 holds no control character but a line feed and a tab, since JSON writes any
 other as six characters, and a text within its own limit could then pass a
 result's. And it holds neither of the two characters that a reference is made
-with, which no answer of a model's in a run may hold either.
+with. No answer of a model's may hold either, which running.py looks for in
+whatever it is given.
 
 The instructions, which the user is asked to approve and a moment is not,
 hold beside that no character that shows nothing by itself, or of which nobody
