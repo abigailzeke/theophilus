@@ -9,7 +9,9 @@ episode is in two events, no version of an event says again what the one
 before it did, and what is in an event is one thing. No episode is decided
 about twice, none is of two batches, and every request waits once. A run that
 completes leaves none that nobody was asked about, and no join: what is loose
-for want of an answer waits, and a host is told how many do. What a thing is,
+for want of an answer waits, and a host is told how many do. What lasts and is
+about somebody waits for a profile to take it in, each thing once, an event in
+the place of its episodes, from when it is decided about on. What a thing is,
 is what the last message in the log that said it says, in whatever order the
 messages were read; and what is asked of the names that were mentioned before
 a message, and of the people, is answered as by the statements that numbered
@@ -84,7 +86,8 @@ def _told(number, part, beyond=None, **who):
         number, f"Of {number}, {part},{beyond} thing{number % 5}",
         mentions=[name],
         things=[] if what is None else [{"name": name, "what": what}],
-        **{"kind": "asked", "lasting": True} if number % 7 == 0 else {},
+        **{"kind": "asked", "lasting": True} if number % 7 == 0 else {
+            "lasting": number % 4 == 0},
         **who)
 
 
@@ -279,10 +282,32 @@ class Chain:
         with self.run.database.reading(60, lambda: False) as unit:
             assert undecided(unit) == len((made - stands).union(
                 *refused_joins.values()) - held.keys())
+        self.waits_for_a_profile(read, stands - held.keys())
         if run.state == "completed":
             assert made == stands | waits and not unwritten
             assert asks == {episode for episode, in read(
                 "SELECT id FROM episodes WHERE kind = 'asked'")}
+
+    def waits_for_a_profile(self, read, loose):
+        """What does is each event, and each of these episodes, which none
+        holds and which are decided about, that lasts by one of what it is
+        made of, and in none of these is a lasting request. All that is told
+        here is about somebody."""
+        things = {("event", event): [] for event, in read(
+            "SELECT id FROM events")}
+        for episode, event, kind, lasting in read(
+                "SELECT id, event, kind, lasting FROM episodes "
+                "LEFT JOIN joined ON episode = id").fetchall():
+            if event or episode in loose:
+                things.setdefault(("event", event) if event else
+                                  ("episode", episode), []).append(
+                    (kind, lasting))
+        assert {("event", event) if event else ("episode", episode)
+                for event, episode in read(
+                    "SELECT event, episode FROM to_take_in")} == {
+            thing for thing, told in things.items()
+            if any(lasting for _, lasting in told) and
+            ("asked", 1) not in told}
 
     def joins(self, read, held):
         """Of the joins of every decision, each by its step and its number

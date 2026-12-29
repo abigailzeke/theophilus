@@ -78,7 +78,9 @@ from palace.core.running import (
     Step,
     too_many,
 )
+from palace.core.stale import flag_stale
 from palace.core.versions import Clock
+from palace.core.whose import begins_to_wait
 from palace.ports.db import Event, Moment, NewStep, RunFailure, Unit
 
 
@@ -349,7 +351,8 @@ class _Deciding:
     def _join(self, unit: Unit, decision: int, asked: ToJoin, answer: Any,
               events: dict[int, int | None]) -> None:
         """Write what an answer states of each join that is one thing, as the
-        next version of its event, or as a new one; and of the joins of the
+        next version of its event, or as a new one, which marks what rests on
+        it and waits for a profile to take it in; and of the joins of the
         decision, by the number of its step, that those which were refused
         wait, and that those which were answered do no more."""
         stated = {} if answer is None else asked.stated(answer)
@@ -360,9 +363,12 @@ class _Deciding:
                 continue
             unit.answer_join(decision, join.number)
             if states := stated[join.number]:
-                written(unit, self._clock, EVENTS, *states,
-                        [each.number for each in join.joining],
-                        events[join.number])
+                event, version = written(
+                    unit, self._clock, EVENTS, *states,
+                    [each.number for each in join.joining],
+                    events[join.number])
+                flag_stale(unit, event, version, self._running.run.number)
+                begins_to_wait(unit, unit.event(event))
 
     def _see_whether_to_go_on(self, at_the_end: bool = False) -> None:
         """Raises RunFailed where the provider takes no request, by what is
@@ -390,8 +396,9 @@ def _write(unit: Unit, run: int, decision: Decision,
     """Write of the moments that their episodes were looked for, and those
     that were found; the pair that each episode changes; and the requests that
     wait. Of what was refused write that it waits to be asked about again,
-    unless it waits as it was, and of what was answered that it does no
-    more."""
+    unless it waits as it was, and of what was answered that it does no more,
+    but may begin to wait for a profile to take it in. An episode of a join
+    does so too until its event is written."""
     versions = {each.number: each.version for each in moments}
     if decision.answer is None:
         for number, version in versions.items():
@@ -412,3 +419,7 @@ def _write(unit: Unit, run: int, decision: Decision,
                            pair["second"])
     for episode in decision.kept["pending"]:
         unit.leave_pending(episode)
+    if decision.answer is not None:
+        # Once the pair is said of each, by which it may be theirs.
+        for number in decision.episodes:
+            begins_to_wait(unit, unit.episode(number))

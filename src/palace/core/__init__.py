@@ -7,6 +7,8 @@ the MCP server does, and the command restore. They know the ports alone.
   episodes    how an episode is written, and as the agent is given it
   events      how an event is written, out of the episodes that are one thing,
               and as the agent is given it
+  whose       whose profile a thing goes to, and what waits for one
+  stale       what marks a profile as out of date
   requests    a request that waits to be kept in the instructions
   parties     the user and the agent, made and named by their messages
   people      whom a name or an ID stands for

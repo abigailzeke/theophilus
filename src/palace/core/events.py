@@ -21,10 +21,11 @@ from palace.ports.db import Episode, Event, NewEvent, Unit
 
 def written(unit: Unit, clock: Clock, by: str, text: str,
             told_from: str | None, told_to: str | None,
-            joins: Collection[int], event: int | None = None) -> int:
+            joins: Collection[int], event: int | None = None
+            ) -> tuple[int, int]:
     """Write what is now known of one thing, as the next version of an event,
     or where none is named as the first of a new one, and return the number of
-    the event. by is what made it, in one word.
+    the event and that of the version. by is what made it, in one word.
 
     It has every episode that the version before it had, and those of the
     numbers in joins, which no other event holds. The days of the time that it
@@ -38,12 +39,13 @@ def written(unit: Unit, clock: Clock, by: str, text: str,
         number, last, had = held.number, held.version, held.episodes
     # Of those that it had, the first in the log is known.
     first = min(map(unit.episode, {*had[:1], *joins}), key=place_of)
-    unit.add_event(number, (last or 0) + 1, NewEvent(
+    version = (last or 0) + 1
+    unit.add_event(number, version, NewEvent(
         text, told_from, told_to, days_told_of(
             told_from, told_to, first.day, unit.day_start().hour),
         tuple(dict.fromkeys((*had, *joins)))),
         made_now(unit, clock, by, last))
-    return number
+    return number, version
 
 
 def event_number(id: str) -> int:

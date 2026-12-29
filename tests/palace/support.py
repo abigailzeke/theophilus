@@ -337,9 +337,10 @@ def joined(database, *ids, text="What is known now.", event=None,
         return int(id.split(":")[1])
 
     with database.writing() as unit:
-        return shown_id("event", events.written(
+        written, _ = events.written(
             unit, lambda: MADE, "decide_event", text, told_from, told_to,
-            [*map(number, ids)], event and number(event)))
+            [*map(number, ids)], event and number(event))
+    return shown_id("event", written)
 
 
 def pages_of(call, **asked):

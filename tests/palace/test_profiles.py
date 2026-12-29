@@ -1,15 +1,20 @@
 """The profiles as they are stored: what a version of one was made from, how
 it is marked once that has changed, what it has still to take in, and the
 form of its parts; what the schema refuses of these whoever writes, tried on
-the connection itself, and what the port's own operations write and give."""
+the connection itself, and what the port's own operations write and give. And
+whose profile a thing goes to, what marks one, and what begins to wait for
+one as a run decides."""
 
 from dataclasses import replace
 
 import pytest
 
+from palace.core.stale import flag_stale
+from palace.core.whose import begins_to_wait, whose
 from palace.outbound.sqlite import driver
 from palace.ports.db import (
     Entity,
+    Event,
     Pair,
     Place,
     Profile,
@@ -18,7 +23,9 @@ from palace.ports.db import (
     Source,
     Waiting,
 )
-from support import MAKING, MADE, RUN, joined, person, record, told
+from palace.ports.provider import RefusedByModel
+from runs import Model, answered, decision, known, new, told_in
+from support import MADE, MAKING, RUN, joined, person, record, told
 from test_episodes import AT, _count, _row, _set
 
 MARA, JOAN = 3, 4
@@ -430,3 +437,257 @@ def test_how_many_profiles_were_marked_is_kept_as_a_run_ends(people):
     assert _asked(people, "last_run").left_stale == 2
     _next(people, (MARA,))
     assert _asked(people, "last_run").left_stale == 2
+
+
+# Whose profile a thing goes to.
+
+@pytest.mark.parametrize("asked, goes_to", [
+    ({"about": (MARA,)}, (MARA,)), ({"about": (MARA,), "names": (JOAN, 1)},
+                                    (MARA,)),
+    # About a person and a thing, about things alone, and about two or more.
+    ({"about": (MARA,), "mentions": ("Rex",)}, (MARA,)),
+    ({"about": (), "names": (MARA,), "mentions": ("Rex",)}, None),
+    ({"about": (JOAN, 1)}, (1, JOAN)), ({"about": (JOAN, MARA)},
+                                        (MARA, JOAN)),
+    ({"about": (JOAN, MARA, 2)}, (2, MARA)),
+    # What is only the day's, and what is asked.
+    ({"about": (MARA,), "lasting": False}, None),
+    ({"about": (MARA,), "kind": "asked"}, None),
+    ({"about": (MARA, 1), "kind": "asked"}, None),
+    ({"about": (MARA,), "kind": "happened"}, (MARA,)),
+    # The pair that was named, though it is about somebody else.
+    ({"about": (MARA,), "pair": (JOAN, 1)}, (1, JOAN)),
+    ({"about": (MARA, JOAN, 1), "pair": (JOAN, MARA)}, (MARA, JOAN)),
+    ({"about": (MARA,), "pair": (JOAN, 1), "lasting": False}, None),
+    ({"about": (MARA,), "pair": (JOAN, 1), "kind": "asked"}, None),
+    ({"about": (), "mentions": ("Rex",), "pair": (JOAN, 1)}, None)])
+def test_a_thing_goes_to_one_profile_or_to_none(people, asked, goes_to):
+    """Of an episode, and of an event of it and of one that says nothing of
+    anybody."""
+    given = {"messages": (3,), "lasting": True, **asked}
+    pair = given.pop("pair", None)
+    id = told(people, **given)
+    with people.writing() as unit:
+        if pair:
+            unit.name_pair(5, *pair)
+        assert whose(unit, unit.episode(5)) == goes_to
+    joined(people, id, told(people, messages=(4,), about=(),
+                            mentions=("Oslo",)))
+    with people.reading(60, lambda: False) as unit:
+        assert whose(unit, unit.event(2)) == goes_to
+
+
+def test_an_event_goes_where_all_of_its_episodes_say(people):
+    """It lasts by one, asks by another and is about whom any is; and of the
+    pairs of several it is that of the one that was named first."""
+    def goes_to(event=1):
+        with people.reading(60, lambda: False) as unit:
+            return whose(unit, unit.event(event))
+
+    assert goes_to() == (MARA,)
+    joined(people, told(people, messages=(4,), about=(JOAN,)),
+           event="event:1")
+    assert goes_to() == (MARA, JOAN)
+    # Nothing about three has a place of its own.
+    joined(people, told(people, messages=(4,), about=(1,)), event="event:1")
+    assert goes_to() == (1, MARA)
+    _write(people, "name_pair", 6, JOAN, 2)
+    _write(people, "name_pair", 1, 1, 2)
+    assert goes_to() == (2, JOAN)
+    joined(people, told(people, messages=(4,), about=(1,), kind="asked",
+                        lasting=True), event="event:1")
+    assert goes_to() is None
+
+
+# What marks one.
+
+def _joined_and_flagged(database, *ids, by=1, **given):
+    """The next version of the first event, or that of another, as a run
+    writes it. Returns which version it is."""
+    event = joined(database, *ids, **{"event": "event:1", **given})
+    with database.writing() as unit:
+        held = unit.event(int(event.split(":")[1]))
+        flag_stale(unit, held.number, held.version, by)
+        begins_to_wait(unit, held)
+        return held.version
+
+
+def _marks(database):
+    """Each mark there is: whose version of which number, by which version of
+    an event, and who raised it."""
+    return database._connection.execute(
+        "SELECT ifnull(entity, 0), ifnull(relationship, 0), version, event, "
+        "event_version, ifnull(run, command) FROM stale_marks ORDER BY id"
+        ).fetchall()
+
+
+def test_each_version_of_an_event_marks_what_rests_on_it(people):
+    """Through three of them: the version that is then the current one, once
+    for each, though it took in the first; and no more of one whose line does
+    not have it."""
+    _next(people, (MARA,), Source(event=1, version=1))
+    _next(people, (JOAN,), Source(event=1, version=1))
+    _next(people, (1, 2), Source(episode=4))
+    assert _asked(people, "marked") == []
+    assert _joined_and_flagged(people, "episode:3") == 2
+    held = [(MARA, 0, 2, 1, 2, 1), (JOAN, 0, 2, 1, 2, 1)]
+    assert _marks(people) == held
+    # Another event marks none of the two, and the fourth episode the pair.
+    joined(people, told(people, about=(MARA,), messages=(3,)), "episode:4",
+           text="Of another.")
+    with people.writing() as unit:
+        flag_stale(unit, 2, 1, 1)
+    held.append((0, 1, 2, 2, 1, 1))
+    assert _marks(people) == held
+    # Mara's is made again and marked again. That of Joan is still marked by
+    # the one before, and is by the next too.
+    _next(people, (MARA,), Source(event=1, version=2))
+    assert _asked(people, "marked") == [(JOAN,), (1, 2)]
+    third = told(people, about=(MARA,), messages=(3,))
+    assert _joined_and_flagged(people, third, by="restore") == 3
+    held += [(MARA, 0, 3, 1, 3, "restore"), (JOAN, 0, 2, 1, 3, "restore")]
+    assert _marks(people) == held
+    # What rests on it no more is a version that another took the place of.
+    _next(people, (JOAN,), source=1, by="restore")
+    _next(people, (MARA,))
+    assert _joined_and_flagged(people, told(people, messages=(3,))) == 4
+    assert _marks(people) == [*held, (MARA, 0, 4, 1, 4, 1)]
+
+
+def test_an_episode_that_a_profile_rests_on_and_an_event_joins_marks_it(
+        people):
+    """As the first version of an event, and as a later one of another."""
+    _next(people, (MARA,), Source(episode=3))
+    _next(people, (MARA, JOAN), Source(episode=4))
+    assert _joined_and_flagged(people, "episode:3") == 2
+    assert _marks(people) == [(MARA, 0, 2, 1, 2, 1)]
+    other = told(people, messages=(3,), about=(MARA, JOAN))
+    assert _joined_and_flagged(people, "episode:4", other, event=None) == 1
+    assert _marks(people)[1:] == [(0, 2, 2, 2, 1, 1)]
+
+
+# What begins to wait.
+
+def _waits(database):
+    """What waits, each by its ID, with whose profile it is to go to now."""
+    with database.reading(60, lambda: False) as unit:
+        return {f"event:{each.event}" if each.event else
+                f"episode:{each.place.episode}": whose(
+                    unit, unit.event(each.event) if each.event else
+                    unit.episode(each.place.episode))
+                for each in unit.waiting()}
+
+
+def test_an_event_waits_in_the_place_of_its_episodes(people):
+    """As it is now: one that comes to be about two for the profile of the
+    two, and one about things alone for that of the first person it is about.
+    One that comes to hold a lasting request does so no more."""
+    with people.writing() as unit:
+        for number in range(1, 5):
+            begins_to_wait(unit, unit.episode(number))
+    # What an event holds already does not begin to.
+    assert _waits(people) == {"episode:3": (MARA,), "episode:4": (MARA,)}
+    _joined_and_flagged(people, "episode:3")
+    assert _waits(people) == {"event:1": (MARA,), "episode:4": (MARA,)}
+    _write(people, "refuse_waiting", 1, events=[1], episodes=[4])
+    _joined_and_flagged(people, told(people, messages=(3,), about=(JOAN,)))
+    assert _waits(people) == {"event:1": (MARA, JOAN), "episode:4": (MARA,)}
+    # Nobody has asked about it as it is, and of the other somebody has.
+    assert [each.refusal and each.refusal.tries for each in
+            _asked(people, "waiting")] == [None, 1]
+    things = [told(people, messages=(3,), about=(), mentions=("Rex",),
+                   lasting=True) for _ in range(2)]
+    assert _joined_and_flagged(people, *things, event=None) == 1
+    assert "event:2" not in _waits(people)
+    _joined_and_flagged(people, told(people, messages=(3,), about=(1,)),
+                        event="event:2")
+    assert _waits(people)["event:2"] == (1,)
+    _joined_and_flagged(people, told(people, messages=(3,), about=(1,),
+                                     kind="asked", lasting=True),
+                        event="event:2")
+    assert _waits(people) == {"event:1": (MARA, JOAN), "episode:4": (MARA,)}
+
+
+def _of(*names, lasting=True, **changed):
+    """What an answer of extract says of an episode about these people."""
+    return {"lasting": lasting, "entities": list(names),
+            "subjects": list(names), **changed}
+
+
+def test_what_a_run_decides_about_begins_to_wait(runs):
+    """In the transaction of the decision, and with each event it writes,
+    which marks what rests on it by the run's own number: what lasts and is
+    about somebody, by the pair that the decision names, or by its own
+    people."""
+    run = runs(Model(answered(
+        told_in(1, new_entities=["Mara"], subjects=[],
+                named_subjects=["Mara"], lasting=True),
+        told_in(2, **_of(1)), told_in(3, **_of(1)),
+        told_in(4, **_of(1, kind="asked")), told_in(5, **_of(1, lasting=False)),
+        told_in(6, **_of(1)), told_in(7, entities=[], subjects=[],
+                                      mentions=["Rex"], lasting=True,
+                                      named_subjects=["Rex"]),
+        people=[new("Mara")]), decides=[decision(
+            (None, 2, 6), (None, 5, 7), relationships=[
+                {"first": 2, "second": 1, "because": ["episode:3"]}]),
+            lambda asked: known(asked, 2)])).start()
+    run.say(*"abcdefg")
+    assert run.run()["state"] == "completed"
+    assert _waits(run.database) == {
+        "episode:1": (2,), "episode:3": (1, 2), "event:1": (1,)}
+    # The event, once somebody has a profile that rests on it.
+    _next(run.database, (1,), Source(event=1, version=1))
+    _write(run.database, "wait_no_more", events=[1])
+    run.model.answers.append(answered(told_in(8, **_of(1))))
+    run.model.decides.append(decision((1, 8)))
+    run.say("h")
+    assert run.run()["state"] == "completed"
+    assert _marks(run.database) == [(1, 0, 2, 1, 2, 2)]
+    assert _waits(run.database) == {
+        "episode:1": (2,), "episode:3": (1, 2), "event:1": (1,)}
+
+
+def test_what_is_refused_is_in_no_decision_and_waits_for_none(runs):
+    """Until there is an answer about it. One of a join whose event was
+    refused was decided about, and waits by itself."""
+    def lasting(asked):
+        return answered(*(told_in(number, **_of(1))
+                          for number in asked.numbers))
+
+    run = runs(Model(otherwise=lasting, decides=[
+        *[RefusedByModel("No.")] * 3])).start()
+    run.say("a")
+    assert run.run()["undecided"] == 1 and _waits(run.database) == {}
+    run.say("b", "c")
+    run.model.decides += [decision((None, 2, 3)), *[RefusedByModel("No.")] * 3]
+    assert run.run()["undecided"] == 2
+    assert _waits(run.database) == dict.fromkeys(
+        ("episode:1", "episode:2", "episode:3"), (1,))
+    run.say("d")
+    assert run.run()["undecided"] == 0
+    assert _waits(run.database) == dict.fromkeys(
+        ("episode:1", "event:1", "episode:4"), (1,))
+
+
+def test_an_event_that_could_not_be_written_marks_nothing(runs,
+                                                          monkeypatch):
+    """What it marks, and that it waits, are written with it or not at
+    all."""
+    def fails(unit, thing):
+        if isinstance(thing, Event):
+            assert unit.is_marked((1,), 2)
+            raise RuntimeError("a fault")
+        begins_to_wait(unit, thing)
+
+    run = runs(Model(*(answered(told_in(number, **_of(1)))
+                       for number in (1, 2)),
+                     decides=[decision(), decision((None, 1, 2))])).start()
+    run.say("a")
+    run.run()
+    _next(run.database, (1,), Source(episode=1))
+    run.say("b")
+    monkeypatch.setattr("palace.core.decide.begins_to_wait", fails)
+    assert run.run()["failure"]["kind"] == "service_fault"
+    assert _marks(run.database) == [] and _asked(
+        run.database, "newest_event") == 0
+    assert _waits(run.database) == {"episode:1": (1,), "episode:2": (1,)}
