@@ -69,8 +69,8 @@ from test_consolidation import Ended
 
 BAD = answered(told_in(999_999))
 
-# A word of a message that no prompt of extract may hold, one of an episode that
-# none of decide may, and one of what lasts that none of an update may.
+# A word of a message that no prompt of extract may hold, one of an episode
+# that none of decide may, and one of what lasts that none of an update may.
 UNREADABLE, UNDECIDABLE, UNKEPT = "okapi", "quagga", "numbat"
 
 

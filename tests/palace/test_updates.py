@@ -13,8 +13,8 @@ import pytest
 
 from palace.core import limits
 from palace.core.failures import Failure
+from palace.core.running import Running
 from palace.core.stale import flag_stale
-from palace.core.whose import begins_to_wait
 from palace.ports.db import Profile, Source
 from palace.ports.provider import (
     CallFailed,
@@ -24,16 +24,12 @@ from palace.ports.provider import (
     RequestInvalid,
 )
 from runs import (
-    AT,
     Gate,
     Model,
     answered,
-    by_topic,
     decision,
-    edit,
     known,
     new,
-    nothing_joined,
     number_of,
     taken_in,
     told_in,
@@ -377,6 +373,28 @@ def test_an_event_that_comes_to_be_about_two_leaves_the_profile_of_one(runs):
     assert profile(run, "Mara", "Joan")["facts"] == ""
 
 
+@pytest.mark.parametrize("answer", [taken_in, DECLINED],
+                         ids=["taken in", "refused"])
+def test_what_has_left_a_profile_waits_for_the_other_all_the_same(runs,
+                                                                  answer):
+    """Whatever the one answers that it has left, which is asked first, since
+    it takes something else in."""
+    run = runs(mind(decides=[decision(), decision((None, 1, 2)), known])
+               ).start()
+    run.say("Mara: She paints.")
+    run.run()
+    run.say("Mara and Joan: They paint.", "Mara: She bakes.")
+    run.model.updates_otherwise = lambda asked: taken_in(asked) if \
+        asked.function == "update_relationship_profile" or \
+        answer is taken_in else answer
+    run.run()
+    calls = told_of(run)[1:]
+    assert calls[0] == ("Mara", ["episode:1", "event:1", "episode:3"])
+    assert calls[-1] == ("Mara and Joan", ["event:1"])
+    assert waits(run) == ({} if answer is taken_in else {"episode:3": 1})
+    assert profile(run, "Mara", "Joan")["facts"] == "Known of 1 2."
+
+
 def test_an_update_that_changes_nothing_writes_no_version(runs):
     """And what it was told of waits no more. But a marked profile has another
     version all the same, which nothing marks."""
@@ -460,6 +478,21 @@ def test_a_plan_that_has_no_room_is_told_of_in_the_next_call(runs,
         ("Ines", ["episode:3"])]
 
 
+def test_a_plan_is_told_of_once_where_a_profile_has_two_calls(runs):
+    """Beside what is new to it, and not beside what is asked about again."""
+    today = [7]
+    run = runs(mind(), clock=lambda: MADE.replace(day=today[0])).start()
+    _planned(run, "I sail on the ninth.", "2026-12-09")
+    run.model.updates.extend([DECLINED] * 3)
+    run.say("I row.")
+    run.run()
+    today[0] = 11
+    run.say("I bake.")
+    run.run(**_on(11))
+    assert told_of(run)[-2:] == [("Ines", ["episode:1", "episode:3"]),
+                                 ("Ines", ["episode:2"])]
+
+
 # What is refused.
 
 def _until_nothing_is_due(run, **more):
@@ -514,6 +547,21 @@ def test_one_record_that_a_model_never_takes_waits_and_no_other_does(
     run.model.updates_otherwise = taken_in
     assert run.run()["left_stale"] == 0
     assert waits(run) == {} and WORD in profile(run, "Ines")["facts"]
+
+
+def test_what_waits_is_cut_down_to_one_however_much_it_is(runs):
+    """By the run that asks about it again, in one call for each piece."""
+    run = runs(mind(updates_otherwise=DECLINED)).start()
+    run.say(*(f"I do {number}." for number in range(1, 13)),
+            f"I met a {WORD}.")
+    run.run()
+    assert {*waits(run).values()} == {1} and len(waits(run)) == 13
+    run.model.updates_otherwise = unless(WORD, DECLINED, taken_in)
+    del run.model.updated[:]
+    assert run.run()["state"] == "completed"
+    assert waits(run) == {"episode:13": 2}
+    assert [len(each.told) for each in run.model.updated] == [
+        *[13] * 3, 7, 6, 3, 3, 2, 1]
 
 
 def test_two_without_a_profile_that_is_refused_have_none_and_wait(runs):
@@ -571,6 +619,32 @@ def test_a_run_fails_as_soon_as_more_than_three_profiles_are_refused(runs):
     assert [each[0] for each in told_of(run)[12:]] == [
         *["Siri"] * 3, *["Mara"] * 3, *["Joan"] * 3, *["Rolf"] * 3,
         *["Tove"] * 3]
+
+
+def test_an_end_just_after_one_profile_too_many_does_not_lose_that(
+        runs, monkeypatch):
+    """The start after it finds it in what is stored, and asks no more."""
+    monkeypatch.setattr(threading, "excepthook", lambda ended: None)
+    first = runs(mind(updates_otherwise=DECLINED)).start()
+    first.say(*(f"{name}: They sing." for name in (
+        "Mara", "Joan", "Rolf", "Tove", "Siri")))
+    store, stored = Running.store, []
+
+    def ended_after(running, step, write):
+        number = store(running, step, write)
+        stored.append(step.whose)
+        if len({*filter(None, stored)}) == 4:
+            raise Ended
+        return number
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Running, "store", ended_after)
+        given = first.ask()
+        first.itself._thread.join(30)
+    assert first.status(given)["state"] == "working"
+    second = runs(mind()).start()
+    assert second.ended(given)["failure"]["kind"] == "output_refused"
+    assert second.model.calls == []
 
 
 def test_four_in_eighty_profiles_that_are_refused_fail_no_run(runs,
