@@ -336,6 +336,44 @@ def test_a_memory_that_cannot_be_upgraded_leaves_an_answer_that_says_so(
     assert service.agent.call("search_text", words="harbour").held["rows"]
 
 
+def test_a_driver_that_is_too_old_is_told_and_leaves_the_memory_as_it_was(
+        service):
+    """By every call, by each command and on standard error. The service is
+    started where the library that it finds has an older SQLite built in, and
+    with the one it needs it goes on from there."""
+    _an_older_memory(service)
+    before = (service.folder / "memory.db").read_bytes()
+    older = service.folder.parent / "older"
+    older.mkdir()
+    (older / "sitecustomize.py").write_text(
+        "from sqlcipher3 import dbapi2\n"
+        "dbapi2.sqlite_version = '3.51.1'\n"
+        "dbapi2.sqlite_version_info = (3, 51, 1)\n")
+    service.environ["PYTHONPATH"] = f"{older}{os.pathsep}{SOURCE}"
+    why = ("its driver, sqlcipher3, has SQLite 3.51.1 built in, and this "
+           "release needs 3.53.0 or a later one")
+    service.start()
+    assert why in service.agent.call("read_moments").failure
+    told = json.loads(service.host.call("record_message",
+                                        **said("k", "a")).failure)
+    assert (told["kind"], told["reason"]) == ("storage_unavailable",
+                                              "other_version")
+    checked = service.run("check")
+    assert (checked.returncode, checked.stdout, checked.stderr) == (
+        1, "", f"The memory is unavailable: {why}.\n")
+    restored = service.run("restore", "moment:1", "1")
+    assert restored.returncode == 1 and why in restored.stderr
+    code, errors = service.end()
+    assert code == 0 and f"The memory did not open: {why}." in errors
+    assert (service.folder / "memory.db").read_bytes() == before
+    assert not [*service.folder.glob("memory*-*"),
+                *service.folder.glob("*before-upgrade*")]
+    service.environ["PYTHONPATH"] = SOURCE
+    service.start()
+    assert service.agent.call("search_text", words="harbour").held["rows"]
+    assert service.run("check").returncode == 0
+
+
 def test_a_second_service_on_the_folder_ends_at_once(service):
     service.start()
     second = service.run("serve", PALACE_PORT=str(_free_port()))

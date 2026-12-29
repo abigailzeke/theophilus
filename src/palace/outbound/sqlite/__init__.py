@@ -288,6 +288,7 @@ class SqliteDatabase(Database):
 
     def _open(self, opened: Callable[[], driver.Connection]) -> None:
         try:
+            driver.ready()
             with driver.translated(any_error=True):
                 self._connection = opened()
         except StorageUnavailable as error:

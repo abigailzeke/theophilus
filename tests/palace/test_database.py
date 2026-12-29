@@ -117,6 +117,46 @@ def _cut_off(folder, statement):
     assert (folder / "memory.db-wal").stat().st_size > 0
 
 
+def _with_sqlite(monkeypatch, *version):
+    """The driver as one that has this version of SQLite built in."""
+    monkeypatch.setattr(driver._sqlcipher, "sqlite_version_info", version)
+    monkeypatch.setattr(driver._sqlcipher, "sqlite_version",
+                        ".".join(map(str, version)))
+
+
+@pytest.mark.parametrize("there", [False, True])
+def test_a_driver_that_is_too_old_opens_nothing_and_makes_nothing(
+        tmp_path, monkeypatch, there):
+    """Neither a memory that is there nor a new one, for which not even the
+    key is asked, and every call says which version it has and which is
+    needed."""
+    if there:
+        _made(tmp_path, "The harbour")
+    before, asked = _bytes(tmp_path), []
+    _with_sqlite(monkeypatch, 3, 52, 9)
+    database = SqliteDatabase(tmp_path / "memory.db", lambda: asked.append(1))
+    for opening in (database.open,
+                    lambda: database.open_as_it_is(asked.append)):
+        with pytest.raises(StorageUnavailable) as told:
+            opening()
+        assert told.value.reason == "other_version"
+        assert str(told.value) == (
+            "its driver, sqlcipher3, has SQLite 3.52.9 built in, and this "
+            "release needs 3.53.0 or a later one")
+    with pytest.raises(Failure) as failure:
+        Memory(database, lambda: 4).record_message(**said("k", "a"))
+    assert str(told.value) in failure.value.message
+    assert _bytes(tmp_path) == before and asked == []
+
+
+def test_the_first_driver_that_is_new_enough_opens_a_memory(tmp_path,
+                                                            monkeypatch):
+    """3.53.0, with which SQLite's release notes have the statement come."""
+    assert driver.NEEDS == (3, 53, 0)
+    _with_sqlite(monkeypatch, 3, 53, 0)
+    _made(tmp_path, "The harbour")
+
+
 @pytest.mark.parametrize("log", [False, True])
 @pytest.mark.parametrize("wrong", ["key", "random", "text", "cut", "newer",
                                    "older", "another"])
