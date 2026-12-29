@@ -6,11 +6,13 @@
 //   of its own, and a file no record holds;
 // - the real server (real_server.py), the API server of src/ over the
 //   fake memory, with its Files port over a Workspace of its own and Claude
-//   Code's stand-in, started as real.mjs starts it, by startReal().
+//   Code's stand-in, started as real.mjs starts it, by startReal(); and, for a
+//   journey that asks for a service, that service beside it, a made-up module of
+//   the server's own tests in a process of its own (module_support.py).
 //
 // A server is begun with { messages, earlier, files, takingIn, outputs,
-// paced, updates }: the open session's messages, oldest first, and the earlier
-// sessions' messages, newest first, each session wrapped up by the user and
+// paced, updates, service }: the open session's messages, oldest first, and the
+// earlier sessions' messages, newest first, each session wrapped up by the user and
 // its update done, but, `takingIn`, the newest, wrapped up by the schedule
 // and its update still running, as while the memory takes it in; each
 // message as GET /api/messages gives one, its files as it gives them; and
@@ -24,8 +26,15 @@
 // cannot read, which GET /api/outputs lists; and `paced`, the pause between
 // a reply's messages turned on, as in Settings, which each server begins
 // with off; and `updates`, how the memory's updates stand after those sessions
-// told by the stub too, which else tells of none. The names are NAMES,
-// confirmed. Begun, each gives, alike:
+// told by the stub too, which else tells of none; and `service`, the one service
+// that is installed with the server, of which there else is none, {id, title,
+// panels, missed}: each panel as the service offers it, {id, title, icon, size,
+// shown, rows, empty, days, fails}, its own words for what it is, with `{agent}`
+// in `empty` where the agent's name is to stand; what it holds, its blocks by the
+// day; and null, or why it cannot give that, {failure, reason, why} as the
+// dashboard then says it; and `missed`, why the server has never reached it, or
+// null. The names are NAMES, confirmed. Begun, with such a service's panels on
+// the dashboard, each gives, alike:
 // - url, the App's address;
 // - later(), a day passing, after which every file no message has named is
 //   forgotten, as the server forgets one after 24 hours, resolving to
@@ -85,20 +94,30 @@
 // - shows(id, shown), a panel shown or hidden, resizes(id, size), one given
 //   another size, and arranges(order), the panels put in an order, by their
 //   IDs, each as another device's dashboard does it;
+// - offers(panels), the panels of the service as they are from now on, each said
+//   to have changed; panelFails(id, fails), why it cannot give one of them, or
+//   null, of which nobody is told, as of a store that is lost and found; and
+//   serviceMissed(reason), why the server is to miss the service, or null: it is
+//   stopped, `no_answer`, its key is gone, `key_missing`, or refused,
+//   `key_refused`, or it is started again as one that the server cannot read,
+//   `not_understood`;
+// - clock(moment), the day of the service's panels asked for by that moment, in
+//   UTC, as noon.mjs puts the drive's own clock, which the stub goes by;
 // - asking(), a message sent by another device that asks for a command to
 //   be run, its permission request waiting; it resolves, once the request
 //   is answered in the App, by the function it resolves to;
 // - end().
 // The stub's own handle, `stub`, is the stub's alone: a journey that
 // scripts it runs on the stub alone, and says why (`stubAlone`). restart(), the
-// server stopped and begun again at its address, is the real server's alone,
-// as is the stream of notices, by which an App hears of a change: a journey that
-// needs either runs there alone, and says why (`realAlone`).
+// server stopped and begun again at its address, knowing no more of the service
+// than it kept, is the real server's alone, as is the stream of notices, by which an
+// App hears of a change: a journey that needs either runs there alone, and says why
+// (`realAlone`).
 //
 // Nothing that can stall waits without a deadline: each throws an error
 // named for what did not come in time (AnswerStalled, AnswerBroken,
-// TurnNotHeld, UploadsUncounted, FilesNotPresented, CommandStalled,
-// ServerNotStopped).
+// TurnNotHeld, UploadsUncounted, FilesNotPresented, PanelsNotListed,
+// CommandStalled, ServerNotStopped).
 //
 // runJourneys() runs a drive's journeys against each server that can make
 // them happen; exchanges() hears, from the browser's side, what the App
@@ -151,10 +170,12 @@ export class TurnNotHeld extends Late {}
 export class UploadsUncounted extends Late {}
 // Files a reply was to present that were not presented in time.
 export class FilesNotPresented extends Late {}
-// A command of the real server's that it did not answer in time, or its
-// start.
+// Panels of a service that the real server had not listed in time.
+export class PanelsNotListed extends Late {}
+// A command of the real server's or of its service's that was not answered in
+// time, or the start of either.
 export class CommandStalled extends Late {}
-// A real server that did not stop in time, and was killed.
+// One of the two that did not stop in time, and was killed.
 export class ServerNotStopped extends Late {}
 
 // How long a deadline waits, in milliseconds: an answer's silence and its
@@ -227,17 +248,18 @@ function filesOf({ messages, earlier, files }) {
   return [...held.values()].map((file) => ({ file, at: files[file.id] }))
 }
 
-// Starts the real server, real_server.py, in a folder of its own, as every
-// drive of it starts it: with PYTHON, and PYTHONPATH set here to the
-// repository's src and tests/theophilus. It gives its address, what it has
-// written to its standard error, each line, command(), which sends it one of
-// its commands and resolves to its answer within COMMAND milliseconds, and
-// stop(), which closes its standard input and waits STOPPING milliseconds
-// for it to end; where it has not, kills it by its PID and throws
-// ServerNotStopped; and either way removes its folder.
-export async function startReal() {
+// Starts a program of Python's that takes commands, each a line of JSON on its
+// standard input, and is `name` in what is said of it: in a folder of its own,
+// which is its first argument, before those `given`; with PYTHON, and PYTHONPATH
+// set here to the repository's src and tests/theophilus. It gives what the
+// program says once it has started, what it has written to its standard error, each
+// line, command(), which sends it one of its commands and resolves to its answer
+// within COMMAND milliseconds, and stop(), which closes its standard input and
+// waits STOPPING milliseconds for it to end; where it has not, kills it by its PID
+// and throws ServerNotStopped; and either way removes its folder.
+async function startProgram(name, file, ...given) {
   const folder = await mkdtemp(path.join(tmpdir(), 'theophilus-real-'))
-  const server = spawn(python(), [path.join(HERE, 'real_server.py'), folder], {
+  const server = spawn(python(), [file, folder, ...given], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, PYTHONPATH: [path.join(ROOT, 'src'), path.join(ROOT, 'tests', 'theophilus')].join(path.delimiter) },
   })
@@ -246,14 +268,14 @@ export async function startReal() {
   const ended = new Promise((resolve) => server.once('exit', resolve))
   const lines = readline.createInterface({ input: server.stdout })[Symbol.asyncIterator]()
   const next = async (what) => {
-    const line = await within(Promise.race([lines.next(), ended.then((code) => ({ done: true, code }))]), COMMAND, () => new CommandStalled(`the real server did not answer ${what} within ${COMMAND} ms`))
-    if (line.done) throw new Error(`the server ended with ${line.code}: ${log.join('\n')}`)
+    const line = await within(Promise.race([lines.next(), ended.then((code) => ({ done: true, code }))]), COMMAND, () => new CommandStalled(`${name} did not answer ${what} within ${COMMAND} ms`))
+    if (line.done) throw new Error(`${name} ended with ${line.code}: ${log.join('\n')}`)
     return JSON.parse(line.value)
   }
   const stop = async () => {
     server.stdin.end()
     try {
-      await within(ended, STOPPING, () => new ServerNotStopped(`the real server, PID ${server.pid}, did not stop within ${STOPPING} ms, and was killed`))
+      await within(ended, STOPPING, () => new ServerNotStopped(`${name}, PID ${server.pid}, did not stop within ${STOPPING} ms, and was killed`))
     } catch (error) {
       try {
         process.kill(server.pid, 'SIGKILL')
@@ -266,16 +288,16 @@ export async function startReal() {
       await rm(folder, { recursive: true, force: true })
     }
   }
-  let address
+  let started
   try {
-    address = (await next('its start')).address
+    started = await next('its start')
   } catch (error) {
     await stop().catch(() => {})
     throw error
   }
   let commands = Promise.resolve()
   return {
-    url: `http://${address[0]}:${address[1]}`,
+    started,
     log,
     // One command at a time, each answered in turn.
     command: (given) => {
@@ -288,6 +310,29 @@ export async function startReal() {
     },
     stop,
   }
+}
+
+// Starts the real server, real_server.py, as every drive of it starts it, with
+// the modules of the list at the path `modules`, or with none; and gives its
+// address beside what every program has.
+export async function startReal(modules = null) {
+  const { started, ...server } = await startProgram('the real server', path.join(HERE, 'real_server.py'), ...(modules ? [modules] : []))
+  return { url: `http://${started.address[0]}:${started.address[1]}`, ...server }
+}
+
+// Starts a service that is to be installed with the real server, as a journey
+// gives it, and gives the path of the list of modules that has it beside what every
+// program has.
+async function startService({ id, title, panels, missed = null }) {
+  const { started, ...service } = await startProgram('the service', path.join(ROOT, 'tests', 'theophilus', 'module_support.py'), id, title)
+  try {
+    await service.command({ panels })
+    if (missed) await service.command({ missed })
+  } catch (error) {
+    await service.stop().catch(() => {})
+    throw error
+  }
+  return { list: started.list, ...service }
 }
 
 // How the memory's updates stand after `earlier`, sessions that were each
@@ -307,7 +352,7 @@ export const stubServer = {
   scripted: true,
   // The folder its pictures go to, within a drive's own.
   pictures: '',
-  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [], paced = false, updates = false } = {}) {
+  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [], paced = false, updates = false, service = null } = {}) {
     const served = Object.fromEntries(filesOf({ messages, earlier, files }).map(({ file, at }) => [`/api/files/${file.id}`, { type: file.media_type, path: at, direction: file.direction, name: file.name }]))
     const stub = createStub({ root: APP, fixtures: { ...fixtures, files: served } })
     stub.state.names = { confirmed: true, ...NAMES }
@@ -317,6 +362,7 @@ export const stubServer = {
     stub.state.earlierSessions = Object.fromEntries(earlier.map((message) => [message.session, { consolidation: 'done', wrapped_up_at: null, wrapped_up_by: 'user' }]))
     if (takingIn) stub.state.earlierSessions[earlier[0].session] = { consolidation: 'pending', wrapped_up_at: new Date().toISOString(), wrapped_up_by: 'schedule' }
     stub.state.outputs = structuredClone(outputs)
+    if (service) stub.state.services = [{ missed: null, ...structuredClone(service), listed: !service.missed }]
     if (updates) Object.assign(stub.state.memory, updatesAfter(earlier, takingIn, stub.state.memory.day_start_hour))
     const url = await stub.start()
     let lastAsked = 0
@@ -441,6 +487,18 @@ export const stubServer = {
       arranges: async (order) => {
         stub.state.panelsOrder = [...order]
       },
+      offers: async (panels) => {
+        stub.state.services[0].panels = structuredClone(panels)
+      },
+      panelFails: async (id, fails) => {
+        stub.state.services[0].panels.find((panel) => panel.id === id).fails = fails
+      },
+      serviceMissed: async (reason) => {
+        const [service] = stub.state.services
+        Object.assign(service, { missed: reason, listed: service.listed || !reason })
+      },
+      // The stub goes by the drive's own.
+      clock: async () => {},
       asking: async () => {
         stub.script(async (turn) => {
           turn.record()
@@ -470,17 +528,32 @@ export const realServer = {
   name: 'the real server',
   scripted: false,
   pictures: 'real',
-  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [], paced = false } = {}) {
+  async begin({ messages = [], earlier = [], files = {}, takingIn = false, outputs = [], paced = false, service: given = null } = {}) {
     filesOf({ messages, earlier, files })
-    const server = await startReal()
+    const service = given && await startService(given)
+    let server
+    const end = async () => {
+      try {
+        await server?.stop()
+      } finally {
+        await service?.stop()
+      }
+    }
     try {
+      server = await startReal(service?.list)
       const { kept } = await server.command({ conversation: { names: NAMES, messages, earlier, files, taking_in: takingIn } })
       if (kept !== messages.length + earlier.length) throw new Error(`the real server kept ${kept} messages of the ${messages.length + earlier.length} given`)
       const written = (await server.command({ outputs })).outputs
       if (written !== outputs.length) throw new Error(`the real server wrote ${written} files under outputs/ of the ${outputs.length} given`)
       if (paced) await server.command({ paced })
+      if (given && !given.missed) {
+        await awaited(async () => {
+          const { panels } = await (await fetch(`${server.url}/api/dashboard`)).json()
+          return given.panels.every((offered) => panels.some(({ id }) => id === `${given.id}.${offered.id}`))
+        }, 'the panels of the service were not on the dashboard', PanelsNotListed)
+      }
     } catch (error) {
-      await server.stop().catch(() => {})
+      await end().catch(() => {})
       throw error
     }
     const { url } = server
@@ -534,8 +607,12 @@ export const realServer = {
       shows: (id, shown) => done('PUT')(url, `/api/dashboard/${encodeURIComponent(id)}`, { shown }),
       resizes: (id, size) => done('PUT')(url, `/api/dashboard/${encodeURIComponent(id)}`, { size }),
       arranges: (order) => done('PUT')(url, '/api/dashboard', { order }),
+      offers: (panels) => service.command({ panels }),
+      panelFails: (id, fails) => service.command({ fails: { id, fails } }),
+      serviceMissed: (missed) => service.command({ missed }),
+      clock: (moment) => server.command({ clock: new Date(moment).toISOString() }),
       restart: () => server.command({ restart: {} }),
-      end: () => server.stop(),
+      end,
     }
   },
 }

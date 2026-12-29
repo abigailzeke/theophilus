@@ -85,7 +85,7 @@
 // ID, and state.dashboardFailure one for why none of it can be read, by which
 // every read is refused with a 500 until that is null again; state.asking more
 // panels that ask, and state.listing more that list files, which no server has, and
-// state.offered those of a service that is installed with it, each whole.
+// state.services the services that are installed with it, whose panels it has too.
 // PUT /api/dashboard/<id> shows, hides or resizes a panel and
 // PUT /api/dashboard puts them in an order, each by the server's own rule and
 // with its refusals, and none is announced. What each read of it does may be
@@ -525,7 +525,8 @@ export function createStub({ root, fixtures }) {
     // path under outputs/ and when it was changed, {path, changed}, with a note
     // and a detail where it has them.
     listing: [],
-    offered: [],
+    // The services installed with the server, each with the panels it offers.
+    services: [],
     panelsShown: {},
     panelsSize: {},
     panelsOrder: [],

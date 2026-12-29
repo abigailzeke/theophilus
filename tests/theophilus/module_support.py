@@ -2,7 +2,12 @@
 the system gives it, behind a key of its own, whose ID, title, operations and
 words are drawn at random, so that no code can know one. One that is made with
 panels has another server beside it at the same address, by a key of its own,
-which offers those to the host and tells it of their changes."""
+which offers those to the host and tells it of their changes.
+
+Run as a program it is one such module in a process of its own, for a drive of
+the App, which gives it its ID, its title and its panels, and tells it by
+commands what they hold, what fails, and when it is to stop and to start
+(main)."""
 
 import asyncio
 import base64
@@ -10,6 +15,7 @@ import json
 import os
 import secrets
 import socket
+import sys
 import threading
 import time
 from datetime import date
@@ -40,9 +46,18 @@ from mcp_types import (
     ToolAnnotations,
 )
 
-from theophilus.module_list import Module
-from theophilus.ports.module_server import NO_ANSWER
-from theophilus.ports.panel_server import Held, Offered, PanelsUnavailable
+from theophilus.module_list import VERSION, Module
+from theophilus.ports.panel_server import (
+    FAILED,
+    KEY_MISSING,
+    KEY_REFUSED,
+    NO_ANSWER,
+    NOT_UNDERSTOOD,
+    STORE_UNAVAILABLE,
+    Held,
+    Offered,
+    PanelsUnavailable,
+)
 
 # Seconds that whatever is to come is waited for, on however slow a machine:
 # a test that waits as long has failed.
@@ -103,6 +118,20 @@ class Shown:
         self.fails = self.answers = None
         self.late, self.let_go = False, 0
         self._days = {}
+
+    @classmethod
+    def given(cls, module, given):
+        """A panel of the module of that ID as a drive gives one (main)."""
+        panel = cls()
+        panel.id, panel.title = given["id"], given["title"]
+        panel.icon = given["icon"]
+        panel.uri = f"{module}://panels/{panel.id}"
+        panel.says.update(
+            {name: given[name] for name in ("size", "shown", "rows", "empty")},
+            day=f"{panel.uri}{{?day}}")
+        panel._days = given["days"]
+        panel.fails = fault_of(given["fails"])
+        return panel
 
     def holds(self, day, *things):
         """Have it hold these things on a day, each a title or the members of
@@ -209,8 +238,21 @@ def store_lost(says="Its key file is missing. Put it back.",
     return MCPError(INTERNAL_ERROR, says, {STORE: word})
 
 
+def fault_of(given):
+    """What a panel raises where it is to be given with this on the dashboard,
+    its failure and why, or None for nothing: of the two that are a panel's
+    own, a store that is lost and a fault of the module's."""
+    if given is None:
+        return None
+    if given.get("reason") == STORE_UNAVAILABLE:
+        return store_lost(given["why"])
+    assert given == {"failure": FAILED}, given
+    return ValueError("a fault of the module's")
+
+
 class MadeUp:
-    """A module, its files in folder. Its operations are one of each of KINDS,
+    """A module, its files in folder, whose ID and title are drawn at random
+    where none is given. Its operations are one of each of KINDS,
     by the names in named; each call of one is kept in calls, by its name, its
     arguments and the caller's ID of it, and answered with said.
 
@@ -224,8 +266,9 @@ class MadeUp:
     before it is; and with endless its list has always one page more, with
     nothing on it."""
 
-    def __init__(self, folder, panels=0):
-        self.id, self.title, self.said = drawn(), f"The {drawn()}", drawn("s")
+    def __init__(self, folder, panels=0, *, id=None, title=None):
+        self.id, self.title = id or drawn(), title or f"The {drawn()}"
+        self.said = drawn("s")
         self.named = SimpleNamespace(**{kind: drawn("o") for kind in KINDS})
         self.keeps = f"The {drawn()} keeps the user's {drawn()}."
         self.calls = []
@@ -323,6 +366,25 @@ class MadeUp:
             self._thread.join(PATIENCE)
             self._thread = None
 
+    def miss(self, reason):
+        """Have the host miss it for this reason, one of the port's that are
+        a module's and not a panel's, or, for None, have the host reach it
+        again: stopped; without its key, or with one that is not taken; or
+        begun anew without the extension by which its panels are known."""
+        key = None if reason == KEY_MISSING else \
+            secrets.token_hex(32) if reason == KEY_REFUSED else self.host_key
+        if key is None:
+            self.host_key_file.unlink(missing_ok=True)
+        elif not self.host_key_file.exists() or \
+                self.host_key_file.read_text() != key:
+            _put_key(self.host_key_file, key)
+        revision = None if reason == NOT_UNDERSTOOD else REVISION
+        if reason == NO_ANSWER or revision != self.revision:
+            self.stop()
+        self.revision = revision
+        if reason != NO_ANSWER and self._thread is None:
+            self.start()
+
     def cut(self):
         """Cut every connection there is, and take others as before."""
         def cut():
@@ -331,7 +393,11 @@ class MadeUp:
         self._loop.call_soon_threadsafe(cut)
 
     def tell(self, *panels):
-        """Tell whoever listens that these panels have changed, at once."""
+        """Tell whoever listens that these panels have changed, at once:
+        nobody does while it is stopped."""
+        if self._thread is None:
+            return
+
         async def told():
             for panel in panels:
                 await self._bus.publish(ResourceUpdated(panel.uri))
@@ -399,7 +465,10 @@ class MadeUp:
 
 def _new_key(file):
     """A key, which the file then holds."""
-    key = secrets.token_hex(32)
+    return _put_key(file, secrets.token_hex(32))
+
+
+def _put_key(file, key):
     file.touch(0o600)
     file.write_text(key)
     return key
@@ -412,3 +481,58 @@ def eventually(found, what="it did not come"):
         assert time.monotonic() < ends, what
         time.sleep(0.01)
     return given
+
+
+def main():
+    """Be one made-up module, for a drive of the App (web/e2e/servers.mjs), of
+    the folder for its files, the ID and the title that the arguments give.
+
+    It serves, prints one line of JSON, {"list": <the path of a list of the
+    installed modules, as an install writes one, which has it alone>}, and
+    goes on until standard input closes. Each line that it reads there before
+    then is a command, a JSON object of one member, answered by one line of
+    JSON:
+
+      panels  Given the panels that it has from now on, each {"id", "title",
+              "icon", "size", "shown", "rows", "empty", "days", "fails"}, as it
+              offers one: days, what it holds, its blocks by the day; and
+              fails, why it cannot give that, by the members that the
+              dashboard then has of it, or null. Whoever listens is told of
+              each. Answers {"panels": <how many>}.
+      fails   Given {"id", "fails"}, the same of one panel, of which nobody is
+              told: a module says nothing by itself of a store that it lost,
+              nor of one that it has again. Answers {"fails": <the ID>}.
+      missed  Given why the host is to miss it, or null (MadeUp.miss). Answers
+              {"missed": <the same>}."""
+    folder, id, title = sys.argv[1:]
+    made = MadeUp(folder, id=id, title=title)
+    made.new_host_key()
+    made.start()
+    listed = Path(folder) / "modules.json"
+    listed.write_text(json.dumps(
+        {"version": VERSION, "modules": [made.entry]}))
+
+    def panels(given):
+        made.panels = [Shown.given(made.id, each) for each in given]
+        made.tell(*made.panels)
+        return {"panels": len(given)}
+
+    def fails(given):
+        [panel] = [each for each in made.panels if each.id == given["id"]]
+        panel.fails = fault_of(given["fails"])
+        return {"fails": panel.id}
+
+    def missed(given):
+        made.miss(given)
+        return {"missed": given}
+
+    commands = {"panels": panels, "fails": fails, "missed": missed}
+    print(json.dumps({"list": str(listed)}), flush=True)
+    for line in sys.stdin:
+        (command, given), = json.loads(line).items()
+        print(json.dumps(commands[command](given)), flush=True)
+    made.stop()
+
+
+if __name__ == "__main__":
+    main()
