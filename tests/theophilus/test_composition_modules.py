@@ -798,6 +798,24 @@ def test_a_store_that_cannot_be_used_says_why_in_the_modules_own_words(
     app.until(lambda: how(theophilus, almanac) == filled(almanac))
 
 
+@pytest.mark.parametrize("fails", [
+    store_lost(), ValueError("a fault of the code")],
+    ids=["its store", "a fault of its own"])
+def test_what_one_app_finds_to_be_lost_is_told_to_every_other(
+        house, almanac, told, fails):
+    """Though the module's stream stays open, and tells nothing of it."""
+    house.write(almanac.entry)
+    theophilus = house.start()
+    eventually(lambda: how(theophilus, almanac) == filled(almanac))
+    others, first = [told(), told()], almanac.panels[0]
+    first.fails = fails
+    lost = how(theophilus, almanac)
+    assert lost[first.id] != filled(almanac)[first.id]
+    for other in others:
+        other.until(lambda: how(theophilus, almanac) == lost)
+    assert house.logged("panels_lost") == []
+
+
 def test_what_is_refused_of_a_panel_is_said_in_the_log_and_the_others_stand(
         house, almanac):
     first, other = almanac.panels

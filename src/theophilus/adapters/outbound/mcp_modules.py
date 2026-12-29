@@ -355,15 +355,16 @@ def _limited(each: float) -> Iterator[_Limits]:
 class _Unsettled:
     """A panel that could not be read, until it has been for a whole step of
     the pace: the day that it was last asked for, why it could not be read as
-    it was last found, or None where it was, and whether anything found since
-    it was last told of was other than what was found before; whether it was
-    told of as one that can be read; the waits that are left before the steps
-    to come; and what takes the next of these once its wait is over."""
+    it was last found, or None where it was, and whether there is anything to
+    tell of it, as that it could not be read is at first, and whatever is found
+    after that and is other than what was found before; whether it was told of
+    as one that can be read; the waits that are left before the steps to come;
+    and what takes the next of these once its wait is over."""
     panel: Offered
     day: date
     missed: _Missed | None
     waits: Iterator[float]
-    other: bool = False
+    other: bool = True
     was_read: bool = False
     step: asyncio.TimerHandle | None = None
 
@@ -386,10 +387,12 @@ class _Reads:
     each step of the pace, until it can be. Those that were listed are
     followed while the stream is open, and no other: nobody asks for one that
     has gone from the list, and while there is no stream its opening is said.
-    That one can be read is said at once, the first time. Whatever is other
-    after that, and that it cannot be read for another reason, is said at a
-    step alone, whoever found it, and once at each: whoever hears of it reads
-    the panel, and would hear of what that finds. A step at which there is
+    That one can be read is said at once, the first time. That it cannot, and
+    for another reason, and whatever is other after that, is said at a step
+    alone, whoever found it, and once: whoever hears of it reads the panel, and
+    would hear of what that finds. For as long as it stays so nothing more is
+    said. The pace is the steps' own, and no read of whoever asks puts one off,
+    but the one that finds that it can be read. A step at which there is
     nothing to say of a panel that can be read ends this, and what comes later
     is new.
 
@@ -505,9 +508,7 @@ class _Reads:
 
     def _came_to(self, panel: Offered, day: date, found: Held | _Missed,
                  at_a_step: bool) -> None:
-        """Take in what a read of a panel came to, whoever asked for it. One
-        that could not be read for the same reason as before counts as a
-        step."""
+        """Take in what a read of a panel came to, whoever asked for it."""
         if panel.uri not in self._followed:
             return
         missed = found if isinstance(found, _Missed) else None
@@ -517,6 +518,7 @@ class _Reads:
                 return
             unsettled = self._unsettled[panel.uri] = _Unsettled(
                 panel, day, missed, self._waits())
+            self._wait(unsettled)
         unsettled.day = day
         unsettled.other = unsettled.other or unsettled.missed != missed
         unsettled.missed = missed
@@ -529,7 +531,7 @@ class _Reads:
                 self.let_go(panel.uri)
             self._changed()
         # What is still to be told is told at the step that is to come.
-        if told or missed is not None and not unsettled.other:
+        if told or at_a_step and missed is not None:
             self._wait(unsettled)
 
     def _wait(self, unsettled: _Unsettled) -> None:

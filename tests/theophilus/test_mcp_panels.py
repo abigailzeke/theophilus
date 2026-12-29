@@ -919,15 +919,15 @@ def test_a_store_that_can_be_used_again_is_found_with_nothing_asked(
     server = followed(adapter, made, again=AT_ONCE)
     assert unread(server.read(offered(panel), DAY))[1] == \
         STORE_UNAVAILABLE
-    # For as long as it is so nothing is told of it.
+    # That it is so is told once, and for as long as it is so no more.
     eventually(lambda: made.asked_by_host.count("resources/read") > 3)
-    assert server.told.changed == 1
+    assert server.told.changed == 2
     panel.fails = None
-    assert eventually(lambda: server.told.changed == 2)
+    assert eventually(lambda: server.told.changed == 3)
     # And it is read no more, as another's change shows, which comes after.
     reads = made.asked_by_host.count("resources/read")
     made.tell(made.panels[1])
-    eventually(lambda: server.told.changed == 3)
+    eventually(lambda: server.told.changed == 4)
     assert made.asked_by_host.count("resources/read") == reads
 
 
@@ -937,14 +937,15 @@ def test_a_reason_that_changes_is_told_and_what_comes_after_it(
     panel.fails = store_lost()
     server = followed(adapter, made, again=AT_ONCE)
     unread(server.read(offered(panel), DAY))
-    panel.fails = store_lost("Its disk is full. Make room.", "disk_full")
     assert eventually(lambda: server.told.changed == 2)
+    panel.fails = store_lost("Its disk is full. Make room.", "disk_full")
+    assert eventually(lambda: server.told.changed == 3)
     # For as long as that is so nothing more is told.
     reads = made.asked_by_host.count("resources/read")
     eventually(lambda: made.asked_by_host.count("resources/read") > reads + 3)
-    assert server.told.changed == 2
+    assert server.told.changed == 3
     panel.fails = None
-    assert eventually(lambda: server.told.changed == 3)
+    assert eventually(lambda: server.told.changed == 4)
 
 
 @pytest.mark.parametrize("by_turns", [
@@ -1048,6 +1049,58 @@ def kept(monkeypatch):
         return await found if asyncio.isfuture(found) else found
     kept.reads._asked = asked
     return kept
+
+
+def reads_by_apps(kept, panel, apps):
+    """What has as many Apps read a panel one after another at each notice,
+    as each open App does and at no other time."""
+    seen = 0
+
+    async def read():
+        nonlocal seen
+        while seen < len(kept.at):
+            seen = len(kept.at)
+            for _ in range(apps):
+                await kept.reads.read(panel, DAY)
+    return read
+
+
+@pytest.mark.parametrize("apps", [1, 3])
+def test_that_a_panel_cannot_be_read_is_told_once_a_second_after_it_is_found(
+        kept, apps):
+    """So that every other App knows it too, and at no step after that: each
+    App reads at each notice, and would find it again. However many do, the
+    pace of what comes is its own, so that one that can be read again is
+    found as soon."""
+    panel, read_at = offered(Shown()), []
+
+    def finds(panel):
+        read_at.append(kept.clock.now)
+        return CANNOT
+    kept.finds = finds
+
+    async def for_a_minute():
+        with kept.reads.followed([panel.uri]):
+            await kept.reads.read(panel, DAY)
+            await kept.clock.comes_to(60, reads_by_apps(kept, panel, apps))
+    asyncio.run(for_a_minute())
+    assert kept.at == [1]
+    assert read_at == [0, 1, *[1] * apps, 3, 7, 15, 31]
+
+
+def test_one_that_is_back_by_that_second_is_told_of_once(kept):
+    """As one that is back: whoever found that it could not be read says so
+    still."""
+    panel = offered(Shown())
+    kept.finds = lambda panel: Held(()) if kept.clock.now else CANNOT
+
+    async def for_a_minute():
+        with kept.reads.followed([panel.uri]):
+            await kept.reads.read(panel, DAY)
+            await kept.clock.comes_to(60, reads_by_apps(kept, panel, 3))
+            assert (kept.reads._unsettled, kept.clock.due) == ({}, [])
+    asyncio.run(for_a_minute())
+    assert kept.at == [1]
 
 
 @pytest.fixture
@@ -1216,7 +1269,7 @@ def test_it_is_read_again_for_the_day_last_asked_for(made, adapter):
     assert set(asked[2:]) == {NEXT.isoformat()}
 
 
-def test_a_read_in_between_counts_as_one_of_these(made, adapter):
+def test_a_read_in_between_finds_it_as_one_of_these_does(made, adapter):
     """So that whoever reads first finds it, and every other is told."""
     panel = made.panels[0]
     panel.fails = store_lost()
@@ -1231,32 +1284,21 @@ def test_a_read_in_between_counts_as_one_of_these(made, adapter):
     assert server.told.changed == 2
 
 
-def test_each_read_of_it_takes_the_next_wait(made, adapter):
-    panel = made.panels[0]
-    panel.fails = store_lost()
-    server = followed(adapter, made, again=(PATIENCE * 10, 0.01, *NEVER))
-    unread(server.read(offered(panel), DAY))
-    # The first wait is past any patience, and the second read ends it.
-    unread(server.read(offered(panel), DAY))
-    assert eventually(
-        lambda: made.asked_by_host.count("resources/read") == 3)
-    assert server.told.changed == 1
-
-
 def test_while_the_stream_is_broken_nothing_is_read_again(made, adapter):
     """Since it is told once the stream is open again."""
     panel = made.panels[0]
     panel.fails = store_lost()
     server = followed(adapter, made, again=(0.3, *NEVER))
     unread(server.read(offered(panel), DAY))
-    made.stop()
     assert eventually(lambda: server.told.changed == 2)
+    made.stop()
+    assert eventually(lambda: server.told.changed == 3)
     made.start()
     assert unread(server.read(offered(panel), DAY))[1] == \
         STORE_UNAVAILABLE
     panel.fails = None
     assert server.read(offered(panel), DAY)() == Held(())
-    assert (server.told.changed, server.told.broke) == (2, [NO_ANSWER])
+    assert (server.told.changed, server.told.broke) == (3, [NO_ANSWER])
 
 
 def test_what_could_not_be_read_before_a_break_is_nothing_after_it(
@@ -1266,12 +1308,12 @@ def test_what_could_not_be_read_before_a_break_is_nothing_after_it(
     panel.fails = store_lost()
     server = followed(adapter, made, again=(0.05, *NEVER))
     unread(server.read(offered(panel), DAY))
-    eventually(lambda: made.asked_by_host.count("resources/read") == 2)
-    made.cut()
     assert eventually(lambda: server.told.changed == 2)
+    made.cut()
+    assert eventually(lambda: server.told.changed == 3)
     panel.fails = None
     assert server.read(offered(panel), DAY)() == Held(())
-    assert server.told.changed == 2
+    assert server.told.changed == 3
 
 
 def test_a_key_that_is_put_back_is_found_with_nothing_asked(made, adapter):
@@ -1287,8 +1329,12 @@ def test_a_key_that_is_put_back_is_found_with_nothing_asked(made, adapter):
     eventually(lambda: server.told.changed)
     made.host_key_file.unlink()
     assert unread(server.read(offered(made.panels[0]), DAY))[1] == KEY_MISSING
-    made.host_key_file.write_text(key)
     assert eventually(lambda: server.told.changed == 2)
+    # Whole at once, as a key that is half written is another reason.
+    beside = made.host_key_file.with_name("beside")
+    beside.write_text(key)
+    beside.rename(made.host_key_file)
+    assert eventually(lambda: server.told.changed == 3)
     assert server.told.broke == []
 
 
