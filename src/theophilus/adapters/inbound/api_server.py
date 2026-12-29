@@ -3302,7 +3302,8 @@ def _dashboard(api: ApiServer) -> dict[str, Any]:
     is shown is asked for side by side, with two seconds of its own. However
     many Apps ask for this at once, each such panel is read once for all of
     them: whoever asks while one is being read has the answer of that read,
-    and waits for no more than is left of it. One that cannot be read,
+    and waits for no more than is left of it. What a "panels" notice tells is
+    in every answer that is asked for after it. One that cannot be read,
     whichever of them it is, is asked for again by itself, with a "panels"
     notice at once when it can be, the first time, and at growing intervals
     for whatever it turns to until that holds. A service has twenty panels at

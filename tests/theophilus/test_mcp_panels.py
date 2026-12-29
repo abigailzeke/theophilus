@@ -1308,14 +1308,18 @@ def held(kept):
         return held.comes.setdefault(panel.uri, asyncio.Future())
     kept.finds = finds
 
-    async def until_asked(*panels):
+    async def until(is_so):
         """By the turns of the loop, however long one takes: far more than
         any read needs to begin."""
         for _ in range(100):
-            if {panel.uri for panel in panels} <= set(held.asked):
+            if is_so():
                 return
             await asyncio.sleep(0)
-        raise AssertionError("one of them was not asked for")
+        raise AssertionError("it did not come")
+    held.until = until
+
+    async def until_asked(*panels):
+        await until(lambda: {each.uri for each in panels} <= set(held.asked))
     held.until_asked = until_asked
 
     def answer(panel, found):
@@ -1366,6 +1370,104 @@ def test_a_panel_that_has_answered_is_read_anew_while_another_hangs(held):
         await asyncio.gather(*waiting)
         assert sorted(held.asked) == sorted([hangs.uri, quick.uri, quick.uri])
     asyncio.run(beside_one_that_hangs())
+
+
+def test_who_asks_after_a_change_was_told_has_a_read_that_began_after_it(
+        made, adapter):
+    """While a read that found what was there before is on its way still, and
+    is given to whoever asked before. The read of a panel of which nothing was
+    told is shared as before."""
+    first, other = made.panels
+    first.holds(DAY, "before")
+    found, answered = [], threading.Event()
+
+    def slow(panel, read):
+        async def reading(uri):
+            has = await read(uri)
+            found.append(panel)
+            while not answered.is_set():
+                await asyncio.sleep(0.001)
+            return has
+        return reading
+    for panel in made.panels:
+        panel.read = slow(panel, panel.read)
+    server = followed(adapter, made)
+    before = [server.read(offered(panel), DAY) for panel in made.panels]
+    eventually(lambda: len(found) == 2)
+    first.holds(DAY, "after")
+    made.tell(first)
+    eventually(lambda: server.told.changed == 2)
+    after = [server.read(offered(panel), DAY) for panel in made.panels]
+    answered.set()
+
+    def said(read):
+        return [block["groups"][0]["items"][0]["title"]
+                for block in read().blocks]
+    assert [said(read) for read in before] == [["before"], []]
+    assert [said(read) for read in after] == [["after"], []]
+    assert found.count(other) == 1
+
+
+def test_who_asks_once_a_stream_is_open_has_a_read_that_began_after_it(held):
+    """Since nothing of what changed before it is told later."""
+    panel = offered(Shown())
+
+    async def opened():
+        before = asyncio.create_task(held.reads.read(panel, DAY))
+        await held.until_asked(panel)
+        old = held.comes.pop(panel.uri)
+        with held.reads.followed([panel.uri]):
+            held.comes[panel.uri] = Held(("after",))
+            assert await held.reads.read(panel, DAY) == Held(("after",))
+            old.set_result(Held(("before",)))
+            assert await before == Held(("before",))
+    asyncio.run(opened())
+
+
+@pytest.mark.parametrize("told_at", ["its own", "one within it"])
+def test_what_is_let_go_of_ends_and_leaves_the_one_after_it_shared(
+        held, told_at):
+    """However much later it ends; and MCP lets a change be told at an address
+    within that of what was asked for."""
+    panel = offered(Shown())
+    address = panel.uri + {"its own": "", "one within it": "/first"}[told_at]
+
+    async def ends_later():
+        before = asyncio.create_task(held.reads.read(panel, DAY))
+        await held.until_asked(panel)
+        old = held.comes.pop(panel.uri)
+        held.reads.let_go(address)
+        after = [asyncio.create_task(held.reads.read(panel, DAY))]
+        await held.until(lambda: len(held.asked) == 2)
+        old.set_result(Held(("before",)))
+        assert await before == Held(("before",))
+        after.append(asyncio.create_task(held.reads.read(panel, DAY)))
+        await asyncio.sleep(0)
+        held.answer(panel, Held(("after",)))
+        assert await asyncio.gather(*after) == [Held(("after",))] * 2
+        assert held.asked == [panel.uri] * 2
+    asyncio.run(ends_later())
+
+
+def test_who_asks_as_a_panel_is_said_to_be_back_has_no_read_that_hangs(held):
+    """One that began before it was, as over a connection that is dead."""
+    panel = offered(Shown())
+
+    async def back():
+        with held.reads.followed([panel.uri]):
+            held.comes[panel.uri] = CANNOT
+            await held.reads.read(panel, DAY)
+            hangs = held.comes[panel.uri] = asyncio.Future()
+            before = asyncio.create_task(held.reads.read(panel, DAY))
+            await held.until(lambda: len(held.asked) == 2)
+            held.comes[panel.uri] = Held(())
+            [step] = held.clock.due
+            step.do()
+            await held.until(lambda: held.at)
+            assert await held.reads.read(panel, DAY) == Held(())
+            hangs.set_result(CANNOT)
+            assert await before == CANNOT
+    asyncio.run(back())
 
 
 def test_neither_another_day_nor_another_panel_is_the_same_read(held):

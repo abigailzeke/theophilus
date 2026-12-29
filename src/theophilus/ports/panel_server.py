@@ -105,5 +105,7 @@ class PanelServer(Protocol):
         panels are asked for side by side, each with the whole of its time.
         While a panel is being read for a day the module is not asked for the
         same again: whoever calls this meanwhile is given the answer of that
-        read, and waits for no more than is left of it."""
+        read, and waits for no more than is left of it. Once it is told that
+        the panel may hold something other, a read that began before that is
+        given to nobody who calls this after."""
         ...

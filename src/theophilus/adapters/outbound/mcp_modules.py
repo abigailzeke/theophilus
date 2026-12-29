@@ -10,8 +10,8 @@ Several are under way side by side, each with the whole time of a read, so that
 one which hangs costs no other anything; and each is timed by itself, from the
 moment that the module is asked. One panel is read for a day once at a time,
 however many ask for it: whoever does while a read of it is under way has the
-answer of that one. A key goes to the module's address and to no proxy of the
-environment's.
+answer of that one, unless the panel was said to have changed since that
+began. A key goes to the module's address and to no proxy of the environment's.
 
 A module is another program, and nothing that it sends is trusted: no message
 of it is taken that is larger than MOST_ANSWER bytes, none is read whole to
@@ -70,7 +70,7 @@ import httpx2
 from mcp import Client
 from mcp.client.extension import advertise
 from mcp.client.streamable_http import streamable_http_client
-from mcp.client.subscriptions import SubscriptionLost
+from mcp.client.subscriptions import ResourceUpdated, SubscriptionLost
 from mcp.shared.exceptions import ConnectionClosedError, MCPError
 from mcp.shared.uri_template import UriTemplate
 from mcp_types import (
@@ -313,7 +313,9 @@ class McpPanels:
                             if more:
                                 self._tell_cut(MOST_PANELS)
                             self._changed()
-                            async for _ in changes:
+                            async for change in changes:
+                                if isinstance(change, ResourceUpdated):
+                                    self._reads.let_go(change.uri)
                                 self._changed()
         except Exception as error:
             reason = _missed(connection, error).reason
@@ -375,7 +377,10 @@ class _Reads:
     shares that one, and waits for no more than is left of it. It is over as
     its answer comes, whatever else is under way, and whoever asks after that
     has a new one. So however many ask at once, the module is asked for each
-    panel once. A read at a step of the pace, below, is shared with nobody.
+    panel once. A read that began before a panel may have come to hold
+    something other is let go of as that is said: it goes on for whoever waits
+    for it, and whoever asks from then on has one that began later. A read at
+    a step of the pace, below, is shared with nobody.
 
     A panel that is followed and could not be read is read again by itself at
     each step of the pace, until it can be. Those that were listed are
@@ -415,8 +420,10 @@ class _Reads:
     @contextmanager
     def followed(self, uris: Iterable[str]) -> Iterator[None]:
         """Follow the panels at these addresses, and no other, until this is
-        left, in whatever way that is: no step is to come after it."""
+        left, in whatever way that is: no step is to come after it. What
+        changed in them before is told by nobody."""
         self._followed = frozenset(uris)
+        self._shared.clear()
         try:
             yield
         finally:
@@ -424,6 +431,14 @@ class _Reads:
             for unsettled in self._unsettled.values():
                 unsettled.step.cancel()
             self._unsettled.clear()
+
+    def let_go(self, address: str) -> None:
+        """Share the reads of the panel at this address that are under way
+        with nobody more, since what it holds may be other than it was. The
+        protocol lets a change be told at an address within a panel's own."""
+        for asked_for in [each for each in self._shared
+                          if address.startswith(each[0])]:
+            del self._shared[asked_for]
 
     async def read(self, panel: Offered, day: date) -> Held | _Missed:
         """Find what a panel holds of a day, or why that cannot be told, for
@@ -434,7 +449,9 @@ class _Reads:
             try:
                 return await self._read(panel, day)
             finally:
-                del self._shared[asked_for]
+                # Unless it was let go of, and another is in its place.
+                if self._shared.get(asked_for) is asyncio.current_task():
+                    del self._shared[asked_for]
         if asked_for not in self._shared:
             self._shared[asked_for] = asyncio.ensure_future(shared())
         return await self._shared[asked_for]
@@ -507,7 +524,9 @@ class _Reads:
             at_a_step or missed is None and not unsettled.was_read)
         if told:
             unsettled.other = False
-            unsettled.was_read = unsettled.was_read or missed is None
+            if missed is None:
+                unsettled.was_read = True
+                self.let_go(panel.uri)
             self._changed()
         # What is still to be told is told at the step that is to come.
         if told or missed is not None and not unsettled.other:
