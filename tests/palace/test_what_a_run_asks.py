@@ -868,8 +868,8 @@ def test_what_a_profile_rests_on_and_what_waits_is_found_by_its_indexes(
     line = ("SEARCH held USING INDEX sqlite_autoindex_{0}_profile_versions_1 "
             "({0}=? AND version=?)").format
     its_own = "event_episodes USING PRIMARY KEY (event=? AND version=?)"
-    sources = ("SEARCH sources USING INDEX sources_of_a_version (entity=? "
-               "AND relationship=? AND version=?)")
+    sources = ("sources USING INDEX sources_of_a_version (entity=? AND "
+               "relationship=? AND version=?)")
     for ask, by, scans in (
             (lambda unit: unit.resting_on(1, 1),
              [by_event, by_episode, its_own, line("entity"),
@@ -889,8 +889,12 @@ def test_what_a_profile_rests_on_and_what_waits_is_found_by_its_indexes(
               "AND version=?)", "episodes USING INTEGER PRIMARY KEY"],
              {"line"}),
             (lambda unit: unit.is_marked((1,), 1), [marks], set()),
-            (lambda unit: unit.marked(), [marks], {
-                "entities", "relationships"}),
+            (lambda unit: unit.marks((1, 2)), [
+                "stale_marks USING INDEX stale_marks_of_a_version (entity=? "
+                "AND relationship=? AND version=?)"], set()),
+            (lambda unit: unit.marked(), [
+                marks, sources, line("entity"), line("relationship"), its_own],
+             {"entities", "relationships", "line", "rests", "each"}),
             (lambda unit: unit.pair_named([1, 2]), [
                 "pairs_named USING INDEX sqlite_autoindex_pairs_named_1 "
                 "(episode=?)"], set()),

@@ -437,8 +437,11 @@ def test_a_mark_is_of_the_current_version_and_the_next_has_none(people):
             (JOAN, None, 1, 1, 1, None, None, "restore")]
     assert marks() == held
     assert _asked(people, "marked") == [(JOAN,), (MARA, JOAN)]
+    assert _asked(people, "marks", (JOAN,)) == [third, event]
+    assert _asked(people, "marks", (MARA, JOAN)) == [event]
+    assert _asked(people, "marks", (MARA,)) == []
     _next(people, (MARA, JOAN)), _next(people, (JOAN,))
-    assert _asked(people, "marked") == []
+    assert _asked(people, "marked") == _asked(people, "marks", (JOAN,)) == []
     assert _asked(people, "is_marked", (JOAN,), 1)
     assert not _asked(people, "is_marked", (JOAN,), 2)
     assert _asked(people, "is_marked", (MARA, JOAN), 1)
@@ -447,6 +450,27 @@ def test_a_mark_is_of_the_current_version_and_the_next_has_none(people):
     assert marks() == [*held, (JOAN, None, 2, None, None, 3, 1, None),
                        (JOAN, None, 2, 1, 1, None, None, "restore")]
     assert _asked(people, "marked") == [(JOAN,)]
+
+
+def test_the_marked_come_by_the_last_episode_that_each_rests_on(people):
+    """By its place in the log and not by its number, whichever version of
+    the profile rests on it, and of an event by the last that it has by now.
+    What rests on nothing comes last."""
+    late = told(people, messages=(1,), about=(MARA,))
+    for whose, sources in (((1,), [3]), ((2,), [4, 1]), ((MARA,), [2]),
+                           ((MARA, JOAN), [5]), ((1, 2), [])):
+        _next(people, whose, *(Source(episode=each) for each in sources))
+        _next(people, whose)
+        _write(people, "mark", whose, Source(episode=1), 1)
+    _write(people, "mark", (JOAN,), Source(episode=1), 1)
+    assert late == "episode:5"
+    assert _asked(people, "marked") == [
+        (2,), (1,), (MARA,), (MARA, JOAN), (JOAN,), (1, 2)]
+    _next(people, (JOAN,), Source(event=1, version=1))
+    _write(people, "mark", (JOAN,), Source(episode=1), 1)
+    joined(people, told(people, messages=(4,), about=(MARA,)),
+           event="event:1")
+    assert _asked(people, "marked")[:2] == [(JOAN,), (2,)]
 
 
 def test_what_waits_stands_in_the_log_and_goes_once_it_is_answered(people):
@@ -601,7 +625,7 @@ def test_each_version_of_an_event_marks_what_rests_on_it(people):
     # Mara's is made again and marked again. That of Joan is still marked by
     # the one before, and is by the next too.
     _next(people, (MARA,), Source(event=1, version=2))
-    assert _asked(people, "marked") == [(JOAN,), (1, 2)]
+    assert _asked(people, "marked") == [(1, 2), (JOAN,)]
     third = told(people, about=(MARA,), messages=(3,))
     assert _joined_and_flagged(people, third, by="restore") == 3
     held += [(MARA, 0, 3, 1, 3, "restore"), (JOAN, 0, 2, 1, 3, "restore")]

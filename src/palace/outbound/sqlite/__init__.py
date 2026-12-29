@@ -196,16 +196,16 @@ _BY_ITS_OWN_DAYS = f"""((:first IS NULL OR events.told_last_day >= :first)
 _CURRENT = "(SELECT max(version) FROM {0}_profile_versions WHERE {0} = {1})"
 _IS_MARKED = """EXISTS (SELECT 1 FROM stale_marks WHERE entity IS {0}
                     AND relationship IS {1} AND version = {2})"""
-_MARKED = f"""SELECT id AS entity, NULL AS other FROM entities
+_MARKED = {
+    "entity": f"""SELECT id FROM entities
                 WHERE {_IS_MARKED.format('entities.id', 'NULL',
                                          _CURRENT.format('entity',
-                                                         'entities.id'))}
-            UNION ALL
-            SELECT first, second FROM relationships
+                                                         'entities.id'))}""",
+    "relationship": f"""SELECT id FROM relationships
                 WHERE {_IS_MARKED.format('NULL', 'relationships.id',
-                                         _CURRENT.format('relationship',
-                                                         'relationships.id'))
-                       }"""
+                                         _CURRENT.format(
+                                             'relationship',
+                                             'relationships.id'))}"""}
 
 # What a mark is of, and what it is marked by.
 _CAUSED = "entity, relationship, version, event, event_version, episode"
@@ -766,9 +766,46 @@ class SqliteUnit(Unit):
             f"SELECT {_IS_MARKED.format('?', '?', '?')}",
             (*self._record_of(whose), version)).fetchone()[0])
 
+    def marks(self, whose: Whose) -> list[Source]:
+        entity, relationship = self._record_of(whose)
+        return [Source(*cause) for cause in self._execute(
+            f"SELECT event, event_version, episode FROM stale_marks "
+            f"WHERE entity IS :entity AND relationship IS :relationship "
+            f"AND version = {_CURRENT.format(_kind(whose), ':record')} "
+            f"ORDER BY id", {"entity": entity, "relationship": relationship,
+                             "record": entity or relationship})]
+
     def marked(self) -> list[Whose]:
-        return [_whose(row) for row in self._execute(
-            f"SELECT entity, other FROM ({_MARKED}) ORDER BY {_PEOPLE_FIRST}")]
+        last: dict[Whose, Place] = {}
+        for kind, other, whose in (
+                ("entity", "relationship", "record, NULL"),
+                ("relationship", "entity", "first, second")):
+            # Each beside the last episode of each thing that it rests on.
+            for *people, message, episode in self._execute(f"""
+            WITH RECURSIVE {_line_of(kind, f'SELECT id AS record '
+                                           f'FROM ({_MARKED[kind]})')},
+            rests (record, event, episode) AS MATERIALIZED (
+                SELECT DISTINCT record, event, episode
+                FROM line LEFT JOIN sources ON {kind} = record
+                    AND {other} IS NULL AND sources.version = line.version),
+            told (event, last) AS MATERIALIZED (
+                SELECT event, (SELECT episodes.id FROM {_OF_AN_EVENT}
+                    WHERE event = each.event AND event_episodes.version = (
+                        SELECT max(version) FROM event_versions
+                        WHERE event_versions.event = each.event)
+                    ORDER BY {_LAST_FIRST} LIMIT 1)
+                FROM (SELECT DISTINCT event FROM rests
+                    WHERE event IS NOT NULL) AS each)
+            SELECT {whose}, ifnull(first_message, 0), ifnull(episodes.id, 0)
+            FROM rests LEFT JOIN told ON told.event = rests.event
+                LEFT JOIN episodes ON episodes.id = ifnull(rests.episode, last)
+                {'CROSS JOIN relationships ON relationships.id = record'
+                 if kind == 'relationship' else ''}
+            ORDER BY {whose}"""):
+                of, place = _whose(people), Place(message, episode)
+                last[of] = max(last.get(of, place), place)
+        # What is alike stays in the order it was found in.
+        return sorted(last, key=last.get, reverse=True)
 
     def name_pair(self, episode: int, one: int, other: int) -> None:
         self._execute("INSERT INTO pairs_named (episode, first, second) "
@@ -982,7 +1019,8 @@ class SqliteUnit(Unit):
             f"UPDATE runs SET state = ?, ended_at = ?, ended_offset = ?, "
             f"failure = ?, failure_message = ?, failure_until = ?, "
             f"failure_until_offset = ?, count = ?, "
-            f"left_stale = (SELECT count(*) FROM ({_MARKED})) WHERE id = ?",
+            f"left_stale = (SELECT count(*) FROM ("
+            f"{' UNION ALL '.join(_MARKED.values())})) WHERE id = ?",
             ("failed" if failure else "completed", *_columns(ended),
              failure and failure.kind, failure and failure.message, *until,
              count, run))

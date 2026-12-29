@@ -842,9 +842,17 @@ class Unit(Protocol):
         """Whether this version of a profile was marked."""
         ...
 
+    def marks(self, whose: Whose) -> list[Source]:
+        """By what the current version of a profile is marked, in the order in
+        which that changed."""
+        ...
+
     def marked(self) -> list[Whose]:
-        """Whose profiles are marked in their current version, in the order
-        that resting_on has."""
+        """Whose profiles are marked in their current version: the one first
+        that rests on the last episode in the order of the log, of all that
+        each rests on, where an event is as it is now. Those that rest on
+        nothing come last, and among equals the order is that of
+        resting_on."""
         ...
 
     def name_pair(self, episode: int, one: int, other: int) -> None:
