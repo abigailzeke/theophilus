@@ -693,6 +693,8 @@ def _of_6(state):
         *(each for number in range(1, 5)
           for each in _episode_of_6(number, 1, 3)),
         *since,
+        ("INSERT INTO steps VALUES (100, 2, 'extract', 5, 21, NULL, NULL, "
+         "'{\"new_entities\":[],\"episodes\":[]}', NULL)", ()),
         # By the completed run: an event, and a join that was refused to it.
         *_event_of_6(1, 1, 1, 2),
         _decided_of_6(1, 1, [1, 2, 3, 4], [(None, 1, 2), (None, 3, 4)],
@@ -720,6 +722,24 @@ def _of_6(state):
         *([] if state == "working" else [_decided_of_6(9, 2, [21])])]
 
 
+def _upgraded_from_6(folder, state, before=None):
+    """That memory, opened by this release. before is given its rows as they
+    were."""
+    make_older(folder, 6, *((USER, "Ines", f"{number}")
+                            for number in range(20)), (AGENT, "Leo", "b"))
+    connection = driver.connect(folder / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in _of_6(state):
+        connection.execute(*([statement] if isinstance(statement, str) else
+                             statement))
+    connection.execute("COMMIT")
+    if before is not None:
+        before.update(_rows(connection))
+    connection.close()
+    return _opened(folder)
+
+
 @pytest.mark.parametrize("state, waits", [
     ("working", [(1, None), (2, None), (None, 9), (None, 10), (None, 11),
                  (None, 12), (None, 13)]),
@@ -731,18 +751,8 @@ def test_what_was_decided_since_the_last_that_completed_waits_for_a_profile(
     somebody, but for requests, and so also an event whose join a completed
     run was refused; and none that a completed run had decided about. The
     pairs are those of every decision there was, whichever run made it."""
-    make_older(tmp_path, 6, *((USER, "Ines", f"{number}")
-                              for number in range(20)), (AGENT, "Leo", "b"))
-    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
-    sqlite._configure(connection)
-    connection.execute("BEGIN")
-    for statement in _of_6(state):
-        connection.execute(*([statement] if isinstance(statement, str) else
-                             statement))
-    connection.execute("COMMIT")
-    before = _rows(connection)
-    connection.close()
-    database = _opened(tmp_path)
+    before = {}
+    database = _upgraded_from_6(tmp_path, state, before)
     after = _rows(database._connection)
     assert database._connection.execute(
         "SELECT event, episode FROM to_take_in WHERE run IS NULL "
@@ -761,6 +771,31 @@ def test_what_was_decided_since_the_last_that_completed_waits_for_a_profile(
         "refused_profiles"] == []
     assert database._connection.execute(
         "PRAGMA foreign_key_check").fetchall() == []
+    database.close()
+
+
+@pytest.mark.parametrize("state, since", [("working", [21]), ("failed", [])])
+def test_a_run_gone_on_with_has_what_was_decided_before_the_upgrade_too(
+        tmp_path, state, since):
+    """And what it decides about itself beside it: what is left, and what was
+    refused before and has an answer by now."""
+    _upgraded_from_6(tmp_path, state).close()
+    database = _opened(tmp_path)
+    run = Runs(database, tmp_path / "settings.json").start()
+    if state == "working":
+        # What was refused to it is for the next to ask about.
+        assert run.ended({"task_id": "2" * 32})["undecided"] == 3
+    ended = run.run()
+    assert (ended["state"], ended["undecided"]) == ("completed", 0)
+    assert [each.function for each in run.model.calls] == [
+        *["decide"] * len(since), "decide", "decide_event"]
+    with database.reading(60, lambda: False) as unit:
+        assert sorted(each.event or each.place.episode + 100
+                      for each in unit.waiting()) == [
+            1, 2, 6, 109, 110, 113, 120, 121]
+    assert run.memory.read_event("event:6")["event"]["episodes"] == [
+        "episode:11", "episode:12"]
+    run.stop()
     database.close()
 
 
