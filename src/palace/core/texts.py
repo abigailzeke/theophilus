@@ -3,7 +3,8 @@
 Its line breaks are line feeds: a carriage return before one is dropped. It
 holds no control character but a line feed and a tab, since JSON writes any
 other as six characters, and a text within its own limit could then pass a
-result's.
+result's. And it holds neither of the two characters that a reference is made
+with, which no answer of a model's in a run may hold either.
 
 The instructions, which the user is asked to approve and a moment is not,
 hold beside that no character that shows nothing by itself, or of which nobody
@@ -28,6 +29,7 @@ import unicodedata
 from palace.core.emoji import SEQUENCES, in_an_emoji
 from palace.core.failures import invalid
 from palace.core.joiners import JOINERS, in_a_word
+from palace.core.references import kept_for_references
 from palace.ports.words import UNSEEN
 
 _TAKEN = "\n\t"
@@ -51,13 +53,25 @@ def with_line_feeds(text: str) -> str:
 
 def kept_text(text: str, name: str) -> str:
     """The text as it is kept. name is the argument's, for the failure that
-    a control character in it is."""
+    a control character in it is, or one of a reference."""
     text = with_line_feeds(text)
     if any(unicodedata.category(character) == "Cc" and
            character not in _TAKEN for character in text):
         raise invalid(f"{name} holds a control character. Leave it out: a "
                       f"text may hold line breaks and tabs, and no other.")
+    if slip := not_to_be_written(text, name):
+        raise invalid(slip)
     return text
+
+
+def not_to_be_written(text: str, name: str) -> str | None:
+    """That a text which a model wrote holds a character that the memory keeps
+    for its references, as a sentence to the model, or None where it holds
+    none. name is what the text is called."""
+    place = kept_for_references(text)
+    return None if place is None else (
+        f"{name} holds {named(text, place)} of it, which the memory keeps for "
+        f"itself. Give the same words without it.")
 
 
 def seen_text(text: str, name: str) -> str:

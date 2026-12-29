@@ -4,8 +4,10 @@ given the text is given the name of the day in its place, so that a rename is
 seen in all of the memory and changes nothing that is stored.
 
 A reference is the entity's number between two characters that stand in no
-stored text but there. A message is kept word for word, may hold them, and is
-never read for references. No text holds a reference yet: with_references is
+stored text but there. The checks refuse either in whatever a model writes and
+in what the agent has kept, so that nothing which looks like a reference is
+stored without being one. A message is kept word for word, may hold them, and
+is never read for references. No text holds a reference yet: with_references is
 there for whatever writes one, and nothing calls it.
 
 The two are U+E2FB and U+E2FC. Unicode has them for private use, so that no
@@ -28,6 +30,7 @@ Names = Mapping[int, str]
 
 _REFERENCE = re.compile(f"{OPENS}([1-9][0-9]{{0,{len(str(MOST)) - 1}}})"
                         f"{CLOSES}")
+_KEPT = re.compile(f"[{OPENS}{CLOSES}]")
 
 
 def shown(text: str, names: Names) -> str:
@@ -55,6 +58,13 @@ def with_references(text: str, names: Names) -> str:
         pieces += text[place:start], f"{OPENS}{number}{CLOSES}"
         place = end
     return "".join([*pieces, text[place:]])
+
+
+def kept_for_references(text: str) -> int | None:
+    """Where the first of the two characters stands in a text that somebody
+    writes, or None where neither does."""
+    found = _KEPT.search(text)
+    return found and found.start()
 
 
 def places_of(name: str, text: str) -> Iterator[int]:
