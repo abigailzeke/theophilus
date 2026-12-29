@@ -15,9 +15,9 @@ from palace.core import limits
 from palace.core.episodes import last_first
 from palace.core.lines import entity_line, fitting, mention_line
 from palace.core.parties import ROLES
+from palace.core.references import places_of
 from palace.ports.db import Mentioned, Message, Person
 from palace.ports.names import alike
-from palace.ports.words import is_mark, is_unspaced
 
 
 class Known(NamedTuple):
@@ -64,28 +64,6 @@ def _rank_of(person: Person, said: str) -> tuple[int, int, int, int, str]:
 
 
 def stands_in(name: str, text: str) -> bool:
-    """Whether a name stands in a text, which is given as alike gives it, and
-    not as a part of a longer word. In a script written without spaces nothing
-    shows where a word ends, and a name is found wherever its characters
-    are."""
-    name = alike(name)
-    start = text.find(name) if name else -1
-    while start >= 0:
-        end = start + len(name)
-        if _divided(text[max(start - 1, 0):start], name[0]) and \
-                _divided(name[-1], text[end:end + 1]):
-            return True
-        start = text.find(name, start + 1)
-    return False
-
-
-def _divided(before: str, after: str) -> bool:
-    """Whether a word may end between two characters, either of which may be
-    none."""
-    return not (before and after and _in_a_word(before) and
-                _in_a_word(after)) or \
-        is_unspaced(before) or is_unspaced(after)
-
-
-def _in_a_word(character: str) -> bool:
-    return character.isalnum() or is_mark(character)
+    """Whether a name stands whole in a text, which is given as alike gives
+    it."""
+    return next(places_of(alike(name), text), None) is not None
