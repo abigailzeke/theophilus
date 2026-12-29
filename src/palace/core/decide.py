@@ -64,6 +64,7 @@ from palace.core.decided import (
 )
 from palace.core.deciding import ToDecide
 from palace.core.events import written
+from palace.core.ids import EPISODE, number_of
 from palace.core.joins import ToJoin, calls_of
 from palace.core.running import (
     NOT_VALID,
@@ -387,9 +388,10 @@ class _Deciding:
 def _write(unit: Unit, run: int, decision: Decision,
            moments: Sequence[Moment], as_it_was: bool) -> None:
     """Write of the moments that their episodes were looked for, and those
-    that were found; and the requests that wait. Of what was refused write
-    that it waits to be asked about again, unless it waits as it was, and of
-    what was answered that it does no more."""
+    that were found; the pair that each episode changes; and the requests that
+    wait. Of what was refused write that it waits to be asked about again,
+    unless it waits as it was, and of what was answered that it does no
+    more."""
     versions = {each.number: each.version for each in moments}
     if decision.answer is None:
         for number, version in versions.items():
@@ -404,5 +406,9 @@ def _write(unit: Unit, run: int, decision: Decision,
     for each in decision.kept["moments"]:
         unit.link_moment(each["moment"], versions[each["moment"]],
                          each["episodes"])
+    for pair in decision.kept["relationships"]:
+        for episode in pair["because"]:
+            unit.name_pair(number_of(EPISODE, episode), pair["first"],
+                           pair["second"])
     for episode in decision.kept["pending"]:
         unit.leave_pending(episode)

@@ -144,8 +144,9 @@ class Decision:
     batch and no episode. not_taken is whether there is no answer since the
     request was not taken, and looked_through whether that was for no one thing
     of what stood beside, as RefusedEpisode has the two. They are said of the
-    episodes where they wait, and are not in the step. number is the step's
-    own, once it is stored."""
+    episodes where they wait, and are not in the step. Nor are the
+    relationships of what was kept, each of which is said of the episodes that
+    change it. number is the step's own, once it is stored."""
 
     at: At
     last: int | None
@@ -162,7 +163,9 @@ class Decision:
     def step(self) -> NewStep:
         return NewStep(FUNCTION, self.at.message, self.last, None, None, {
             "batch": self.batch, "episodes": self.episodes,
-            "answer": self.answer, "kept": self.kept, "again": self.again},
+            "answer": self.answer, "kept": {
+                name: held for name, held in self.kept.items()
+                if name != "relationships"}, "again": self.again},
             self.at.call)
 
 

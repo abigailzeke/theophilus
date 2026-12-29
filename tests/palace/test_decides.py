@@ -231,7 +231,8 @@ def test_a_thing_that_came_about_otherwise_is_one_event_as_it_is_answered(
 
 
 def test_the_decision_and_all_it_was_asked_about_are_in_its_step(runs):
-    """With the pairs of people, of which nothing else is written yet."""
+    """But for the pairs of people, each of which is said of the episodes that
+    change it."""
     pair = {"first": 1, "second": 2, "because": ["episode:1"]}
     answer = decision((None, 1, 2), (None, 2, 1), relationships=[pair])
     run = runs(Model(decides=[answer])).start()
@@ -242,8 +243,12 @@ def test_the_decision_and_all_it_was_asked_about_are_in_its_step(runs):
     run.run()
     assert steps(run) == [{
         "batch": [1, 2], "episodes": [1, 2], "answer": answer,
-        "kept": decision((None, 1, 2), relationships=[pair]),
+        "kept": {name: held for name, held in decision((None, 1, 2)).items()
+                 if name != "relationships"},
         "again": False}]
+    assert run.database._connection.execute(
+        "SELECT episode, first, second FROM pairs_named").fetchall() == [
+        (1, 1, 2)]
     [held] = steps(run, "decide_event")
     assert held == {"episode": 1, "joins": [1],
                     "answer": known(run.model.decided[1])}
