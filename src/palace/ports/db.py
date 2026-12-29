@@ -14,7 +14,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, NamedTuple, Protocol
 
@@ -208,11 +208,21 @@ class Relationship:
 @dataclass(frozen=True)
 class Mentioned:
     """A name that episodes mention, as the last of them by the order of the
-    log has it, with that episode and its text."""
+    log has it, with that episode and its text. what says what the thing is,
+    as the last of them to say so has it, or is None while none does."""
 
     name: str
     last: Place
     text: str
+    what: str | None = None
+
+
+class SaidToBe(NamedTuple):
+    """What a thing is, in the words of the episode that gave them, and where
+    that stands."""
+
+    what: str
+    by: Place
 
 
 @dataclass(frozen=True)
@@ -281,17 +291,26 @@ class Run(NewRun):
     is the last message that it need not take in: the last one that the last
     completed run before it took in, or where none has completed the one that
     after names, or 0. done is how many calls it has stored, and total how
-    many it is known to need. unanswered is how many messages in a row, each
-    asked about by itself, have come to a call's deadline since a call was
-    last answered, but for those that tell_unanswered leaves out. last_model
-    and usage are what its last call that told of each told."""
+    many it is known to need. answered has the functions of which the model
+    that it calls now answered a call, whatever became of that answer.
+    unanswered is how many
+    messages in a row, each asked about by itself, have come to no answer
+    since one was, of which not_valid were in a request that the provider took
+    for one that is not valid. leaves_aside is whether it asks no more about
+    what a run before it set aside, and leaves that for the next, and waited
+    whether a request that was not valid has been waited for, and made again.
+    last_model and usage are what its last call that told of each told."""
 
     number: int
     state: str
     begins_after: int
     done: int
     total: int
+    answered: frozenset[str]
     unanswered: int
+    not_valid: int
+    leaves_aside: bool
+    waited: bool
     last_model: str | None
     usage: Usage | None
     ended: datetime | None
@@ -325,16 +344,19 @@ class NewStep:
 
 
 class Stored(NamedTuple):
-    """A step as the run of this number has stored it."""
+    """A step as the run of this number has stored it, with its own number, as
+    Covered has it."""
 
     run: int
     step: NewStep
+    number: int
 
 
 class Covered(NamedTuple):
     """The messages of a step that a run has stored, as NewStep has them;
-    whether they were read, and not set aside; and whether what is set aside
-    is late, as Aside has it."""
+    whether they were read, and not set aside; whether what is set aside is
+    late, as Aside has it; and the step's number, which is above that of every
+    step that was stored before it."""
 
     run: int
     first: int
@@ -343,6 +365,7 @@ class Covered(NamedTuple):
     cut_by: int | None
     read: bool
     late: bool = False
+    number: int = 0
 
 
 @dataclass(frozen=True)
@@ -350,8 +373,14 @@ class Aside:
     """A message that could not be read, or the part of it, as NewStep has
     one; how often the model answered about it, and nothing of that could be
     kept; the provider and the model of the last such time, or of the first
-    time it was asked about, as a run has them; and whether it is late, which
-    is that the last call about it came to its deadline."""
+    time it was asked about, as a run has them; whether it is late, which is
+    that the last call about it came to no answer; and whether it was not
+    taken, which is that nothing came of it since the provider took the
+    request for one that is not valid, or since the model declined: what is so
+    would be refused again beside anything else. tried is the number
+    of the last step that was about it, as Covered has a step's, by which that
+    which was tried longest ago is known. It is the memory's own, and is not
+    looked at in what is written."""
 
     message: int
     part: int | None
@@ -360,6 +389,55 @@ class Aside:
     provider: str
     model: str | None
     late: bool
+    not_taken: bool = False
+    tried: int = 0
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """What was to be decided about, and was refused to the end: by which run
+    last; how often by now; and what that run called then, the provider and
+    the model, as a run has them."""
+
+    run: int
+    tries: int
+    provider: str
+    model: str | None
+
+
+class RefusedEpisode(NamedTuple):
+    """An episode that waits to be decided about since its batch was refused:
+    where it stands; the number of the first episode of that batch, by which
+    those of one batch are known; whether it was not taken, as Aside has it;
+    whether its batch was not taken, though it is by itself, for no one thing
+    of what stood beside it, each of which was looked at; whether an event
+    holds it by now, as one that a later batch was given it beside may; and
+    the refusal."""
+
+    place: Place
+    batch: int
+    not_taken: bool
+    looked_through: bool
+    held: bool
+    refusal: Refusal
+
+
+class RefusedJoin(NamedTuple):
+    """A join that waits for its event to be written since that was refused:
+    the step that says it; its number among the joins there, from 1; and the
+    refusal."""
+
+    step: Stored
+    number: int
+    refusal: Refusal
+
+
+class BesideNone(NamedTuple):
+    """What is given beside nothing else, by the numbers of the episodes and of
+    the events."""
+
+    episodes: frozenset[int]
+    events: frozenset[int]
 
 
 @dataclass(frozen=True)
@@ -373,8 +451,9 @@ class NewEpisode:
     are those it names, by their numbers, and mentions the names of whatever
     else it names, each a line as a profile's name is. Each has whether the
     episode is about it, as at least one is, and there are at most twelve of
-    the two together, so that a result always holds an episode's row beside
-    the largest message."""
+    the two together. things has what some of these mentions are, by their
+    names in mentions, where the episode is the one to say so: each a line of
+    1 to 100 characters with no control character."""
 
     run: int
     kind: str
@@ -386,6 +465,7 @@ class NewEpisode:
     messages: tuple[int, ...]
     entities: Mapping[int, bool]
     mentions: Mapping[str, bool]
+    things: Mapping[str, str] = field(default_factory=dict, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -394,13 +474,16 @@ class Episode(NewEpisode):
     message, the first in the log, and day the one it was said on. messages
     are in the order of the log, and names has the name that each of its
     entities has now, by its number. event is the number of the event that
-    holds it now, and None for a loose one."""
+    holds it now, and None for a loose one. what has what each of its mentions
+    is, by its name, in the words that stand for it now, whichever episode gave
+    them, and has none for one of which nothing says it."""
 
     number: int
     time: datetime
     day: date
     names: Mapping[int, str]
     event: int | None = None
+    what: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -426,7 +509,8 @@ class Event(NewEvent):
     Episode has them, and mentions the names of whatever else they do. Each of
     these is there once, in the order in which an episode last had it, and as
     that one has it: the last is the newest, and the last day is that of the
-    last episode."""
+    last episode. what has what each of the mentions is, as Episode has it,
+    though the episode that gave it be in no event."""
 
     number: int
     version: int
@@ -434,6 +518,7 @@ class Event(NewEvent):
     days: tuple[date, ...]
     names: Mapping[int, str]
     mentions: tuple[str, ...]
+    what: Mapping[str, str] = field(default_factory=dict)
 
 
 class Unit(Protocol):
@@ -521,10 +606,30 @@ class Unit(Protocol):
         `most`."""
         ...
 
-    def moments_kept(self, after: int, through: int) -> list[Moment]:
-        """The current version of every moment that was kept when the newest
-        message was one of those that follow the one of the number after, up to
-        the one of the number through, in the order of these messages."""
+    def open_moments(self, through: int) -> list[Moment]:
+        """The moments whose episodes are still to be looked for, in the order
+        of the messages that were the newest as they were kept: of those that
+        were kept by the message of this number, each that belongs to no
+        episode now, and that no run was given. Another version of a moment is
+        the same one where its words, its note and that message are."""
+        ...
+
+    def give_moment(self, number: int, version: int) -> None:
+        """Say that a run was given that version of a moment, to find its
+        episodes, and has done so, once and for good. It waits no more, where
+        it was refused before."""
+        ...
+
+    def refuse_moment(self, run: int, number: int, version: int) -> None:
+        """Say that this run asked about that version of a moment by itself,
+        and was refused to the end by what it calls now, once more where it was
+        before. The moment waits."""
+        ...
+
+    def refused_moments(self) -> dict[int, Refusal]:
+        """The last refusal of each moment that waits since it was refused as
+        it is now, by its number. What is the same moment, open_moments
+        says."""
         ...
 
     def link_moment(self, number: int, version: int,
@@ -607,15 +712,10 @@ class Unit(Protocol):
         has completed."""
         ...
 
-    def completed(self, through: int) -> list[Run]:
-        """The runs that have completed and took in the messages up to this
-        one, in the order they were added. They are several where one had no
-        new message to take in."""
-        ...
-
     def choose(self, run: int, provider: str, model: str | None) -> None:
         """Have a run that is working call this provider and this model from
-        then on, each as NewRun has it."""
+        then on, each as NewRun has it. Where either is another than before,
+        no function had an answer of these yet."""
         ...
 
     def begin_step(self, run: int, at: At | None, count: int, release: str,
@@ -630,21 +730,32 @@ class Unit(Protocol):
         It is this release that does so."""
         ...
 
-    def tell_answer(self, run: int, model: str | None,
+    def tell_answer(self, run: int, function: str, model: str | None,
                     usage: Usage | None) -> None:
-        """Keep what a call of a run that the model answered told, each but
-        where it is None. None is unanswered from then on."""
+        """Keep that the model answered a call of this function of a run, and
+        what that told, each but where it is None. No message is unanswered
+        from then on."""
         ...
 
-    def tell_unanswered(self, run: int, was_late: bool) -> None:
+    def tell_unanswered(self, run: int, not_valid: bool) -> int:
         """Count one message more in a row that the run came to no answer
-        about. One that was late before says nothing of the provider where a
-        call of the run was answered, and is then not counted."""
+        about, and whether that was since the request was not valid. Returns
+        how many in a row there are by now."""
         ...
 
-    def add_step(self, run: int, step: NewStep) -> None:
+    def tell_waited(self, run: int) -> None:
+        """Say that the run has waited for a request that was not valid, and
+        makes it again."""
+        ...
+
+    def leave_aside(self, run: int) -> None:
+        """Have the run ask no more about what a run before it set aside, for
+        good, and count anew what comes to no answer."""
+        ...
+
+    def add_step(self, run: int, step: NewStep) -> int:
         """Add what a run has stored of a step, which is done from then on,
-        and counted no more."""
+        and counted no more, and return its number."""
         ...
 
     def covered(self, run: int, function: str) -> list[Covered]:
@@ -676,9 +787,16 @@ class Unit(Protocol):
         it is."""
         ...
 
+    def aside_of(self, message: int) -> list[Aside]:
+        """What is set aside of a message, whichever run set it aside: the
+        whole of it, or parts, in their order."""
+        ...
+
     def left_aside(self) -> list[Aside]:
-        """What the runs that have completed set aside and none has read
-        since, in the order of the log."""
+        """What is set aside of the messages that completed runs took in, and
+        that none has read since, in the order of the log. A failed run may
+        have set it aside, where the one that finished it left it as it
+        was."""
         ...
 
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
@@ -703,7 +821,8 @@ class Unit(Protocol):
         """Add an episode, said on this day, and return its number, which is
         above every other's. told is the first day and the last of the time
         that it tells of, or None when it tells of none. No two of its
-        mentions are of one name."""
+        mentions are of one name, and what it says that one is, is given by
+        the name that stands there."""
         ...
 
     def newest_episode(self) -> int:
@@ -729,19 +848,42 @@ class Unit(Protocol):
         said on is, or a day of the time it tells of."""
         ...
 
+    def episodes_before(self, message: int, *, most: int,
+                        without: Collection[int] = ()) -> list[Episode]:
+        """At most `most` of all the episodes there are, joined or not, whose
+        first message is one up to that of this number, the last in the order
+        of the log first, but for those of the numbers without."""
+        ...
+
+    def episodes_at(self, message: int) -> list[Episode]:
+        """Every episode whose first message is this one, in the order of
+        their numbers."""
+        ...
+
     def search_episodes(self, words: Sequence[str], *, newest: int,
                         skip: int, most: int, first: date | None = None,
                         last: date | None = None) -> list[Episode]:
         """The loose episodes whose text or whose mentions hold any of the
-        words, as search_messages has it, of the days that episodes has. No
-        word is found that begins in one name and ends in the next."""
+        words, or what they themselves say that one of these is, as
+        search_messages has it, of the days that episodes has. No word is
+        found that begins in one name, or in what it is, and ends in the
+        next."""
         ...
 
     def mentioned(self, before: int) -> list[Mentioned]:
         """Every name that is mentioned by the episodes whose first message
-        stands before the one of this number in the log, each once. They are
-        the same whenever they are asked for, once all that stands before
-        that message was read."""
+        stands before the one of this number in the log, each once, with what
+        said_to_be has for it by then. An episode that waits since it was not
+        taken is none of these, though what it says that a thing is stands as
+        any other's does. They are the same whenever they are asked for, once
+        all that stands before that message was read, and none of it waits
+        so."""
+        ...
+
+    def said_to_be(self, name: str, through: int) -> SaidToBe | None:
+        """What a thing is, as the last to say so has it of the episodes whose
+        first message is one up to that of this number, or None where none
+        says it."""
         ...
 
     def newest_event(self) -> int:
@@ -789,7 +931,8 @@ class Unit(Protocol):
 
     def leave_pending(self, episode: int) -> None:
         """Have the request that an episode is wait to be settled. It asks,
-        and is lasting, and was left to wait by nobody yet."""
+        and is lasting. One that was left to wait before stays as it is,
+        settled or not."""
         ...
 
     def requests(self, *, newest: int, most: int, after: int | None = None
@@ -816,6 +959,60 @@ class Unit(Protocol):
         """At most `most` of the episodes that a run made, or a failed run
         that it finishes, the first in the order of the log first, and only
         those that stand after a place in it."""
+        ...
+
+    def unfinished_episodes(self) -> list[int]:
+        """The numbers of the episodes that a run made which has not
+        completed, and since which none has, but for those that an event holds
+        by now."""
+        ...
+
+    def refuse_episodes(self, run: int, batch: int, episodes: Collection[int],
+                        not_taken: bool, looked_through: bool = False) -> None:
+        """Say that this run was refused these episodes to the end, by what it
+        calls now, each once more where it was before, and of not_taken and of
+        looked_through what RefusedEpisode has. They are of the batch that
+        begins with the episode of the number batch, and wait to be decided
+        about."""
+        ...
+
+    def refused_episodes(self) -> list[RefusedEpisode]:
+        """The episodes that wait since they were refused, whichever run it
+        was that they were refused to, in the order of the log."""
+        ...
+
+    def decided_about(self, episodes: Collection[int]) -> None:
+        """Say no more that these episodes wait, those of them that do."""
+        ...
+
+    def refuse_join(self, run: int, step: int, number: int) -> None:
+        """Say that this run was refused the event of a join to the end, by
+        what it calls now, once more where it was before. The join is named as
+        RefusedJoin has it, by the number of its step, and waits for its event
+        to be written."""
+        ...
+
+    def refused_joins(self) -> list[RefusedJoin]:
+        """The joins that wait since they were refused, whichever run it was
+        that they were refused to, in the order in which they were decided
+        on."""
+        ...
+
+    def answer_join(self, step: int, number: int) -> None:
+        """Say no more that a join waits, named as refuse_join has it, where it
+        does."""
+        ...
+
+    def leave_out(self, run: int, episodes: Collection[int],
+                  events: Collection[int]) -> None:
+        """Say that what this run calls now did not take these episodes and
+        these events, as they are, beside something else."""
+        ...
+
+    def left_out(self, provider: str, model: str | None) -> BesideNone:
+        """What this provider and this model did not take beside something
+        else, and are the last that did not. An event is none of these any more
+        once it has another version."""
         ...
 
     def episodes_of_days(self, days: Collection[date],

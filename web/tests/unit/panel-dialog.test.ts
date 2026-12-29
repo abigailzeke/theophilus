@@ -560,7 +560,7 @@ describe('what is heard of a day while it is open', () => {
         return settle()
       }
     })
-    const { state, open, refresh } = createDashboard(read, read, read, () => NOW)
+    const { state, open, refresh } = createDashboard(read, read, read, () => () => {}, () => NOW)
     onTestFinished(open())
     await answer!(first)
     made = await mount(() => h(PanelDialog, { panel: state.panels[0]!, now: NOW }))

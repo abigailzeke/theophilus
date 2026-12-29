@@ -103,16 +103,14 @@ at a time:
                last call to report the account's usage told of it
   total        how many calls it is known to need
   unanswered   how many messages in a row, each asked about by itself, have
-               come to the deadline of a call since one was last answered,
-               but for those that were late before, once one was answered
+               come to no answer since a call was last answered
   answered     whether any call of it was answered
   function, at_message, at_part
                the step it is at: the function, the first of the messages that
                are given, and the part, from 1, of one that is read in parts
   count, counted_by
                how often that step has ended the service, or ended in a fault
-               of the service's own or in a request that is not valid, and the
-               release that counted it
+               of the service's own, and the release that counted it
   failure, failure_message, failure_until, failure_until_offset
                its failure's kind, the sentence that says it, and when a limit
                ends, where that was told
@@ -128,9 +126,9 @@ JSON value, which is the model's of a step that reads messages, and null where
 they could not be read, and of any other what its function keeps. set_aside
 has the messages that could not be, each with the part and cut_by, where it
 was read in parts, the run that set it aside, how often the model answered
-about it, which is not at all where each call came to its deadline, the
-provider and the model of the last such time, or of the first call, as the run
-has them, and late, whether the last call about it came to its deadline.
+about it, which is not at all where each call came to no answer, the provider
+and the model of the last such time, or of the first call, as the run has
+them, and late, whether the last call about it came to no answer.
 
 day_start holds, in its one row, the hour a day starts and what gave it, as it
 was with the first episode, which is refused without it. Until that row is
@@ -192,7 +190,66 @@ steps and runs gain call and at_call, the number, from 1, of one of several
 calls of a function that may begin at one message, and none where there can be
 but one. part is another thing, the part of a message that is read in parts. A
 step that asks about moments alone is given no message, and has none. The
-episodes gain two indexes, by the run that made them and by their day."""
+episodes gain two indexes, by the run that made them and by their day.
+
+Version 5. episode_mentions gains what, a line that says what the thing is
+where its episode gave it, and null where that gave nothing. What stands for a
+name is the one that the last episode to give any gave, by the order of the
+log, and is said nowhere: episode_mentions_said_to_be, an index of those rows
+alone, finds it. The indexes of an episode hold what it gave in the column of
+the names, each after its name and behind the same divider. An episode of
+before gave nothing, and stands in them as it did.
+
+Version 6. runs gains leaves_aside, whether the run asks no more about what a
+run before it set aside, since three calls in a row came to no answer;
+not_valid, how many of those that unanswered counts were so since the provider
+took the request for one that is not valid; and waited, whether such a request
+was waited for and made again, which is done once in a run. It loses answered
+to functions_answered, which has for each run the functions of which the model
+that it calls answered a call, and has none again once it calls another. When
+a message that is set aside was last tried is said by the steps alone, by
+their numbers, and steps_of_what_is_set_aside, an index of those that read
+nothing, finds the last about one.
+
+set_aside gains not_taken, whether nothing came of the message since the
+provider took the request for one that is not valid, or since the model
+declined. Of one that is there already nothing says why, and each that a model
+answered about is taken for such a one.
+
+refused_episodes has the episodes that wait to be decided about since their
+batch was refused to the end, whichever run it was: batch, the first episode
+of that batch, by which its episodes are together; the run that was last
+refused it, how often it was by now, and the provider and the model that this
+run called then; not_taken, as set_aside has it; and looked_through, whether
+the batch was not taken, though it is by itself, for no one thing of what stood
+beside it, each of which was looked at. refused_moments has a row of the same
+kind, but for these two, for each version of a moment that was asked about by
+itself, and refused_joins for each join whose event could not be written, by
+the step that says it and its number among the joins there. A row of any is
+changed as it is refused once more, and deleted once there is an answer. Those
+that the steps of before tell of are taken over, each as one that was refused
+once and was not taken, since no step said more.
+
+episodes_left_out has the episodes for which something else was not taken that
+they stood beside, though they are decided about, and events_left_out the
+versions of events; each with the provider and the model that did not take it
+last. It is left out for these alone.
+
+moments_given has the versions of moments that a run was given to find their
+episodes, and has done so with, whether it found any or not. It is the one
+place that says so, and is asked by the moment, so that no step is read for
+it. The step that brings it fills it from the steps that are there, which said
+it before.
+
+episode_mentions and episode_entities gain message, the first message of their
+episode, by which an index has the mentions of a name, and those of a person,
+in the order of the log. An episode is refused where one of them stands at
+another. By episode_mentions_in_the_log the last episode to mention a name
+before a message is found at once, however many do, and by
+episode_mentions_said_to_be, which now has the same order and the words
+themselves, what the last to say it said that the thing is. By
+episode_entities_in_the_log, which takes the place of the index by the entity
+alone, the last that names a person is."""
 
 from collections.abc import Callable
 
@@ -791,7 +848,168 @@ _VERSION_4 = (
     "CREATE INDEX episodes_of_a_day ON episodes (day, first_message, id)",
 )
 
-STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4)
+_VERSION_5 = (
+    f"""ALTER TABLE episode_mentions ADD COLUMN what TEXT CHECK (
+            {_LINE.format('what', 100)}
+            AND {_PLAIN.format('what')})""",
+    """CREATE INDEX episode_mentions_said_to_be
+    ON episode_mentions (alike, episode) WHERE what IS NOT NULL""",
+    # What an episode's own row says, and never what stands for a name now:
+    # the first index is held to it.
+    "DROP VIEW episode_texts",
+    f"""CREATE VIEW episode_texts AS
+    SELECT id, text, (
+        SELECT coalesce(group_concat(
+            name || ifnull(' {characters.DIVIDER} ' || what, ''),
+            ' {characters.DIVIDER} ' ORDER BY place), '')
+        FROM episode_mentions WHERE episode = episodes.id) AS mentions
+    FROM episodes""",
+)
+
+# What a run called that something was refused to; and by which run it was last
+# refused, and how often.
+_CALLED = """provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> '')"""
+_REFUSED = f"""run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        {_CALLED}"""
+
+_VERSION_6 = (
+    """ALTER TABLE runs ADD COLUMN leaves_aside INTEGER NOT NULL DEFAULT 0
+        CHECK (leaves_aside IN (0, 1))""",
+    """ALTER TABLE runs ADD COLUMN not_valid INTEGER NOT NULL DEFAULT 0
+        CHECK (not_valid BETWEEN 0 AND unanswered)""",
+    """ALTER TABLE runs ADD COLUMN waited INTEGER NOT NULL DEFAULT 0
+        CHECK (waited IN (0, 1))""",
+    """CREATE TABLE functions_answered (
+        run INTEGER NOT NULL REFERENCES runs (id),
+        function TEXT NOT NULL CHECK (function <> ''),
+        PRIMARY KEY (run, function)
+    ) STRICT, WITHOUT ROWID""",
+    # Of a run of before, of which a call was answered, those that it has
+    # stored something of.
+    """INSERT INTO functions_answered (run, function)
+    SELECT DISTINCT runs.id, steps.function
+    FROM runs JOIN steps ON steps.run = runs.id WHERE answered""",
+    "DROP TRIGGER runs_not_changed_once_ended",
+    "ALTER TABLE runs DROP COLUMN answered",
+    """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
+        id, task, state, requested_by, requested_at, requested_offset,
+        through, after, started_at, started_offset, ended_at, ended_offset,
+        provider, model, last_model, usage, total, unanswered, leaves_aside,
+        not_valid, waited, function, at_message, at_part, at_call, failure,
+        failure_message, failure_until, failure_until_offset, day_start_hour,
+        day_start_set_by
+    ON runs WHEN OLD.state <> 'working'
+    BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
+    """CREATE INDEX steps_of_what_is_set_aside ON steps (first_message, part)
+    WHERE answer = 'null'""",
+    """ALTER TABLE set_aside ADD COLUMN not_taken INTEGER NOT NULL DEFAULT 0
+        CHECK (not_taken IN (0, 1))""",
+    "UPDATE set_aside SET not_taken = tries > 0",
+    f"""CREATE TABLE refused_episodes (
+        episode INTEGER PRIMARY KEY REFERENCES episodes (id),
+        batch INTEGER NOT NULL REFERENCES episodes (id),
+        {_REFUSED},
+        not_taken INTEGER NOT NULL CHECK (not_taken IN (0, 1)),
+        looked_through INTEGER NOT NULL DEFAULT 0
+            CHECK (looked_through IN (0, 1))
+    ) STRICT""",
+    # The last that asked about an episode says whether it was refused.
+    """INSERT INTO refused_episodes (episode, batch, run, tries, provider,
+        model, not_taken)
+    SELECT episode, answer ->> '$.batch[0]', runs.id, 1, provider, model, 1
+    FROM (SELECT asked.value AS episode, max(steps.id) AS step
+            FROM steps, json_each(answer, '$.episodes') AS asked
+            WHERE json_type(answer, '$.batch') = 'array' GROUP BY asked.value)
+        JOIN steps ON steps.id = step JOIN runs ON runs.id = steps.run
+    WHERE json_type(answer, '$.answer') = 'null'""",
+    """CREATE TABLE moments_given (
+        moment INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        PRIMARY KEY (moment, version),
+        FOREIGN KEY (moment, version)
+            REFERENCES moment_versions (moment, version)
+    ) STRICT, WITHOUT ROWID""",
+    *_unchanged("moments_given", "a moment given"),
+    """INSERT INTO moments_given (moment, version)
+    SELECT DISTINCT given.value ->> 0, given.value ->> 1
+    FROM steps, json_each(answer, '$.moments') AS given
+    WHERE json_type(answer, '$.answer') <> 'null'""",
+    f"""CREATE TABLE refused_joins (
+        step INTEGER NOT NULL REFERENCES steps (id),
+        number INTEGER NOT NULL CHECK (number > 0),
+        {_REFUSED},
+        PRIMARY KEY (step, number)
+    ) STRICT, WITHOUT ROWID""",
+    # A step that was refused joins names the decision that says them by its
+    # message and by the first of its episodes. The decisions that have an
+    # answer are found once, since a look at every step for each such join
+    # takes a minute in a memory of years.
+    """INSERT INTO refused_joins (step, number, run, tries, provider, model)
+    WITH decided AS MATERIALIZED (
+        SELECT id, first_message, answer ->> '$.episodes[0]' AS episode
+        FROM steps WHERE json_type(answer, '$.answer') <> 'null')
+    SELECT decided.id, asked.value, runs.id, 1, provider, model
+    FROM steps AS refused JOIN runs ON runs.id = refused.run
+        JOIN json_each(refused.answer, '$.joins') AS asked
+        JOIN decided ON decided.first_message = refused.first_message
+            AND decided.episode = refused.answer ->> '$.episode'
+    WHERE json_type(refused.answer, '$.answer') = 'null'""",
+    f"""CREATE TABLE episodes_left_out (
+        episode INTEGER PRIMARY KEY REFERENCES episodes (id),
+        {_CALLED}
+    ) STRICT""",
+    f"""CREATE TABLE events_left_out (
+        event INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        {_CALLED},
+        PRIMARY KEY (event, version),
+        FOREIGN KEY (event, version)
+            REFERENCES event_versions (event, version)
+    ) STRICT, WITHOUT ROWID""",
+    f"""CREATE TABLE refused_moments (
+        moment INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        {_REFUSED},
+        PRIMARY KEY (moment, version),
+        FOREIGN KEY (moment, version)
+            REFERENCES moment_versions (moment, version)
+    ) STRICT, WITHOUT ROWID""",
+    """INSERT OR REPLACE INTO refused_moments (moment, version, run, tries,
+        provider, model)
+    SELECT DISTINCT given.value ->> 0, given.value ->> 1, runs.id, 1,
+        provider, model
+    FROM steps JOIN runs ON runs.id = steps.run,
+        json_each(answer, '$.moments') AS given
+    WHERE json_type(answer, '$.answer') = 'null'""",
+    *(statement for table, what in (("mentions", "a mention"),
+                                    ("entities", "a name"))
+      for statement in (
+          f"""ALTER TABLE episode_{table} ADD COLUMN message INTEGER
+        REFERENCES messages (id)""",
+          f"DROP TRIGGER episode_{table}_not_changed",
+          f"""UPDATE episode_{table} SET message = (
+        SELECT first_message FROM episodes WHERE id = episode)""",
+          _unchanged(f"episode_{table}", "an episode")[1],
+          f"""CREATE TRIGGER episodes_where_their_{table}_are
+    BEFORE INSERT ON episodes WHEN EXISTS (SELECT 1 FROM episode_{table}
+        WHERE episode = NEW.id AND message IS NOT NEW.first_message)
+    BEGIN SELECT RAISE(ABORT, '{what} stands where its episode does');
+    END""")),
+    "DROP INDEX episode_entities_by_entity",
+    """CREATE INDEX episode_entities_in_the_log
+    ON episode_entities (entity, message, episode)""",
+    """CREATE INDEX episode_mentions_in_the_log
+    ON episode_mentions (alike, message, episode)""",
+    "DROP INDEX episode_mentions_said_to_be",
+    """CREATE INDEX episode_mentions_said_to_be
+    ON episode_mentions (alike, message, episode, what)
+    WHERE what IS NOT NULL""",
+)
+
+STEPS = (_VERSION_1, _VERSION_2, _VERSION_3, _VERSION_4, _VERSION_5,
+         _VERSION_6)
 
 VERSION = len(STEPS)
 

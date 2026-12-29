@@ -3,11 +3,11 @@
   {
    "function": "decide",
    "seconds": 4.1,
-   "prompt_characters": 6649,
+   "prompt_characters": 6876,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 3727,
-    "written": 165
+    "read": 3779,
+    "written": 262
    },
    "answer": {
     "joins": [],

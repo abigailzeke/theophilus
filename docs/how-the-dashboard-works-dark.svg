@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1221" viewBox="0 0 800 1221" role="img" aria-labelledby="title description" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif">
+<title id="title">How a question waits on the dashboard</title>
+<desc id="description">A question of the agent&#x27;s waits in the work queue, is shown on the dashboard, and is answered by a message that quotes it, in eight numbered steps.</desc>
+<rect x="234" y="79" width="303" height="1140" rx="20" fill="#12181c" stroke="#6e7d77" stroke-width="2"/>
+<path d="M32.5,259 L239,259" fill="none" stroke="#a6cdb8" stroke-width="3"/>
+<path d="M254,259 L239,251 L239,267 z" fill="#a6cdb8"/>
+<path d="M767.5,351 L524,351" fill="none" stroke="#a6cdb8" stroke-width="3"/>
+<path d="M509,351 L524,359 L524,343 z" fill="#a6cdb8"/>
+<path d="M492.5,461 L285,461" fill="none" stroke="#a6cdb8" stroke-width="3"/>
+<path d="M270,461 L285,469 L285,453 z" fill="#a6cdb8"/>
+<path d="M497.5,514 L533,514" fill="none" stroke="#a6cdb8" stroke-width="3"/>
+<path d="M548,514 L533,506 L533,522 z" fill="#a6cdb8"/>
+<path d="M767.5,877 L524,877" fill="none" stroke="#a6cdb8" stroke-width="3"/>
+<path d="M509,877 L524,885 L524,869 z" fill="#a6cdb8"/>
+<path d="M492.5,1011 L285,1011" fill="none" stroke="#a6cdb8" stroke-width="3"/>
+<path d="M270,1011 L285,1019 L285,1003 z" fill="#a6cdb8"/>
+<path d="M492.5,1111 L47.5,1111" fill="none" stroke="#a6cdb8" stroke-width="3"/>
+<path d="M32.5,1111 L47.5,1119 L47.5,1103 z" fill="#a6cdb8"/>
+<path d="M32.5,1187 L239,1187" fill="none" stroke="#a6cdb8" stroke-width="3"/>
+<path d="M254,1187 L239,1179 L239,1195 z" fill="#a6cdb8"/>
+<rect x="27.5" y="163" width="5" height="1040" rx="2" fill="#84cc16" stroke="none" stroke-width="2"/>
+<rect x="254" y="201" width="16" height="1002" rx="2" fill="#818cf8" stroke="none" stroke-width="2"/>
+<rect x="767.5" y="163" width="5" height="730" rx="2" fill="#5b8a75" stroke="none" stroke-width="2"/>
+<rect x="492.5" y="393" width="5" height="137" rx="2" fill="#d97706" stroke="none" stroke-width="2"/>
+<rect x="492.5" y="919" width="5" height="208" rx="2" fill="#d97706" stroke="none" stroke-width="2"/>
+<text x="2" y="34" text-anchor="start"><tspan font-size="34" fill="#e6ece9" font-weight="700">How a question waits on the dashboard</tspan></text>
+<rect x="2" y="79" width="219" height="84" rx="14" fill="#1f2e0d" stroke="#84cc16" stroke-width="2"/>
+<text x="18" y="114" text-anchor="start"><tspan font-size="30" fill="#d9f99d" font-weight="700">Claude Code</tspan></text>
+<text x="18" y="146" text-anchor="start"><tspan font-size="25" fill="#d9f99d">agent harness</tspan></text>
+<rect x="548" y="79" width="250" height="84" rx="14" fill="#14241c" stroke="#5b8a75" stroke-width="2"/>
+<text x="564" y="114" text-anchor="start"><tspan font-size="30" fill="#c3d9cd" font-weight="700">App</tspan></text>
+<text x="564" y="146" text-anchor="start"><tspan font-size="25" fill="#c3d9cd">web page</tspan></text>
+<rect x="248" y="117" width="275" height="84" rx="14" fill="#1e2148" stroke="#818cf8" stroke-width="2"/>
+<text x="264" y="152" text-anchor="start"><tspan font-size="30" fill="#c7d2fe" font-weight="700">Work queue</tspan></text>
+<path d="M265,169 v12 a8,4 0 0 0 16,0 v-12 a8,4 0 0 0 -16,0 a8,4 0 0 0 16,0" fill="none" stroke="#c7d2fe" stroke-width="2"/>
+<text x="289" y="184" text-anchor="start"><tspan font-size="25" fill="#c7d2fe">work_queue.json</tspan></text>
+<rect x="44.5" y="198" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>
+<text x="64.5" y="227" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">1</tspan></text>
+<text x="92.5" y="211" text-anchor="start"><tspan font-size="25" fill="#e6ece9">adds</tspan></text>
+<text x="92.5" y="243" text-anchor="start"><tspan font-size="25" fill="#e6ece9">a question</tspan></text>
+<rect x="314" y="309" width="195" height="84" rx="14" fill="#35260b" stroke="#d97706" stroke-width="2"/>
+<text x="330" y="344" text-anchor="start"><tspan font-size="30" fill="#fde68a" font-weight="700">Dashboard</tspan></text>
+<text x="330" y="376" text-anchor="start"><tspan font-size="25" fill="#fde68a">set of panels</tspan></text>
+<rect x="549" y="290" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>
+<text x="569" y="319" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">2</tspan></text>
+<text x="597" y="303" text-anchor="start"><tspan font-size="25" fill="#e6ece9">loads</tspan></text>
+<text x="597" y="335" text-anchor="start"><tspan font-size="25" fill="#e6ece9">the panels</tspan></text>
+<rect x="284" y="412" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>
+<text x="304" y="441" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">3</tspan></text>
+<text x="332" y="441" text-anchor="start"><tspan font-size="25" fill="#e6ece9">reads it</tspan></text>
+<rect x="548" y="455" width="250" height="118" rx="12" fill="#1f2825" stroke="#6e7d77" stroke-width="2"/>
+<text x="562" y="491" text-anchor="start"><tspan font-size="25" fill="#e6ece9" font-weight="700">Work queue</tspan></text>
+<text x="562" y="523" text-anchor="start"><tspan font-size="25" fill="#e6ece9">Which night suits</tspan></text>
+<text x="562" y="555" text-anchor="start"><tspan font-size="25" fill="#e6ece9">dinner with Nina?</tspan></text>
+<text x="484.5" y="523" text-anchor="end"><tspan font-size="25" fill="#e6ece9">returns it</tspan></text>
+<rect x="548" y="657" width="250" height="118" rx="12" fill="#1f2825" stroke="#6e7d77" stroke-width="2"/>
+<rect x="562" y="670" width="4" height="60" rx="2" fill="#a6cdb8" stroke="none" stroke-width="2"/>
+<text x="576" y="693" text-anchor="start"><tspan font-size="25" fill="#e6ece9">Which night suits</tspan></text>
+<text x="576" y="725" text-anchor="start"><tspan font-size="25" fill="#e6ece9">dinner with Nina?</tspan></text>
+<text x="562" y="757" text-anchor="start"><tspan font-size="25" fill="#e6ece9">Thursday at 19:30</tspan></text>
+<path d="M570,573 L570,642" fill="none" stroke="#a6cdb8" stroke-width="3"/>
+<path d="M570,657 L562,642 L578,642 z" fill="#a6cdb8"/>
+<rect x="550" y="595" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>
+<text x="570" y="624" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">4</tspan></text>
+<text x="598" y="624" text-anchor="start"><tspan font-size="25" fill="#e6ece9">quotes it</tspan></text>
+<rect x="334" y="835" width="175" height="84" rx="14" fill="#35260b" stroke="#d97706" stroke-width="2"/>
+<text x="350" y="870" text-anchor="start"><tspan font-size="30" fill="#fde68a" font-weight="700">Chat turn</tspan></text>
+<text x="350" y="902" text-anchor="start"><tspan font-size="25" fill="#fde68a">function</tspan></text>
+<rect x="549" y="816" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>
+<text x="569" y="845" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">5</tspan></text>
+<text x="597" y="829" text-anchor="start"><tspan font-size="25" fill="#e6ece9">sends</tspan></text>
+<text x="597" y="861" text-anchor="start"><tspan font-size="25" fill="#e6ece9">the answer</tspan></text>
+<text x="284" y="624" text-anchor="start"><tspan font-size="25" fill="#c7d2fe">waits for you</tspan></text>
+<rect x="284" y="950" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>
+<text x="304" y="979" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">6</tspan></text>
+<text x="332" y="963" text-anchor="start"><tspan font-size="25" fill="#e6ece9">marks it</tspan></text>
+<text x="332" y="995" text-anchor="start"><tspan font-size="25" fill="#e6ece9">answered</tspan></text>
+<rect x="284" y="1050" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>
+<text x="304" y="1079" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">7</tspan></text>
+<text x="332" y="1063" text-anchor="start"><tspan font-size="25" fill="#e6ece9">starts</tspan></text>
+<text x="332" y="1095" text-anchor="start"><tspan font-size="25" fill="#e6ece9">Claude Code</tspan></text>
+<rect x="44.5" y="1138" width="40" height="40" rx="20" fill="#a6cdb8" stroke="none" stroke-width="2"/>
+<text x="64.5" y="1167" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">8</tspan></text>
+<text x="92.5" y="1167" text-anchor="start"><tspan font-size="25" fill="#e6ece9">settles it</tspan></text>
+<rect x="301" y="58" width="169" height="42" rx="21" fill="#9eaca6" stroke="none" stroke-width="2"/>
+<text x="385.5" y="88" text-anchor="middle"><tspan font-size="25" fill="#0e1f17" font-weight="700">Theophilus</tspan></text>
+</svg>

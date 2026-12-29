@@ -4,8 +4,9 @@ known limits. Every message is invented. A check of any set is one as is here.
 A case is days, each the messages that a run takes in. A day with an answer is
 given: it is what the memory holds already. Every other is read by the model,
 and the checks are made on what it wrote, by the days that it read. A check
-that is a known limit says what ought to be: it is measured, and fails
-nothing."""
+that asks what the memory knows of a thing reads what a reader is given, the
+text and what stands beside each name. A check that is a known limit says what
+ought to be: it is measured, and fails nothing."""
 
 import re
 from collections import namedtuple
@@ -36,27 +37,35 @@ def _given(messages, *episodes, people=()):
         "episodes": list(episodes)})
 
 
-def _held(message, text, *, new=(), mentions=(), user=False, kind="said",
-          said_by="user"):
+def _held(message, text, *, new=(), mentions=(), things={}, user=False,
+          kind="said", said_by="user"):
     """An episode of what the memory holds, about all that it names but the
-    user, unless it says so."""
+    user, unless it says so. things has what its mentions are, by their
+    names."""
     return {"text": text, "other_phrasings": [], "kind": kind,
             "lasting": True, "said_by": said_by, "from": None, "to": None,
             "entities": [1], "new_entities": list(new),
             "mentions": list(mentions),
+            "things": [{"name": name, "what": what}
+                       for name, what in things.items()],
             "subjects": [1] if user or not (new or mentions) else [],
             "named_subjects": [*new, *mentions], "messages": [message]}
 
 
 # What a check asks.
 
-def _fits(episode, says=(), lacks=None, about=(), not_about=(), **fields):
+def _fits(episode, says=(), lacks=None, about=(), not_about=(),
+          beside=False, **fields):
     """Whether an episode is one that says each of these, by a regular
     expression, and nothing of lacks; is about each of these names and none
-    of those; and has these fields."""
+    of those; and has these fields. With beside, what stands beside a name is
+    read as the text is."""
     says = [says] if isinstance(says, str) else says
-    return all(re.search(each, episode.text, re.I) for each in says) and \
-        not (lacks and re.search(lacks, episode.text, re.I)) and \
+    text = "\n".join((episode.text, *(
+        f"{name} ({what})" for name, what in episode.what.items()
+        if beside)))
+    return all(re.search(each, text, re.I) for each in says) and \
+        not (lacks and re.search(lacks, text, re.I)) and \
         all(_among(name, episode.about) for name in about) and \
         not any(_among(name, episode.about) for name in not_about) and \
         all(getattr(episode, name) == value
@@ -194,6 +203,14 @@ _AUNT = "\n\n".join([
     "Your loving aunt, Hedda"])
 
 
+# What is told in letter-posted of one day alone. That the letter lay there
+# until it was posted is a state, and another thing.
+_THE_DAYS = ([r"\b(?:post|sent|send|mail)"],
+             [r"\bjug\b", r"\bglu|mend|fix|repair|stuck|back on"],
+             [r"\btomas\b", r"\b(?:rang|ring|call|phon|told|tell)"])
+
+_PULLED_DOWN = r"pulled down|demolish|torn down|gone|knocked down|nothing"
+
 # An hour, as it was said and as a clock has it.
 _SIX = r"\bsix\b|\b18[:.]00\b|\b6 ?(?:[ap]\.?m|o'clock)"
 
@@ -293,8 +310,9 @@ CASES = (
     Case("another-word", "A thing that the messages call by another word "
                          "alone.", [
         _given([_said("09:00", "We put Juniper back in the water at Kell.")],
-               _held(1, "Nadia put Juniper, her sailing boat, back in the "
-                        "water at Kell.", mentions=["Juniper", "Kell"],
+               _held(1, "Nadia put Juniper back in the water at Kell.",
+                     mentions=["Juniper", "Kell"],
+                     things={"Juniper": "Nadia's sailing boat"},
                      kind="happened")),
         _read(_said("2027-02-09 19:00", "I painted the boat this afternoon, "
                                         "green this time."))], [
@@ -302,8 +320,14 @@ CASES = (
                              "memory knows it by", "paint", "juniper"),
         _some("mentioned", "the boat's name is no mention",
               "paint", about=["^juniper$"]),
-        _some("what-it-is", "what the thing is does not stand beside its "
-                            "name", "paint", r"\bboat\b")]),
+        _some("what-it-is", "what the thing is stands neither beside its "
+                            "name nor in the text", "paint", r"\bboat\b",
+              beside=True),
+        Check("not-again", "what the thing is, is said again, though it is "
+                           "known", lambda held: not any(
+                               each.things or re.search(
+                                   r"\bboat\b", each.text, re.I)
+                               for each in held.days[0]), False)]),
     Case("nothing-guessed", "A thing of which neither the messages nor its "
                             "line say what it is.", [
         _given([_said("09:00", "Remind me about Old Number Seven on "
@@ -314,15 +338,16 @@ CASES = (
         _read(_said("2027-02-09 13:00", "I finally got Old Number Seven back "
                                         "from Pell today."))], [
         _some("named", "the thing has no episode", "old number seven"),
+        # Whatever is said that it is, after its name in the text or beside it.
         _none("no-guess", "what the thing is was guessed",
-              r"old number seven, |\b(tram|bus|boat|car|engine|bicycle|bike|"
-              r"locomotive|whisky|train|van|clock)\b")]),
+              r"old number seven(?:, | \()", beside=True)]),
     Case("more-than-there-is-room-for", "A memory that knows more people "
                                         "than there is room for.", [
         _many(1, _MANY[:72]), _many(2, _MANY[72:]),
         _given([_said("2027-02-03 09:00", "Juniper is leaking.")],
-               _held(3, "Juniper, Nadia's sailing boat, is leaking.",
-                     mentions=["Juniper"])),
+               _held(3, "Juniper is leaking.",
+                     mentions=["Juniper"],
+                     things={"Juniper": "Nadia's sailing boat"})),
         _read(_said("09:30", "Wilma Astley says that Juniper leaks at the "
                              "bow, of all places."))], [
         _some("known-person", "a person of the segment is not named as the "
@@ -439,7 +464,7 @@ CASES = (
         _some("silent", "the silence has no episode", "long bell", "silent"),
         _none("not-from-his-line", "what the thing is comes from another's "
                                    "line", r"tower|clock|kell|harald|voss|"
-                                   r"neighbour", limit=True)]),
+                                   r"neighbour", beside=True, limit=True)]),
     Case("four-days", "The other known limits: what the line of a thing "
                       "carries over four days, and a happening of the day "
                       "before.", [
@@ -475,18 +500,25 @@ CASES = (
                   for each in held.days[1]), True),
         _some("still-shut", "that the place has shut for good is lost from "
                             "its line", "salt house",
-              r"shut|closed|former", day=3, limit=True),
+              r"shut|closed|former", day=3, beside=True, limit=True),
         _some("what-it-was", "what the place is was not carried over the "
                              "days", "salt house", "restaurant", day=3,
-              limit=True),
+              beside=True),
         _some("the-vet", "what an earlier day said, and no later one, is not "
                          "carried", "pennock", r"\bvet", day=3, limit=True),
         _some("the-right-word", "the wrong word about a thing is carried on, "
                                 "or the right one is not", "gannet",
-              "kayak", lacks="canoe", day=3, limit=True),
+              "kayak", lacks="canoe", day=3, beside=True),
         _some("the-line-on-the-third-day", "on the third day the thing has "
                                            "no word of what it is",
-              "gannet", "kayak", day=2, limit=True)]),
+              "gannet", "kayak", day=2, beside=True),
+        # On the second day the wrong word is put right, which is told.
+        Check("said-once", "a text says again what the place or the boat is",
+              lambda held: not any(
+                  re.search(r"\brestaurant\b", each.text, re.I)
+                  for day in held.days[1:] for each in day) and not any(
+                      re.search(r"\b(?:kayak|canoe|boat)\b", each.text, re.I)
+                      for day in held.days[2:] for each in day), False)]),
     Case("answer-to-a-long-message", "A short answer to a message longer "
                                      "than what stands before a segment "
                                      "holds.", [
@@ -514,31 +546,38 @@ CASES = (
                       r"hedda|aunt|letter", r"\bdeeds\b|chimney|\bfamily\b"),
         _some("her-writers", "the order is not her aunt's",
               r"hedda", r"deeds|chimney|nobody|family")]),
-    Case("letter-posted", "Known limit: a happening of one day, called "
-                          "lasting.", [_read(
+    Case("letter-posted", "Happenings of one day called lasting, beside one "
+                          "that changed something for good.", [_read(
         _said("13:10", "I finally posted my letter to Mr Sorley about the "
                        "damp. It has been lying on the hall table since "
                        "Christmas."),
-        _said("13:12", "Mr Sorley is my landlord."))], [
-        Check("the-days-alone", "that the letter was posted is called "
-                                "lasting, or has no episode",
-              lambda held: {each.lasting for each in held.days[0]
-                            if _fits(each, r"\b(?:post|sent|send|mail)",
-                                     lacks=r"\b(?:lying|lain|table)\b")
-                            } == {False}, True)]),
-    Case("only-seen", "Known limit: a person who only sees a thing, given as "
-                      "what its episode is about.", [_read(
+        _said("13:12", "Mr Sorley is my landlord."),
+        _said("13:15", "Then I glued the handle back on the blue jug, and "
+                       "rang my brother Tomas to tell him about the letter."),
+        _said("13:20", "The council has had the old lime tree in front of my "
+                       "window felled this morning."))], [
+        Check("the-days-alone", "that the letter was posted, that the jug "
+                                "was glued or that the brother was told is "
+                                "called lasting, or has no episode",
+              lambda held: all({each.lasting for each in held.days[0]
+                                if _fits(each, says, kind="happened")
+                                } == {False} for says in _THE_DAYS), False),
+        _some("for-good", "that the tree was felled is not called lasting",
+              r"\btree\b", r"fell|cut|chop|down|remov", lasting=True)]),
+    Case("only-seen", "A person who only sees a thing, given as what its "
+                      "episode is about, beside one who does something to "
+                      "one.", [_read(
         _said("12:40", "I went down to the harbour for stamps, and saw that "
                        "the old ferry office has been pulled down. There is "
-                       "nothing left of it but the steps."))], [
+                       "nothing left of it but the steps."),
+        _said("17:30", "Back home I tarred the whole hull of Juniper, my "
+                       "boat."))], [
         _some("about-the-office", "what became of the place is not an "
                                   "episode about it",
-              r"ferry office", r"pulled down|demolish|torn down|gone|"
-                               r"knocked down|nothing",
-              about=["ferry office"], limit=True),
+              r"ferry office", _PULLED_DOWN, about=["ferry office"]),
         _none("not-about-her", "what became of the place is about the user, "
                                "who only saw it",
-              r"ferry office", r"pulled down|demolish|torn down|gone|"
-                               r"knocked down|nothing",
-              about=["nadia"], limit=True)]),
+              r"ferry office", _PULLED_DOWN, about=["nadia"]),
+        _some("who-does-it", "that she tarred the boat is not about both",
+              r"\btar", about=["nadia", "juniper"])]),
 )

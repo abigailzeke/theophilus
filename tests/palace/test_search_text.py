@@ -30,6 +30,7 @@ from support import (
     SLOW_WORDS,
     begun,
     joined,
+    named,
     person,
     record,
     said,
@@ -1159,7 +1160,7 @@ def test_an_episode_is_a_row_with_its_day_and_what_it_mentions(memory,
     told(database, "The user slept.")
     row = {"id": "episode:1", "day": "2026-12-06", "said_by": "agent",
            "text": "The user took the ferry.",
-           "mentions": ["the Petrel", "Lisbon"], "cut": False,
+           "mentions": named("the Petrel", "Lisbon"), "cut": False,
            "beginning": False, "stale": False}
     for words in ("ferries", "PETREL", "the-petrel", "lisbon ferry"):
         assert memory.search_text(words) == {"rows": [row], "next": None}
@@ -1183,7 +1184,7 @@ def test_an_episode_is_found_by_a_mention_that_its_text_does_not_hold(
     for word in words:
         [row] = memory.search_text(word)["rows"]
         assert (row["id"], row["mentions"]) == ("episode:1",
-                                                ["Oslo", mention])
+                                                named("Oslo", mention))
 
 
 def test_an_episode_in_a_script_without_spaces_is_found_by_its_words(
@@ -1211,6 +1212,51 @@ def test_no_word_is_found_that_begins_in_one_name_and_ends_in_the_next(
     told(database, text, mentions=mentions)
     assert memory.search_text(across)["rows"] == []
     assert len(memory.search_text(within)["rows"]) == 1
+
+
+def test_an_episode_is_found_by_what_it_said_that_a_thing_is(memory,
+                                                             database):
+    """And no other is that only names it, though its row says the same. In a
+    script without spaces a character of the words finds it."""
+    record(memory, "a", "b")
+    told(database, "Ines took the Petrel.", mentions=("Oslo", "the Petrel"),
+         things={"the Petrel": "an old ferry"})
+    told(database, "The Petrel was late.", messages=(2,),
+         mentions=("the Petrel", "Rex"), things={"Rex": MET_AT_TOKYO})
+    for word, id in (("ferries", "episode:1"), ("OLD ferry", "episode:1"),
+                     (TOKYO, "episode:2"), ("\u99c5", "episode:2")):
+        [row] = memory.search_text(word)["rows"]
+        assert (row["id"], row["beginning"]) == (id, False)
+        assert ("the Petrel", "an old ferry") in [
+            (each["name"], each["what"]) for each in row["mentions"]]
+
+
+@pytest.mark.parametrize("mentions, things, across, within", [
+    (["the Petrel", "Rex"], {"the Petrel": "ferry line"}, "petrel-ferry",
+     "ferry-line"),
+    (["the Petrel", "Rex"], {"the Petrel": "ferry"}, "ferry-rex",
+     "the-petrel"),
+    (["\u6771", "\u5927\u962a"], {"\u6771": "\u4eac\u90fd"}, TOKYO, KYOTO),
+    (["\u5927\u962a", "\u4eac"], {"\u5927\u962a": "\u65e5\u6771"}, TOKYO,
+     "\u65e5\u6771")])
+def test_no_word_begins_in_a_name_and_ends_in_what_it_is_nor_the_other_way(
+        memory, database, mentions, things, across, within):
+    record(memory, "a")
+    told(database, "They met.", mentions=mentions, things=things)
+    assert memory.search_text(across)["rows"] == []
+    assert len(memory.search_text(within)["rows"]) == 1
+
+
+def test_an_event_is_found_by_what_its_episodes_said_that_a_thing_is(
+        memory, database):
+    record(memory, "a", "b")
+    told(database, mentions=("the Petrel",),
+         things={"the Petrel": "a ferry"})
+    told(database, messages=(2,), mentions=("the Petrel",))
+    joined(database, "episode:1", "episode:2", text="The Petrel was late.")
+    [row] = memory.search_text("ferry")["rows"]
+    assert (row["id"], row["beginning"]) == ("event:1", True)
+    assert row["mentions"] == named(("the Petrel", "a ferry"))
 
 
 def test_the_best_episode_is_first_and_the_newest_among_equals(memory,
@@ -1284,21 +1330,25 @@ def test_the_kinds_narrow_a_search_to_its_episodes(memory, database):
 
 
 def test_the_largest_match_there_can_be_is_given_whole(memory, database):
-    """With twelve names of two hundred characters, each written with two."""
+    """With twelve names of two hundred characters, and beside each what it is
+    in a hundred, each written with two."""
     for sender in ("user", "agent"):
         memory.record_message(**said(sender, "a", sender=sender,
                                      name="\x01" * 200))
     person(database, '"' * 200)
     names = [f"{place:02}" + '"' * 198 for place in range(12)]
+    things = dict.fromkeys(names, "\\" * 100)
     for _ in range(12):
-        told(database, "harbour " + "\\" * 492, about=(), mentions=names)
+        told(database, "harbour " + "\\" * 492, about=(), mentions=names,
+             things=things)
     pages = _pages(memory, "harbour")
-    assert [len(page["rows"]) for page in pages] == [5, 5, 2]
-    assert size_of(pages[0]) > 28_000
+    assert [len(page["rows"]) for page in pages] == [3, 3, 3, 3]
+    assert size_of(pages[0]) > 25_000
     for page in pages:
         assert size_of(page) <= limits.RESULT
         for row in page["rows"]:
-            assert row["mentions"] == names and row["cut"] is False
+            assert row["mentions"] == named(*things.items())
+            assert row["cut"] is False
             assert len(row["text"]) == 500
 
 
@@ -1324,7 +1374,7 @@ def test_a_price_that_was_put_right_finds_its_event_and_is_not_given(
            text="The boat cost Ines \xa3850.")
     row = {"id": "event:1", "day": "2026-12-08", "said_by": None,
            "text": "The boat cost Ines \xa3850.",
-           "mentions": ["the boat", "the Petrel"], "cut": False,
+           "mentions": named("the boat", "the Petrel"), "cut": False,
            "beginning": False, "stale": False}
     kinds = ["event", "episode"]
     for words, beginning in (("850", False), ("boats", False), ("600", True),
@@ -1465,14 +1515,19 @@ def test_the_events_are_given_once_over_the_pages(memory, database):
 
 
 def test_the_largest_match_of_an_event_is_given_whole(memory, database):
-    """With thirty of its names, each of two hundred characters."""
+    """With thirty of its names, each of two hundred characters, and what each
+    is in a hundred."""
     record(memory, "a")
-    joined(database, *(told(database, '"' * 500, mentions=[
-        f"{part}{place}" + '"' * 198 for place in range(9)])
-        for part in range(4)), text="harbour " + "\\" * 992)
-    [row] = memory.search_text("harbour")["rows"]
-    assert len(row["mentions"]) == 30
-    assert row["mentions"][-1].startswith("38")
+    names = [[f"{part}{place}" + '"' * 198 for place in range(9)]
+             for part in range(4)]
+    joined(database, *(told(database, '"' * 500, mentions=each,
+                            things=dict.fromkeys(each, '"' * 100))
+                       for each in names), text="harbour " + "\\" * 992)
+    page = memory.search_text("harbour")
+    [row] = page["rows"]
+    assert row["mentions"] == named(*(
+        (name, '"' * 100) for name in sum(names, [])[-30:]))
+    assert 20_000 < size_of(page) <= limits.RESULT
     assert (len(row["text"]), row["cut"]) == (800, True)
 
 

@@ -8,7 +8,15 @@ import pytest
 
 from palace.core import cursors
 from palace.core.failures import Failure
-from support import pages_of, person, record, said, size_of, told
+from support import (
+    named,
+    pages_of,
+    person,
+    record,
+    said,
+    size_of,
+    told,
+)
 
 
 def _refused(call, **given):
@@ -51,7 +59,7 @@ def test_an_episode_is_given_with_the_messages_it_came_from(agent, memory,
         "sender": "user", "name": "Ines", "text": each["text"],
         "cut": False, "attachments": each.get("attachments", [])}
         for each in (given[0], given[2])], "next": None}}
-    assert held["episode"]["mentions"] == ["the Petrel"]
+    assert held["episode"]["mentions"] == named("the Petrel")
 
 
 @pytest.mark.parametrize("length, cut", [(8_000, False), (8_001, True),
@@ -107,25 +115,51 @@ def test_a_page_ends_before_the_message_that_would_pass_the_limit(
 def test_the_largest_episode_has_room_for_the_largest_message(memory,
                                                               database):
     """Of twelve names, the two parties' written with six characters for each
-    one, beside messages whose names and attachments are all written so."""
+    one, beside messages whose names and attachments are all written so. What
+    the things are is then given by its beginning, with a mark that says so,
+    and never as not known."""
     largest = [{"name": "\x01" * 255, "media_type": "\x01" * 100}] * 10
-    for place in range(6):
+    # All six from one sender, so that they leave the same room.
+    for place in range(7):
         memory.record_message(**said(
             str(place), "\x01" * 9_000, name="\x01" * 200,
-            sender=("user", "agent")[place % 2], attachments=largest))
+            sender="agent" if place < 6 else "user", attachments=largest))
     people = [person(database, f"{place}" + '"' * 199) for place in range(10)]
     for mentions in (0, 5, 10):
+        names = [f"{mentions:02}{place}" + "\\" * 197
+                 for place in range(mentions)]
         id = told(database, '"' * 500, messages=range(1, 7), about=(
-            1, 2, *people[:10 - mentions]), mentions=[
-                f"{place}" + "\\" * 199 for place in range(mentions)],
+            1, 2, *people[:10 - mentions]), mentions=names,
+            things=dict.fromkeys(names, '"' * 100),
             told_from="2026-12-07T10:00", told_to="2026-12-07T11:00")
         pages = _pages(memory, id)
+        given = {each["what"] for each in pages[0]["episode"]["mentions"]}
+        if mentions == 10:
+            [what] = given
+            assert what[-1] == "\u2026" and {*what[:-1]} == {'"'}
+            assert 30 < len(what) < 100
+        else:
+            assert given == ({'"' * 100} if mentions else set())
         assert len(pages) == 6
         assert [row["id"] for row in _messages(pages)] == [
             f"message:{place}" for place in range(1, 7)]
         for page in pages:
             [row] = page["messages"]["rows"]
             assert row["text"] and row["cut"] and size_of(page) > 31_900
+
+
+def test_what_a_thing_is_is_given_whole_beside_every_other_message(
+        memory, database):
+    """And in the same episode's row wherever else it is given."""
+    largest = [{"name": "\x01" * 255, "media_type": "\x01" * 100}] * 9
+    memory.record_message(**said("a", "\x01" * 9_000, attachments=largest))
+    names = [f"{place}" + '"' * 199 for place in range(10)]
+    told(database, '"' * 500, mentions=names,
+         things=dict.fromkeys(names, '"' * 100))
+    [page] = _pages(memory)
+    assert page["episode"] == memory.list_episodes()["rows"][0]
+    assert page["episode"]["mentions"] == named(*(
+        (name, '"' * 100) for name in names))
 
 
 def test_a_message_that_just_fits_beside_the_episode_is_given_whole(

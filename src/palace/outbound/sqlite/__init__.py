@@ -42,6 +42,7 @@ from palace.ports.db import (
     Aside,
     At,
     Attachment,
+    BesideNone,
     Covered,
     Database,
     DayStart,
@@ -65,9 +66,13 @@ from palace.ports.db import (
     Person,
     Place,
     Profile,
+    RefusedEpisode,
+    RefusedJoin,
+    Refusal,
     Relationship,
     Run,
     RunFailure,
+    SaidToBe,
     StorageUnavailable,
     Stored,
     Unit,
@@ -102,14 +107,34 @@ _OF_A_RUN = {
         "id", "task", "state", "requested_by", "requested_at",
         "requested_offset", "through", "after", "started_at",
         "started_offset", "ended_at", "ended_offset", "provider", "model",
-        "last_model", "usage", "total", "unanswered", "function",
-        "at_message", "at_part", "at_call", "count", "counted_by",
-        "failure", "failure_message",
+        "last_model", "usage", "total", "unanswered", "not_valid",
+        "leaves_aside", "waited", "function", "at_message",
+        "at_part", "at_call", "count", "counted_by", "failure",
+        "failure_message",
         "day_start_hour", "day_start_set_by")},
     "until_at": "failure_until", "until_offset": "failure_until_offset",
     "begins_after": _BEGINS_AFTER,
+    "answered": "(SELECT json_group_array(function) FROM functions_answered "
+                "WHERE run = runs.id)",
     "done": "(SELECT count(*) FROM steps WHERE run = runs.id)"}
 _RUN = f"SELECT {', '.join(_OF_A_RUN.values())} FROM runs"
+
+# A step, whole, by what _stored makes of it.
+_STEP = ("steps.run, function, first_message, last_message, part, cut_by, "
+         "answer, call, steps.id")
+
+# What is set aside, with the last step that was about it.
+_ASIDE = """SELECT message, part, cut_by, tries, provider, model, late,
+                not_taken, (SELECT max(id) FROM steps
+                    WHERE first_message = message
+                        AND part IS set_aside.part AND answer = 'null')
+            FROM set_aside"""
+
+# That a version of a moment, given, is the moment as it is now: the two are
+# one where the words, the note and the message are.
+_AS_IT_IS_NOW = """moment = moments.id AND given.what = moments.what
+                        AND given.note = moments.note
+                        AND given.last_message = moments.last_message"""
 
 # What a record's own clock showed, in the form _local gives.
 _LOCAL = "strftime('%Y-%m-%dT%H:%M:%f', time, utc_offset || ' minutes')"
@@ -165,6 +190,17 @@ _NAMED = """SELECT 1 FROM episode_entities
 _NAMED_IN_IT = f"""SELECT 1 FROM event_episodes
                     JOIN episode_entities USING (episode)
                     WHERE {_OF_ITS_OWN}"""
+
+
+def _said_to_be(name: str, columns: str = "what",
+                within: str = "TRUE") -> str:
+    """What the last episode to say it says that the thing of a name is, as
+    alike has the name, of those within the bounds. It is looked for among the
+    rows that say it alone, in the order of the log."""
+    return f"""SELECT {columns} FROM episode_mentions AS said
+                WHERE said.alike = {name} AND said.what IS NOT NULL
+                    AND {within}
+                ORDER BY said.message DESC, said.episode DESC LIMIT 1"""
 
 
 class SqliteDatabase(Database):
@@ -406,11 +442,36 @@ class SqliteUnit(Unit):
             f"version <= ? ORDER BY version DESC LIMIT ? OFFSET ?", number,
             newest, most, skip)
 
-    def moments_kept(self, after: int, through: int) -> list[Moment]:
+    def open_moments(self, through: int) -> list[Moment]:
         return self._moments(
-            f"SELECT {_CURRENT_MOMENT} FROM moments WHERE last_message > ? "
-            f"AND last_message <= ? ORDER BY last_message, id", after,
-            through)
+            f"""SELECT {_CURRENT_MOMENT} FROM moments
+            WHERE last_message <= ?
+                AND NOT EXISTS (SELECT 1 FROM moment_episodes
+                    WHERE moment = moments.id
+                        AND version = moments.version)
+                AND NOT EXISTS (SELECT 1 FROM moments_given
+                    JOIN moment_versions AS given USING (moment, version)
+                    WHERE {_AS_IT_IS_NOW})
+            ORDER BY last_message, id""", through)
+
+    def give_moment(self, number: int, version: int) -> None:
+        self._execute("INSERT INTO moments_given (moment, version) "
+                      "VALUES (?, ?)", (number, version))
+        self._execute("DELETE FROM refused_moments WHERE moment = ?",
+                      (number,))
+
+    def refuse_moment(self, run: int, number: int, version: int) -> None:
+        self._refuse("refused_moments", run,
+                     {"moment": number, "version": version})
+
+    def refused_moments(self) -> dict[int, Refusal]:
+        # Of versions that are one the last that was refused comes last.
+        return {number: Refusal(*refusal) for number, *refusal in
+                self._execute(f"""SELECT id, run, tries, provider, model
+            FROM refused_moments
+                JOIN moment_versions AS given USING (moment, version)
+                JOIN moments ON {_AS_IT_IS_NOW}
+            ORDER BY id, given.version""")}
 
     def link_moment(self, number: int, version: int,
                     episodes: Collection[int]) -> None:
@@ -473,12 +534,13 @@ class SqliteUnit(Unit):
         return [Person(_entity(row), None if last is None else
                        Place(message, last))
                 for *row, message, last in self._execute(
-                    f"""SELECT {_ENTITY}, first_message, episode
-            FROM entity_profiles LEFT JOIN (
-                SELECT entity, first_message, episode, row_number() OVER (
-                    PARTITION BY entity ORDER BY {_LAST_FIRST}) AS place
-                FROM episode_entities JOIN episodes ON episodes.id = episode)
-                ON entity = id AND place = 1
+                    f"""SELECT {_ENTITY}, message, episode
+            FROM entity_profiles LEFT JOIN episode_entities AS latest
+                ON latest.entity = id AND latest.episode = (
+                    SELECT episode FROM episode_entities AS every
+                        INDEXED BY episode_entities_in_the_log
+                    WHERE every.entity = id
+                    ORDER BY every.message DESC, every.episode DESC LIMIT 1)
             ORDER BY id""")]
 
     def add_relationship(self, one: int, other: int, line: str,
@@ -545,12 +607,10 @@ class SqliteUnit(Unit):
         return self._execute("SELECT max(through) FROM runs WHERE state = "
                              "'completed'").fetchone()[0]
 
-    def completed(self, through: int) -> list[Run]:
-        return [_run(row) for row in self._execute(
-            f"{_RUN} WHERE state = 'completed' AND through = ? ORDER BY id",
-            (through,))]
-
     def choose(self, run: int, provider: str, model: str | None) -> None:
+        self._execute("DELETE FROM functions_answered WHERE run IN (SELECT id "
+                      "FROM runs WHERE id = ? AND (provider, model) IS NOT "
+                      "(?, ?))", (run, provider, model))
         self._execute("UPDATE runs SET provider = ?, model = ? WHERE id = ?",
                       (provider, model, run))
 
@@ -565,54 +625,65 @@ class SqliteUnit(Unit):
         self._execute("UPDATE runs SET count = 0, counted_by = ? "
                       "WHERE id = ?", (release, run))
 
-    def tell_answer(self, run: int, model: str | None,
+    def tell_answer(self, run: int, function: str, model: str | None,
                     usage: Usage | None) -> None:
+        self._execute("INSERT OR IGNORE INTO functions_answered "
+                      "(run, function) VALUES (?, ?)", (run, function))
         self._execute(
-            "UPDATE runs SET unanswered = 0, answered = 1, "
+            "UPDATE runs SET unanswered = 0, not_valid = 0, "
             "last_model = coalesce(?, last_model), "
             "usage = coalesce(?, usage) WHERE id = ?",
             (model, None if usage is None else _json({
                 **asdict(usage), "resets_at": usage.resets_at.isoformat()}),
              run))
 
-    def tell_unanswered(self, run: int, was_late: bool) -> None:
-        self._execute("UPDATE runs SET unanswered = unanswered + 1 "
-                      "WHERE id = ? AND NOT (? AND answered)",
-                      (run, was_late))
+    def tell_unanswered(self, run: int, not_valid: bool) -> int:
+        return self._execute(
+            "UPDATE runs SET unanswered = unanswered + 1, "
+            "not_valid = not_valid + ? WHERE id = ? RETURNING unanswered",
+            (not_valid, run)).fetchall()[0][0]
 
-    def add_step(self, run: int, step: NewStep) -> None:
-        self._execute(
-            "INSERT INTO steps (run, function, first_message, last_message, "
-            "part, cut_by, answer, call) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (run, step.function, step.first, step.last, step.part,
-             step.cut_by, _json(step.answer), step.call))
+    def tell_waited(self, run: int) -> None:
+        self._execute("UPDATE runs SET waited = 1 WHERE id = ?", (run,))
+
+    def leave_aside(self, run: int) -> None:
+        self._execute("UPDATE runs SET leaves_aside = 1, unanswered = 0, "
+                      "not_valid = 0 WHERE id = ?", (run,))
+
+    def add_step(self, run: int, step: NewStep) -> int:
         self._execute("UPDATE runs SET count = 0 WHERE id = ?", (run,))
+        return self._execute(
+            "INSERT INTO steps (run, function, first_message, last_message, "
+            "part, cut_by, answer, call) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "RETURNING id",
+            (run, step.function, step.first, step.last, step.part,
+             step.cut_by, _json(step.answer), step.call)).fetchall()[0][0]
 
     def covered(self, run: int, function: str) -> list[Covered]:
-        return [Covered(*held, read != "null", bool(late))
-                for *held, read, late in self._execute(
+        return [Covered(*held, read != "null", bool(late), number)
+                for *held, read, late, number in self._execute(
                     "SELECT run, first_message, last_message, part, cut_by, "
                     "substr(answer, 1, 4), (SELECT late FROM set_aside "
-                    "WHERE message = first_message AND part IS steps.part) "
+                    "WHERE message = first_message AND part IS steps.part), "
+                    "id "
                     f"FROM steps WHERE {_ITS_RUNS} "
                     f"AND function = :function ORDER BY id",
                     {"run": run, "function": function})]
 
     def stored(self, run: int, function: str) -> list[Stored]:
-        return [Stored(of, NewStep(function, *held, json.loads(answer), call))
-                for of, *held, answer, call in self._execute(
-                    f"SELECT run, first_message, last_message, part, cut_by, "
-                    f"answer, call FROM steps WHERE {_ITS_RUNS} "
-                    f"AND function = :function ORDER BY id",
-                    {"run": run, "function": function})]
+        return [_stored(row) for row in self._execute(
+            f"SELECT {_STEP} FROM steps WHERE {_ITS_RUNS} "
+            f"AND function = :function ORDER BY id",
+            {"run": run, "function": function})]
 
     def put_aside(self, run: int, aside: Aside) -> None:
         self.take_back(aside.message, aside.part)
         self._execute(
             "INSERT INTO set_aside (message, part, cut_by, run, tries, "
-            "provider, model, late) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "provider, model, late, not_taken) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (aside.message, aside.part, aside.cut_by, run, aside.tries,
-             aside.provider, aside.model, aside.late))
+             aside.provider, aside.model, aside.late, aside.not_taken))
 
     def refused(self, run: int) -> int:
         return self._execute(
@@ -622,19 +693,24 @@ class SqliteUnit(Unit):
     def tried_again(self, aside: Aside) -> None:
         self._execute(
             "UPDATE set_aside SET tries = ?, provider = ?, model = ?, "
-            "late = ? WHERE message = ? AND part IS ?",
+            "late = ?, not_taken = ? WHERE message = ? AND part IS ?",
             (aside.tries, aside.provider, aside.model, aside.late,
-             aside.message, aside.part))
+             aside.not_taken, aside.message, aside.part))
 
     def take_back(self, message: int, part: int | None) -> None:
         self._execute("DELETE FROM set_aside WHERE message = ? AND part IS ?",
                       (message, part))
 
+    def aside_of(self, message: int) -> list[Aside]:
+        return self._aside("message = ?", message)
+
     def left_aside(self) -> list[Aside]:
-        return [Aside(*row, bool(late)) for *row, late in self._execute(
-            "SELECT message, part, cut_by, tries, set_aside.provider, "
-            "set_aside.model, late FROM set_aside JOIN runs ON runs.id = run "
-            "WHERE state = 'completed' ORDER BY message, part")]
+        # The last completed run took in all up to there, whichever run set it
+        # aside, but for what stands before the after of the first.
+        return self._aside(
+            """run <= (SELECT max(id) FROM runs WHERE state = 'completed')
+                AND message > (SELECT ifnull(after, 0) FROM runs
+                    WHERE state = 'completed' ORDER BY id LIMIT 1)""")
 
     def end_run(self, run: int, ended: datetime, failure: RunFailure | None,
                 count: int) -> None:
@@ -667,23 +743,25 @@ class SqliteUnit(Unit):
         for message in episode.messages:
             self._execute("INSERT INTO episode_messages (episode, message) "
                           "VALUES (?, ?)", (number, message))
+        message = min(episode.messages, default=None)
         for entity, subject in episode.entities.items():
             self._execute("INSERT INTO episode_entities (episode, entity, "
-                          "subject) VALUES (?, ?, ?)",
-                          (number, entity, subject))
+                          "subject, message) VALUES (?, ?, ?, ?)",
+                          (number, entity, subject, message))
         for place, (name, subject) in enumerate(episode.mentions.items(), 1):
             self._execute("INSERT INTO episode_mentions (episode, place, "
-                          "name, alike, subject) VALUES (?, ?, ?, ?, ?)",
-                          (number, place, name, alike(name), subject))
+                          "name, alike, subject, what, message) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                          (number, place, name, alike(name), subject,
+                           episode.things.get(name), message))
         first, last = told or (None, None)
         self._execute(
             "INSERT INTO episodes (id, run, first_message, day, kind, "
             "lasting, said_by, text, told_from, told_to, told_first_day, "
             "told_last_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (number, episode.run, min(episode.messages, default=None),
-             _day(day), episode.kind, episode.lasting, episode.said_by,
-             episode.text, episode.told_from, episode.told_to, _day(first),
-             _day(last)))
+            (number, episode.run, message, _day(day), episode.kind,
+             episode.lasting, episode.said_by, episode.text,
+             episode.told_from, episode.told_to, _day(first), _day(last)))
         return number
 
     def newest_episode(self) -> int:
@@ -704,17 +782,21 @@ class SqliteUnit(Unit):
             "SELECT entity, subject, name FROM episode_entities "
             "JOIN entity_profiles ON entity_profiles.id = entity "
             "WHERE episode = ? ORDER BY entity", (number,)).fetchall()
+        mentions = self._execute(
+            f"SELECT name, subject, what, ({_said_to_be('named.alike')}) "
+            f"FROM episode_mentions AS named "
+            f"WHERE episode = ? ORDER BY place", (number,)).fetchall()
         return Episode(
             run, kind, bool(lasting), said_by, text, told_from, told_to,
             tuple(message for message, in self._execute(
                 "SELECT message FROM episode_messages WHERE episode = ? "
                 "ORDER BY message", (number,))),
             {entity: bool(subject) for entity, subject, _ in entities},
-            {name: bool(subject) for name, subject in self._execute(
-                "SELECT name, subject FROM episode_mentions "
-                "WHERE episode = ? ORDER BY place", (number,))},
+            {name: bool(subject) for name, subject, _, _ in mentions},
             number, _time(time, offset), date.fromisoformat(day),
-            {entity: name for entity, _, name in entities}, event)
+            {entity: name for entity, _, name in entities}, event,
+            _said((name, now) for name, _, _, now in mentions),
+            things=_said((name, own) for name, _, own, _ in mentions))
 
     def episodes(self, *, newest: int, most: int, after: int | None = None,
                  about: Sequence[Collection[int]] = (),
@@ -732,6 +814,18 @@ class SqliteUnit(Unit):
             newest=newest, after=after, kind=kind, lasting=lasting,
             joined=joined, first=_day(first), last=_day(last), most=most)
 
+    def episodes_before(self, message: int, *, most: int,
+                        without: Collection[int] = ()) -> list[Episode]:
+        return self._episodes(
+            f"SELECT id FROM episodes WHERE first_message <= :message "
+            f"AND id NOT IN {_among(without)} "
+            f"ORDER BY {_LAST_FIRST} LIMIT :most", message=message, most=most)
+
+    def episodes_at(self, message: int) -> list[Episode]:
+        return self._episodes("SELECT id FROM episodes "
+                              "WHERE first_message = :message ORDER BY id",
+                              message=message)
+
     def search_episodes(self, words: Sequence[str], *, newest: int,
                         skip: int, most: int, first: date | None = None,
                         last: date | None = None) -> list[Episode]:
@@ -741,14 +835,43 @@ class SqliteUnit(Unit):
             last=_day(last))]
 
     def mentioned(self, before: int) -> list[Mentioned]:
-        return [Mentioned(name, Place(message, episode), text)
-                for name, message, episode, text in self._execute(
-                    f"""SELECT name, first_message, id, text FROM (
-                SELECT name, first_message, id, text, row_number() OVER (
-                    PARTITION BY alike ORDER BY {_LAST_FIRST}) AS place
-                FROM episode_mentions JOIN episodes ON id = episode
-                WHERE first_message < ?)
-            WHERE place = 1""", (before,))]
+        # From each name to the next, and of each to the last that has it, so
+        # that no mention is looked at beside. The two are asked of one index,
+        # since where the last of a name stands the next one begins, and what
+        # is read of the file for the one is there for the other.
+        said = _said_to_be("names.alike", within="said.message < :before")
+        return [Mentioned(name, Place(message, episode), text, what)
+                for name, message, episode, text, what in self._execute(
+                    f"""WITH RECURSIVE names (alike) AS (
+                SELECT min(alike) FROM episode_mentions
+                    INDEXED BY episode_mentions_in_the_log
+                UNION ALL
+                SELECT (SELECT min(alike) FROM episode_mentions
+                    INDEXED BY episode_mentions_in_the_log
+                    WHERE alike > names.alike)
+                FROM names WHERE alike IS NOT NULL)
+            SELECT name, message, episode, text, ({said})
+            FROM names CROSS JOIN episode_mentions AS latest
+                    ON (latest.episode, latest.place) = (
+                        SELECT episode, place FROM episode_mentions AS every
+                            INDEXED BY episode_mentions_in_the_log
+                        WHERE every.alike = names.alike
+                            AND every.message < :before
+                            AND NOT EXISTS (SELECT 1
+                                FROM refused_episodes AS refused
+                                WHERE refused.episode = every.episode
+                                    AND refused.not_taken)
+                        ORDER BY every.message DESC, every.episode DESC
+                        LIMIT 1)
+                CROSS JOIN episodes ON episodes.id = latest.episode""",
+                    {"before": before})]
+
+    def said_to_be(self, name: str, through: int) -> SaidToBe | None:
+        row = self._execute(
+            _said_to_be(":name", "what, message, episode",
+                        "message <= :through"),
+            {"name": alike(name), "through": through}).fetchone()
+        return None if row is None else SaidToBe(row[0], Place(*row[1:]))
 
     def newest_event(self) -> int:
         return self._execute("SELECT coalesce(max(event), 0) "
@@ -785,6 +908,12 @@ class SqliteUnit(Unit):
             f"SELECT episodes.id, lasting, day FROM {_OF_AN_EVENT} "
             f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}",
             this).fetchall()
+        mentions = tuple(in_turn(name for name, in self._execute(
+            f"SELECT name FROM {_OF_AN_EVENT} "
+            f"JOIN episode_mentions AS named "
+            f"ON named.episode = episodes.id "
+            f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, place",
+            this)))
         return Event(
             text, told_from, told_to,
             tuple(map(date.fromisoformat, told)) if told[0] else None,
@@ -798,13 +927,10 @@ class SqliteUnit(Unit):
                 f"ON named.episode = episodes.id "
                 f"JOIN entity_profiles ON entity_profiles.id = entity "
                 f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, entity",
-                this)),
-            tuple(in_turn(name for name, in self._execute(
-                f"SELECT name FROM {_OF_AN_EVENT} "
-                f"JOIN episode_mentions AS named "
-                f"ON named.episode = episodes.id "
-                f"WHERE {_OF_THIS_VERSION} ORDER BY {_IN_THE_LOG}, place",
-                this))))
+                this)), mentions, _said(self._execute(
+                    f"SELECT value ->> 0, "
+                    f"({_said_to_be('value ->> 1')}) FROM json_each(?)",
+                    (_json([(name, alike(name)) for name in mentions]),))))
 
     def search_events(self, words: Sequence[str], *, newest: int, skip: int,
                       most: int, first: date | None = None,
@@ -841,7 +967,8 @@ class SqliteUnit(Unit):
 
     def leave_pending(self, episode: int) -> None:
         self._execute("INSERT INTO pending_requests (episode, waits) "
-                      "VALUES (?, 1)", (episode,))
+                      "VALUES (?, 1) ON CONFLICT (episode) DO NOTHING",
+                      (episode,))
 
     def requests(self, *, newest: int, most: int, after: int | None = None
                  ) -> list[Episode]:
@@ -881,6 +1008,72 @@ class SqliteUnit(Unit):
             f"NULL OR ({_IN_THE_LOG}) > (:message, :episode)) "
             f"ORDER BY {_IN_THE_LOG} LIMIT :most", run=run, message=message,
             episode=episode, most=most)
+
+    def unfinished_episodes(self) -> list[int]:
+        return [number for number, in self._execute(
+            f"SELECT id FROM episodes WHERE run > (SELECT coalesce(max(id), "
+            f"0) FROM runs WHERE state = 'completed') AND {_LOOSE}")]
+
+    def refuse_episodes(self, run: int, batch: int, episodes: Collection[int],
+                        not_taken: bool, looked_through: bool = False) -> None:
+        for episode in episodes:
+            self._refuse("refused_episodes", run, {"episode": episode},
+                         batch=batch, not_taken=not_taken,
+                         looked_through=looked_through)
+
+    def refused_episodes(self) -> list[RefusedEpisode]:
+        return [RefusedEpisode(Place(message, episode), batch,
+                               bool(not_taken), bool(looked_through),
+                               bool(held), Refusal(*refusal))
+                for message, episode, batch, not_taken, looked_through, held,
+                *refusal in self._execute(
+                    f"SELECT first_message, episode, batch, not_taken, "
+                    f"looked_through, NOT {_LOOSE}, refused.run, tries, "
+                    f"provider, model "
+                    f"FROM refused_episodes AS refused CROSS JOIN episodes "
+                    f"ON episodes.id = episode ORDER BY {_IN_THE_LOG}")]
+
+    def decided_about(self, episodes: Collection[int]) -> None:
+        self._execute(f"DELETE FROM refused_episodes "
+                      f"WHERE episode IN {_among(episodes)}")
+
+    def refuse_join(self, run: int, step: int, number: int) -> None:
+        self._refuse("refused_joins", run, {"step": step, "number": number})
+
+    def refused_joins(self) -> list[RefusedJoin]:
+        return [RefusedJoin(_stored(row), number,
+                            Refusal(run, tries, provider, model))
+                for number, run, tries, provider, model, *row
+                in self._execute(
+                    f"SELECT refused.number, refused.run, tries, provider, "
+                    f"model, {_STEP} FROM refused_joins AS refused "
+                    f"CROSS JOIN steps ON steps.id = step "
+                    f"ORDER BY step, number")]
+
+    def answer_join(self, step: int, number: int) -> None:
+        self._execute("DELETE FROM refused_joins WHERE step = ? AND number = "
+                      "?", (step, number))
+
+    def leave_out(self, run: int, episodes: Collection[int],
+                  events: Collection[int]) -> None:
+        self._execute(
+            f"INSERT OR REPLACE INTO episodes_left_out (episode, provider, "
+            f"model) SELECT episodes.id, provider, model FROM runs CROSS JOIN "
+            f"episodes WHERE runs.id = ? AND episodes.id IN "
+            f"{_among(episodes)}", (run,))
+        self._execute(
+            f"INSERT OR REPLACE INTO events_left_out (event, version, "
+            f"provider, model) SELECT events.id, version, provider, model "
+            f"FROM runs CROSS JOIN events WHERE runs.id = ? AND events.id IN "
+            f"{_among(events)}", (run,))
+
+    def left_out(self, provider: str, model: str | None) -> BesideNone:
+        return BesideNone(*(frozenset(number for number, in self._execute(
+            f"SELECT {numbers} WHERE (provider, model) IS (?, ?)",
+            (provider, model))) for numbers in (
+                "episode FROM episodes_left_out",
+                "event FROM events_left_out AS refused CROSS JOIN events "
+                "ON events.id = event AND events.version = refused.version")))
 
     def episodes_of_days(self, days: Collection[date],
                          before: Place) -> list[Episode]:
@@ -968,6 +1161,26 @@ class SqliteUnit(Unit):
                 (f"{table}_text", f"{table}_characters"),
                 search.expressions(words), strict=True)]
 
+    def _refuse(self, table: str, run: int, key: Mapping[str, int],
+                **more: int) -> None:
+        """Write that what has this key in a table was refused by what a run
+        calls now, once more where it was before, with what more there is to
+        say of it."""
+        held = {**key, **more}
+        changed = ", ".join(f"{each} = excluded.{each}" for each in (
+            *more, "run", "provider", "model"))
+        self._execute(
+            f"INSERT INTO {table} ({', '.join(held)}, run, tries, provider, "
+            f"model) SELECT {', '.join('?' * len(held))}, id, 1, provider, "
+            f"model FROM runs WHERE id = ? ON CONFLICT ({', '.join(key)}) "
+            f"DO UPDATE SET tries = tries + 1, {changed}",
+            (*held.values(), run))
+
+    def _aside(self, where: str, *values: int) -> list[Aside]:
+        return [Aside(*row, bool(late), bool(not_taken), tried)
+                for *row, late, not_taken, tried in self._execute(
+                    f"{_ASIDE} WHERE {where} ORDER BY message, part", values)]
+
     def _moments(self, statement: str, *values: int) -> list[Moment]:
         return [Moment(what, note, _time(time, offset), last, number, version,
                        tuple(episode for episode, in self._execute(
@@ -1021,12 +1234,19 @@ def _run(row: Sequence[Any]) -> Run:
         day_start=DayStart(held["day_start_hour"], held["day_start_set_by"]),
         number=held["id"], state=held["state"],
         begins_after=held["begins_after"], done=held["done"],
-        total=held["total"], unanswered=held["unanswered"],
+        total=held["total"], answered=frozenset(json.loads(held["answered"])),
+        unanswered=held["unanswered"], not_valid=held["not_valid"],
+        leaves_aside=bool(held["leaves_aside"]), waited=bool(held["waited"]),
         last_model=held["last_model"], usage=usage and Usage(**{
             **usage, "resets_at": datetime.fromisoformat(
                 usage["resets_at"])}),
         ended=time("ended"), failure=None if held["failure"] is None else
         RunFailure(held["failure"], held["failure_message"], time("until")))
+
+
+def _stored(row: Sequence[Any]) -> Stored:
+    run, *held, answer, call, number = row
+    return Stored(run, NewStep(*held, json.loads(answer), call), number)
 
 
 def _at(at: At | None
@@ -1085,6 +1305,11 @@ def _last_had(pairs: Iterable[tuple[_Key, _Held]]) -> dict[_Key, _Held]:
         held.pop(key, None)
         held[key] = value
     return held
+
+
+def _said(held: Iterable[tuple[str, str | None]]) -> dict[str, str]:
+    """What each of these is, but for those of which nothing says it."""
+    return {name: what for name, what in held if what is not None}
 
 
 def _columns(moment: datetime) -> tuple[str, int]:

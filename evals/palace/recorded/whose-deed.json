@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 9.9,
-   "prompt_characters": 7973,
+   "seconds": 6.5,
+   "prompt_characters": 9151,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4157,
-    "written": 956
+    "read": 4585,
+    "written": 616
    },
    "answer": {
     "new_entities": [],
@@ -27,7 +27,13 @@
       "new_entities": [],
       "mentions": [
        "packing list for the Faroes",
-       "Faroes"
+       "the Faroes"
+      ],
+      "things": [
+       {
+        "name": "packing list for the Faroes",
+        "what": "packing list Orrin wrote for Nadia for the Faroes"
+       }
       ],
       "subjects": [],
       "named_subjects": [
@@ -38,10 +44,10 @@
       ]
      },
      {
-      "text": "Orrin wrote out the packing list for the Faroes for Nadia, a list of twelve things.",
+      "text": "Orrin told Nadia that Orrin had written out the packing list for the Faroes for Nadia, twelve things with the rain trousers at the top.",
       "other_phrasings": [],
       "kind": "happened",
-      "lasting": true,
+      "lasting": false,
       "said_by": "agent",
       "from": null,
       "to": null,
@@ -52,8 +58,9 @@
       "new_entities": [],
       "mentions": [
        "packing list for the Faroes",
-       "Faroes"
+       "the Faroes"
       ],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "packing list for the Faroes"
@@ -63,22 +70,22 @@
       ]
      },
      {
-      "text": "Nadia added a torch to the packing list for the Faroes that Orrin wrote out.",
+      "text": "Nadia added a torch to the packing list for the Faroes.",
       "other_phrasings": [],
       "kind": "happened",
-      "lasting": true,
+      "lasting": false,
       "said_by": "user",
       "from": null,
       "to": null,
       "entities": [
-       1,
-       2
+       1
       ],
       "new_entities": [],
       "mentions": [
        "packing list for the Faroes",
-       "Faroes"
+       "the Faroes"
       ],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "packing list for the Faroes"

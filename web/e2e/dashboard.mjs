@@ -29,7 +29,9 @@
 //    noticed, no read of it over three turns of the App's clock, 90 seconds.
 // 5. On the stub alone: read for the first time, not loaded, refused, the server
 //    not reached, two panels that could not be read, and nothing shown; with
-//    Retry held until the answer, and heard.
+//    Retry held until the answer, and heard. And a read refused while the page is
+//    open, which is made again by itself: one alone, of which nothing is said and
+//    by which no tile moves in any frame; and two, which are said until the next.
 // 6. How old a reading is: the age on the context's tile and on the usage's, and
 //    "As of" in each of them opened, on a second device alike, and after a
 //    restart of the server; and none where the server gives no time.
@@ -57,6 +59,8 @@
 // 12. On the real server alone: one that ends 300 ms before the connection is
 //    lost, so that its end is not read by then, and is shown to have ended once
 //    the connection is back, three seconds later, though nothing changed since.
+//    And the dashboard opened while the connection is lost, which says that the
+//    server is not responding, and no longer once it is back, by one read of it.
 // 13. A question answered: pressed on its tile and in its panel, quoted in the
 //    message box with the caret in its answer; what is suggested taken, changed
 //    and sent, and one answered in the user's own words; two in one message, and
@@ -175,6 +179,7 @@ const WORDS = {
   unreadable: 'Could not load the dashboard. The settings file cannot be read.',
   unreached: 'Could not load the dashboard. The server is not responding.',
   silent: 'The server is not responding.',
+  notRefreshed: 'Could not refresh.',
   two: '2 panels could not be refreshed.',
   refreshing: 'Refreshing…',
   empty: 'No panels are shown.',
@@ -375,6 +380,31 @@ async function filled(served, server) {
   await served.queue({ asked: ASKED })
   await served.subagents(partsIn('working', 'working', 'failed'))
   await served.shows(`connection:${TRAINS}`, true)
+}
+
+// What the page shows in each frame from now on, until the function that it gives
+// is called: each tile by where it stands, whether it is marked as one that could
+// not be read and what is heard of it, and what a notice says. That gives how many
+// frames there were, and each thing that was shown, in turn.
+async function framesOf(page) {
+  await page.evaluate((dashboard) => {
+    const shown = []
+    let frames = 0
+    let next = 0
+    const look = () => {
+      const tiles = [...document.querySelectorAll(`${dashboard} [data-testid=dashboard-tile]`)].map((tile) => {
+        const { x, y, width, height } = tile.getBoundingClientRect()
+        return [tile.dataset.panel, x, y, width, height, tile.querySelector('[data-testid=tile-failed]') !== null, tile.querySelector('[data-testid=tile-status]').textContent]
+      })
+      const now = JSON.stringify([tiles, document.querySelector(`${dashboard} [data-testid=dashboard-notice]`)?.textContent ?? null])
+      if (now !== shown.at(-1)) shown.push(now)
+      frames += 1
+      next = requestAnimationFrame(look)
+    }
+    look()
+    window.__framesEnd = () => (cancelAnimationFrame(next), { frames, shown })
+  }, DASHBOARD)
+  return () => page.evaluate(() => window.__framesEnd())
 }
 
 // Tools of Claude Code's own shown besides, so that a phone's page scrolls.
@@ -584,30 +614,27 @@ async function states(server, mode) {
     go()
     await page.waitForSelector(tileOf('queue'))
 
-    const unreached = () => outOfReach(page)
-    // The App reads it as it opens, and the view as it opens.
-    const refused = (kind) => async () => {
-      for (let each = 0; each < 2; each += 1) {
-        refuse(500, PATH)
-        stub.readDashboard((read) => read.refuse(500, kind))
-      }
-      return async () => {}
-    }
+    // Each for as long as it takes to be seen, since a read that fails is made
+    // again: how often it is refused meanwhile is a matter of timing.
+    const refusals = openRefusals(page, 500, PATH)
     let reached
-    for (const [what, begin, sentence] of [
-      ['not loaded', refused('server_error'), WORDS.failed],
-      ['refused', refused('settings_unreadable'), WORDS.unreadable],
-      ['the server not reached', unreached, WORDS.unreached],
+    for (const [what, kind, sentence] of [
+      ['not loaded', 'server_error', WORDS.failed],
+      ['refused', 'settings_unreadable', WORDS.unreadable],
+      ['the server not reached', null, WORDS.unreached],
     ]) {
-      reached = await begin()
+      stub.state.dashboardFailure = kind
+      if (kind === null) reached = await outOfReach(page)
       await reopened()
       await app.dashboard()
       await app.comes(`${what}: it says so, with Retry`, async () => [await app.says('[data-testid=dashboard-failed] [role=alert]'), await retry()], [sentence, ['Retry', 'false']])
       await app.looks(what)
     }
-    // Retry by a key, held until the answer.
-    await reached()
+    refusals.close()
+    // Retry by a key, held until the answer: that of the press, or of the read
+    // that is made again by itself just before it, which shows nothing meanwhile.
     stub.readDashboard(async (read) => (await new Promise((resolve) => (go = resolve)), await read.answer()))
+    await reached()
     await page.focus('[data-testid=dashboard-failed] button')
     await page.keyboard.press('Enter')
     await app.comes('Retry pressed by a key is on its way', async () => [Boolean(await page.$('[data-testid=dashboard-loading]')) || (await retry())?.[1] === 'true'], [true])
@@ -631,11 +658,31 @@ async function states(server, mode) {
 
     // The server not reached over what is shown.
     await app.back()
-    reached = await unreached()
+    reached = await outOfReach(page)
     await app.dashboard()
     await app.comes('the server not reached over what was read: it alone is said, as an alert, with Retry, over every tile', async () => [(await app.says('[data-testid=dashboard-notice] [role=alert]'))?.startsWith(WORDS.silent), (await retry())?.[0], (await app.tiles()).length > 4], [true, 'Retry', true])
     await app.looks('the server not reached over what was read')
     await reached()
+    await app.comes('and reached again, it goes with nothing pressed', () => app.says('[data-testid=dashboard-notice]'), null, 20000)
+
+    // Refused as the page is open, once and then twice, with nothing pressed.
+    for (const times of [1, 2]) {
+      await app.back()
+      for (let each = 0; each < times; each += 1) {
+        refuse(500, PATH)
+        stub.readDashboard(async (read) => (each === 0 && (await new Promise((resolve) => (go = resolve))), read.refuse(500, 'failed')))
+      }
+      const before = app.reads()
+      await app.dashboard()
+      const framed = await framesOf(page)
+      go()
+      if (times === 2) await app.comes('two reads refused, a second apart: it is said, with Retry', async () => [(await app.says('[data-testid=dashboard-notice] [role=alert]'))?.startsWith(WORDS.notRefreshed), await retry()], [true, ['Retry', 'false']])
+      await app.comes(`${times === 1 ? 'one read' : 'and each'} refused is made again by itself, and no notice stands once that is answered`, async () => [app.reads() - before, await app.says('[data-testid=dashboard-notice]')], [times + 1, null])
+      await sleep(SETTLED)
+      const { frames, shown } = await framed()
+      if (times === 1) record(`${app.where}: and of one alone nothing is said, and no tile moves, in any frame`, frames > 20 && shown.length === 1, `${frames} frames: ${shown.join(' | ')}`)
+      else record(`${app.where}: and the page is then itself again, each tile where it stood`, frames > 20 && shown.length > 1 && shown.at(-1) === shown[0], `${frames} frames: ${shown.join(' | ')}`)
+    }
 
     // Nothing shown.
     await app.back()
@@ -972,16 +1019,32 @@ async function lostMeanwhile(server) {
     let isOpen = true
     page.on('requestfinished', (request) => (isOpen &&= new URL(request.url()).pathname !== '/api/notices'))
     const refusals = openRefusals(page, 'net::ERR_INTERNET_DISCONNECTED', '/api/')
+    const lose = async () => {
+      isOpen = true
+      await page.setOfflineMode(true)
+      const others = new AbortController()
+      for (let each = 0; isOpen && each < 40; each += 1) await (await fetch(`${served.url}/api/notices`, { signal: others.signal })).body.getReader().read()
+      others.abort()
+    }
     await served.subagents([{ ...part, state: 'done', ended_at: new Date().toISOString() }])
     await sleep(300)
-    await page.setOfflineMode(true)
-    const others = new AbortController()
-    for (let each = 0; isOpen && each < 40; each += 1) await (await fetch(`${served.url}/api/notices`, { signal: others.signal })).body.getReader().read()
-    others.abort()
+    await lose()
     await sleep(3000)
     await app.holds('one ends just before the connection is lost, and the tile stands as it stood until it is back', [isOpen, await app.first('subagents')], [false, '1 working'])
     await page.setOfflineMode(false)
     await app.comes('and then says that it has ended', () => app.first('subagents'), '1 finished')
+
+    // Opened while it is lost, with nothing changed since.
+    await app.back()
+    await sleep(1500)
+    await lose()
+    await app.dashboard()
+    await app.comes('opened while the connection is lost, it says that the server is not responding', async () => [isOpen, (await app.says('[data-testid=dashboard-notice] [role=alert]'))?.startsWith(WORDS.silent) ?? null], [false, true])
+    const before = app.reads()
+    await page.setOfflineMode(false)
+    await app.comes('and no longer once it is back, though nothing changed since', () => app.says('[data-testid=dashboard-notice]'), null)
+    await sleep(3000)
+    await app.holds('and it is read once for that', app.reads() - before, 1)
     refusals.close()
   })
 }

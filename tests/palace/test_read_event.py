@@ -8,7 +8,7 @@ import pytest
 
 from palace.core import cursors
 from palace.core.failures import Failure
-from support import joined, person, record, said, size_of, told
+from support import joined, named, person, record, said, size_of, told
 
 
 def _refused(call, **given):
@@ -51,7 +51,7 @@ def test_an_event_is_given_with_its_episodes_in_full(agent, memory,
         memory.read_episode(id)["episode"]
         for id in ("episode:3", "episode:1")], "next": None}
     assert {row["event"] for row in held["episodes"]["rows"]} == {"event:1"}
-    assert held["episodes"]["rows"][1]["mentions"] == ["the Petrel"]
+    assert held["episodes"]["rows"][1]["mentions"] == named("the Petrel")
 
 
 def test_each_version_is_as_it_was(memory, database):
@@ -120,16 +120,17 @@ def test_a_page_goes_on_with_the_version_that_the_first_was_of(memory,
 def test_the_largest_event_has_room_for_its_largest_episode(memory,
                                                             database):
     """Of more names than a row gives, the two parties' written with six
-    characters for each one. The event gives fewer of them, the newest, so
-    that every page goes on."""
+    characters for each one, and what each thing is as long as it may be. The
+    event gives fewer of them, the newest, so that every page goes on."""
     for sender in ("user", "agent"):
         memory.record_message(**said(sender, "a", sender=sender,
                                      name="\x01" * 200))
     people = [person(database, f"{place:02}" + '"' * 198)
               for place in range(40)]
+    things = [f"{place:02}" + "\\" * 198 for place in range(40)]
     ids = [told(database, '"' * 500, about=(1, 2, *people[place:place + 5]),
-                mentions=[f"{place + other:02}" + "\\" * 198
-                          for other in range(5)],
+                mentions=things[place:place + 5],
+                things=dict.fromkeys(things[place:place + 5], '"' * 100),
                 told_from="2026-12-07T10:00", told_to="2026-12-07T11:00")
            for place in range(0, 40, 5)]
     joined(database, *ids, text='"' * 1000)
@@ -138,11 +139,31 @@ def test_the_largest_event_has_room_for_its_largest_episode(memory,
     assert [len(page["episodes"]["rows"]) for page in pages] == [1] * 8
     row = pages[0]["event"]
     assert 15 < len(row["entities"]) == len(row["mentions"]) < 30
+    assert {each["what"] for each in row["mentions"]} == {'"' * 100}
     whole = memory.list_what_happened()["rows"][0]
     for each in ("entities", "mentions"):
         assert row[each] == whole[each][-len(row[each]):]
     assert row["told"] == whole["told"] == 8
     assert size_of(pages[0]) > 30_000
+
+
+def test_the_largest_event_fits_the_page_after_its_last_episode(memory,
+                                                                database):
+    """To which no cursor that was given leads. It has the event alone, which
+    gives fewer of each there too."""
+    record(memory, "a")
+    names = [f"{place:02}" + '"' * 198 for place in range(36)]
+    people = [person(database, name) for name in names]
+    joined(database, *(told(
+        database, about=people[place:place + 6],
+        mentions=names[place:place + 6],
+        things=dict.fromkeys(names[place:place + 6], '"' * 100))
+        for place in range(0, 36, 6)), text='"' * 1000)
+    page = memory.read_event("event:1", None, cursors.cursor_of(
+        ["read_event", "event:1", None], {"event": (1, 6)}))
+    assert page["episodes"] == {"rows": [], "next": None}
+    assert 30_000 < size_of(page) <= 32_000
+    assert len(page["event"]["mentions"]) == len(page["event"]["entities"])
 
 
 @pytest.mark.parametrize("id, version, kind, told_of", [

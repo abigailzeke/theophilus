@@ -21,6 +21,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { logStore } from '../app'
 import type { Level } from '../lib/api'
 import { LOG_POLL, PARTS, PART_KEYS, dayGroups, type About, type Near, type PartKey } from '../lib/log'
+import { firstLine } from '../lib/markdown'
 import { clockTime, dayKey, sessionWhen, timeOf } from '../lib/when'
 import { W } from '../lib/words'
 import LogEntryRow from './LogEntryRow.vue'
@@ -105,7 +106,7 @@ const heading = computed(() => {
   if (dayKey(date) === dayKey(now.value)) return W.log.forMessageAt(clockTime(date, undefined, false))
   return W.log.forMessageOf(sessionWhen(date.toISOString()))
 })
-const firstLine = computed(() => props.about?.text.split('\n')[0] ?? '')
+const said = computed(() => (props.about ? firstLine(props.about.text) : ''))
 
 const endSays = computed(() => {
   const oldest = timeOf(state.oldest)
@@ -198,7 +199,7 @@ onBeforeUnmount(() => {
       <div data-testid="log-head" class="flex flex-col gap-3">
         <h1 id="log-title" ref="title" class="font-heading text-2xl font-semibold wrap-anywhere md:pointer-fine:text-3xl" tabindex="-1">{{ heading }}</h1>
         <template v-if="about">
-          <p data-testid="log-quote" class="line-clamp-2 border-l-2 border-border pl-3 text-muted-foreground wrap-anywhere"><bdi>{{ firstLine }}</bdi></p>
+          <p data-testid="log-quote" class="line-clamp-2 border-l-2 border-border pl-3 text-muted-foreground wrap-anywhere"><bdi>{{ said }}</bdi></p>
           <Button variant="outline" type="button" class="self-start" @click="emit('whole')">{{ W.log.wholeLog }}</Button>
           <Alert v-if="state.loaded && !state.complete" data-testid="log-older-left" variant="warning" role="status" class="mt-1">
             <TriangleAlertIcon />

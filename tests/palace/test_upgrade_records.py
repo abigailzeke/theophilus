@@ -3,6 +3,7 @@ of a log that is there already, from files made by the statements of the
 versions before; a run half done, and what it made; and what a process that is
 killed on the way leaves."""
 
+import json
 import os
 import subprocess
 import sys
@@ -12,12 +13,22 @@ from pathlib import Path
 
 import pytest
 
+from palace.core import limits
 from palace.core.memory import Memory
 from palace.core.segments import set_aside
 from palace.outbound import sqlite
 from palace.outbound.sqlite import driver, schema
 from palace.ports.db import At
-from runs import Model, Runs, decision
+from palace.ports.provider import RefusedByModel
+from runs import (
+    Model,
+    Runs,
+    answered,
+    decision,
+    nothing_joined,
+    told_in,
+    unless,
+)
 from support import MEMORY_KEY, said
 from test_parties import _relationships, parties
 from test_upgrade import COPY, _opened, _version, make_older
@@ -169,6 +180,19 @@ def _rows(connection):
                 "ESCAPE '\\'").fetchall()}
 
 
+def _as_it_is_after(table, row):
+    """A row of a table of version 5 as the upgrade leaves it: that a call was
+    answered is no more said by the run, and a name stands at the first
+    message of its episode, which is here the one of its number. What else a
+    row has more says nothing."""
+    if table == "runs":
+        return *row[:18], *row[19:], 0, 0, 0
+    if table == "set_aside":
+        return *row, int(row[4] > 0)
+    return (*row, row[0]) if table in ("episode_entities",
+                                       "episode_mentions") else row
+
+
 def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
     """With all that it had made, and all that was there beside it: no row is
     lost, and none has another value. The run then goes on from there to its
@@ -187,15 +211,19 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
                                 "entities", "relationships", "day_start")))
     database = _opened(tmp_path)
     after = _rows(database._connection)
-    # What is new is empty, and so is what a row has more.
-    assert {table for table in after.keys() - before.keys()
-            if after[table]} == set()
-    assert after.keys() - before.keys() == {
-        "event_versions", "event_episodes", "moment_episodes",
-        "pending_requests"}
+    # What is new is empty, but that the run was answered.
+    assert {table: after[table] for table in after.keys() - before.keys()
+            } == {**dict.fromkeys((
+                "event_versions", "event_episodes", "moment_episodes",
+                "pending_requests", "moments_given", "refused_episodes",
+                "refused_moments", "refused_joins", "episodes_left_out",
+                "events_left_out"), []),
+                "functions_answered": [(2, "extract")]}
     for table, rows in before.items():
-        more = ((None,) if table in ("runs", "steps") else ())
-        assert after[table] == [(*row, *more) for row in rows], table
+        # What versions 4 and 5 gave a row says nothing.
+        more = (None,) * (table in ("runs", "steps", "episode_mentions"))
+        assert after[table] == [_as_it_is_after(table, (*row, *more))
+                                for row in rows], table
     assert database._connection.execute("PRAGMA foreign_key_check"
                                         ).fetchall() == []
     with database.reading(60, lambda: False) as unit:
@@ -218,12 +246,380 @@ def test_a_run_half_done_is_as_it_was_after_the_upgrade(tmp_path):
     database.close()
 
 
+# A memory of version 4, or of 5, with an event, told by a run that completed,
+# and a run that was cut off as it read the last message, or once it had
+# decided that this tells of the event too.
+_EPISODE = ("INSERT INTO episodes (id, run, first_message, day, kind, "
+            "lasting, said_by, text) VALUES ({0}, {1}, {0}, '2026-12-07', "
+            "'said', 0, 'user', '{2}')")
+_NAMES = ("INSERT INTO episode_messages VALUES ({0}, {0})",
+          "INSERT INTO episode_entities VALUES ({0}, 1, 1)",
+          "INSERT INTO episode_mentions (episode, place, name, alike, "
+          "subject) VALUES ({0}, 1, '{1}', 'the petrel', 0)")
+_EXTRACTED = ("INSERT INTO steps VALUES ({0}, {1}, 'extract', {2}, {2}, NULL, "
+              "NULL, '{{\"new_entities\":[],\"episodes\":[]}}', NULL)")
+CUT_OFF = (
+    "INSERT INTO day_start VALUES (1, 4, 'file')",
+    f"INSERT INTO runs VALUES (1, '{'1' * 32}', 'completed', 'user', {AT}, "
+    f"2, NULL, {AT}, {AT}, 'claude_code', NULL, 'small', NULL, 4, 0, 1, "
+    f"NULL, NULL, NULL, 0, '0.5.0', NULL, NULL, NULL, NULL, 4, 'file', NULL)",
+    *(each.format(1, "the Petrel") for each in _NAMES),
+    _EPISODE.format(1, 1, "The Petrel, a ferry, sank."),
+    *(each.format(2, "THE Petrel") for each in _NAMES),
+    _EPISODE.format(2, 1, "Ines heard that the Petrel, a ferry, sank."),
+    "INSERT INTO event_episodes VALUES (1, 1, 1), (1, 1, 2)",
+    f"INSERT INTO event_versions VALUES (1, 1, {AT}, 'decide_event', NULL, "
+    f"'The Petrel, a ferry, sank.', NULL, NULL, NULL, NULL)",
+    f"INSERT INTO runs VALUES (2, '{'2' * 32}', 'working', 'clock', {AT}, 4, "
+    f"NULL, {AT}, NULL, NULL, 'claude_code', NULL, 'small', NULL, 3, 0, 1, "
+    f"'extract', 4, NULL, 1, '0.5.0', NULL, NULL, NULL, NULL, 4, 'file', "
+    f"NULL)",
+    _EXTRACTED.format(1, 2, 3),
+    *(each.format(3, "the Petrel") for each in _NAMES),
+    _EPISODE.format(3, 2, "The Petrel, a ferry, went down in the night."))
+IN_THE_DECIDING = (
+    _EXTRACTED.format(2, 2, 4),
+    "INSERT INTO steps VALUES (3, 2, 'decide', 3, 3, NULL, NULL, "
+    "'{\"batch\":[3],\"episodes\":[3],\"moments\":[],\"answer\":"
+    "{\"joins\":[{\"event\":1,\"episodes\":[3]}],\"relationships\":[],"
+    "\"moments\":[],\"pending\":[]},\"kept\":{\"joins\":[{\"event\":1,"
+    "\"episodes\":[3]}],\"relationships\":[],\"moments\":[],"
+    "\"pending\":[]}}', NULL)",
+    "UPDATE runs SET function = 'decide_event', at_message = 3, at_call = 1 "
+    "WHERE id = 2")
+
+
+@pytest.mark.parametrize("version", [4, 5])
+@pytest.mark.parametrize("cut_off, calls", [
+    (CUT_OFF, ["extract", "decide", "decide_event"]),
+    ((*CUT_OFF, *IN_THE_DECIDING), ["decide_event"])],
+    ids=["in extract", "in the deciding"])
+def test_a_memory_of_a_release_before_is_gone_on_with(tmp_path, cut_off,
+                                                      calls, version):
+    """No row of it is changed, its episodes keep their texts, and of their
+    mentions nothing is said until a message says it. It is searched as
+    before, each index is whole, and the run goes on where it was."""
+    make_older(tmp_path, version, *((USER, "Ines", text) for text in "abcd"))
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in cut_off:
+        connection.execute(statement)
+    connection.execute("COMMIT")
+    before = _rows(connection)
+    connection.close()
+    database = _opened(tmp_path)
+    assert _version(tmp_path / COPY) == version
+    connection = database._connection
+    assert _rows(connection) == {
+        "moments_given": [], "refused_episodes": [], "refused_moments": [],
+        "refused_joins": [], "episodes_left_out": [], "events_left_out": [],
+        "functions_answered": [
+            *[(2, "decide")] * ("extract" not in calls), (2, "extract")], **{
+            table: [_as_it_is_after(table, (
+                *row, *(None,) * (table == "episode_mentions" and
+                                  version == 4))) for row in rows]
+            for table, rows in before.items()}}
+
+    def whole():
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        for table in ("messages", "moments", "episodes", "events"):
+            for index in ("text", "characters"):
+                connection.execute(
+                    f"INSERT INTO {table}_{index} ({table}_{index}, rank) "
+                    f"VALUES ('integrity-check', 1)")
+
+    whole()
+    memory = Memory(database, lambda: 4)
+    for word, found in (("ferry", ["event:1", "episode:3"]),
+                        ("heard", ["event:1"]), ("night", ["episode:3"])):
+        assert [row["id"] for row in memory.search_text(
+            word, ["event", "episode"])["rows"]] == found
+    assert memory.read_event("event:1")["event"]["mentions"] == [
+        {"name": "THE Petrel", "what": None}]
+    run = Runs(database, tmp_path / "settings.json", Model(
+        answered(told_in(4, "The Petrel was raised.", mentions=["the Petrel"],
+                         things=[{"name": "the Petrel", "what": "a ferry"}])),
+        decides=[decision((1, 3))][:len(calls) - 1])).start()
+    ended = run.ended({"task_id": "2" * 32})
+    run.stop()
+    assert ended["state"] == "completed"
+    assert [each.function for each in run.model.calls] == calls
+    assert memory.read_event("event:1")["event"]["told"] == 3
+    first = run.episodes()[0]
+    assert first.text == "The Petrel, a ferry, sank."
+    assert first.what == ({"the Petrel": "a ferry"} if len(calls) > 1 else {})
+    whole()
+    database.close()
+
+
+# A memory of version 5 whose completed run was refused the second of its two
+# batches, and whose last run failed with another that was refused; and which
+# settled the moments of its steps in these alone: the first as the completed
+# run was given it; the second as it then was, and since restored to what it
+# was before any run; the third by the failed run; and the fourth by that too,
+# to which it was refused.
+def _told_by(run, *episodes):
+    return [statement for number in episodes for statement in (
+        *(each.format(number) for each in _NAMES[:2]),
+        _EPISODE.format(number, run, f"Ines told of {number}."))]
+
+
+def _decided(id, run, first, last, batch, moments, answer):
+    kept = {"joins": [], "relationships": [], "moments": [], "pending": []}
+    held = json.dumps({"batch": batch, "episodes": batch or [],
+                       "moments": moments, "answer": answer and kept,
+                       "kept": kept})
+    return (f"INSERT INTO steps VALUES ({id}, {run}, 'decide', {first}, "
+            f"{last}, NULL, NULL, '{held}', NULL)")
+
+
+def _kept(moment, version, source, what, last):
+    return (f"INSERT INTO moment_versions VALUES ({moment}, {version}, {AT}, "
+            f"'keep_moment', {source}, '{what}', 'n', {AT}, {last})")
+
+
+def _failed(run):
+    return (f"INSERT INTO runs VALUES ({run}, '{f'{run}' * 32}', 'failed', "
+            f"'clock', {AT}, 6, NULL, {AT}, {AT}, 'claude_code', NULL, "
+            f"'small', NULL, 3, 0, 1, 'decide', 5, NULL, 0, '0.5.0', "
+            f"'model_unavailable', 'Gone.', NULL, NULL, 4, 'file', NULL)")
+
+
+REFUSED_5 = (
+    "INSERT INTO day_start VALUES (1, 4, 'file')", CUT_OFF[1], _failed(2),
+    *_told_by(1, 1, 2), *_told_by(2, 3, 4, 5, 6),
+    *(_EXTRACTED.format(id, 1 + (id > 2), id) for id in range(1, 7)),
+    _kept(1, 1, "NULL", "After b", 2), _kept(2, 1, "NULL", "After a", 1),
+    _kept(2, 2, 1, "After b too", 2), _kept(2, 3, 1, "After a", 1),
+    _kept(3, 1, "NULL", "After d", 4), _kept(4, 1, "NULL", "After c", 3),
+    _decided(7, 1, 1, 1, [1], [[1, 1], [2, 2]], True),
+    _decided(8, 1, 2, 2, [2], [], None),
+    _decided(9, 2, 3, 4, [3, 4], [], None),
+    _decided(10, 2, "NULL", "NULL", None, [[3, 1]], True),
+    _decided(11, 2, "NULL", "NULL", None, [[4, 1]], None))
+
+
+@pytest.mark.parametrize("since", [
+    (), (_failed(3), _decided(12, 3, 3, 4, [3, 4], [], None))],
+    ids=["refused once", "refused twice"])
+def test_what_was_refused_and_what_was_settled_before_is_so_after(
+        tmp_path, monkeypatch, since):
+    """What was refused waits, by whichever run it was, and is asked about once
+    more, since its steps do not say how often and what for it was; and then
+    with another model alone. It is given beside nothing until then. Of the
+    moments that is asked about which no run was given, and by itself the one
+    that was refused."""
+    monkeypatch.setattr(limits, "BATCH", 2)
+    make_older(tmp_path, 5, *((USER, "Ines", text) for text in "abcdefg"))
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in (*REFUSED_5, *since):
+        connection.execute(statement)
+    connection.execute("COMMIT")
+    connection.close()
+    database = _opened(tmp_path)
+    assert database._connection.execute(
+        "SELECT * FROM moments_given").fetchall() == [(1, 1), (2, 2), (3, 1)]
+    by = 3 if since else 2
+    assert database._connection.execute(
+        "SELECT * FROM refused_episodes").fetchall() == [
+        (2, 2, 1, 1, "claude_code", None, 1, 0),
+        *((number, 3, by, 1, "claude_code", None, 1, 0)
+          for number in (3, 4))]
+    assert database._connection.execute(
+        "SELECT * FROM refused_moments").fetchall() == [
+        (4, 1, 2, 1, "claude_code", None)]
+    run = Runs(database, tmp_path / "settings.json", Model(
+        decides_otherwise=unless("told of 3", RefusedByModel("No."),
+                                 nothing_joined))).start()
+
+    def asked(*said, model=None):
+        """The episodes of each call and its moments, once the run asked for
+        after these has completed."""
+        before = len(run.model.decided)
+        run.say(*said)
+        if model:
+            run.choices.change_settings({"model": model})
+        assert run.run()["state"] == "completed"
+        return [(each.episodes, [line.split(": ")[1] for line in
+                                 each.part("moments") if line])
+                for each in run.model.decided[before:]]
+
+    assert asked() == [
+        ([5, 6], []), ([7], []), ([2], []), *[([3, 4], [])] * 4,
+        *[([3], [])] * 4, ([4], []), ([1], ["After a (n)"]),
+        ([1, 2], ["After c (n)"])]
+    assert asked("h") == [([8], [])]
+    assert asked(model="large") == [([3], [])] * 4
+    run.stop()
+    database.close()
+
+
+def _joined(id, first, episode, joins, answer, run=1):
+    held = json.dumps({"episode": episode, "joins": joins, "answer": answer})
+    return (f"INSERT INTO steps VALUES ({id}, {run}, 'decide_event', {first}, "
+            f"{first}, NULL, NULL, '{held}', {id})")
+
+
+def _decided_as_joins(*episodes):
+    """What a step of decide says of these, of which each two that follow one
+    another are one thing."""
+    kept = {"joins": [{"event": None, "episodes": [*pair]} for pair in
+                      zip(episodes[::2], episodes[1::2], strict=True)],
+            "relationships": [], "moments": [], "pending": []}
+    return json.dumps({"batch": episodes, "episodes": episodes,
+                       "moments": [], "answer": kept, "kept": kept})
+
+
+def _made_of_5(folder, texts, statements):
+    """A memory of version 5 that holds these messages, and what these
+    statements write, each with what it is given."""
+    make_older(folder, 5, *((USER, "Ines", text) for text in texts))
+    connection = driver.connect(folder / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in statements:
+        connection.execute(*([statement] if isinstance(statement, str) else
+                             statement))
+    connection.execute("COMMIT")
+    connection.close()
+
+
+def test_a_join_that_was_refused_before_waits_after(tmp_path):
+    """Since nothing had written its event: two of the three of a batch, of
+    which the run that completed had left each. It is asked about once more,
+    and what was answered is not."""
+    joins = [{"event": None, "episodes": [number, number + 3]}
+             for number in (1, 2, 3)]
+    kept = {"joins": joins, "relationships": [], "moments": [], "pending": []}
+    decided = json.dumps({"batch": [*range(1, 7)],
+                          "episodes": [*range(1, 7)], "moments": [],
+                          "answer": kept, "kept": kept})
+    make_older(tmp_path, 5, *((USER, "Ines", text) for text in "abcdef"))
+    connection = driver.connect(tmp_path / "memory.db", MEMORY_KEY)
+    sqlite._configure(connection)
+    connection.execute("BEGIN")
+    for statement in (
+            REFUSED_5[0], CUT_OFF[1].replace("2, NULL", "6, NULL", 1),
+            *_told_by(1, *range(1, 7)),
+            *(_EXTRACTED.format(id, 1, id) for id in range(1, 7)),
+            f"INSERT INTO steps VALUES (7, 1, 'decide', 1, 6, NULL, NULL, "
+            f"'{decided}', NULL)",
+            _joined(8, 1, 1, [1], None), _joined(9, 1, 1, [2], {
+                "events": [{"join": 2, "one_thing": False}]}),
+            _joined(10, 1, 1, [3], None)):
+        connection.execute(statement)
+    connection.execute("COMMIT")
+    connection.close()
+    database = _opened(tmp_path)
+    assert database._connection.execute(
+        "SELECT * FROM refused_joins").fetchall() == [
+        (7, number, 1, 1, "claude_code", None) for number in (1, 3)]
+    run = Runs(database, tmp_path / "settings.json").start()
+    given = run.ask()
+    assert run.ended(given)["undecided"] == 0
+    assert [each.joins for each in run.model.calls] == [{1: [1, 4],
+                                                         3: [3, 6]}]
+    assert [each.event for each in run.episodes()] == [1, None, 2] * 2
+    run.stop()
+    database.close()
+
+
+def test_a_join_of_a_batch_that_was_refused_before_is_of_its_answer(tmp_path):
+    """The batch was refused to a run that failed, and decided about by the
+    next, which was refused the event of one of its joins. The step that has
+    no answer says of no join, though it stands at the same message and is of
+    the same episodes."""
+    _made_of_5(tmp_path, "abcdef", [
+        REFUSED_5[0], _failed(1), CUT_OFF[1].replace(
+            f"1, '{'1' * 32}'", f"2, '{'2' * 32}'").replace(
+            "2, NULL", "6, NULL", 1), *_told_by(1, *range(1, 7)),
+        *(_EXTRACTED.format(id, 1, id) for id in range(1, 7)),
+        _decided(7, 1, 1, 6, [*range(1, 7)], [], None),
+        ("INSERT INTO steps VALUES (8, 2, 'decide', 1, 6, NULL, NULL, ?, "
+         "NULL)", [_decided_as_joins(*range(1, 7))]),
+        _joined(9, 1, 1, [1, 3], {"events": [
+            {"join": number, "one_thing": False} for number in (1, 3)]},
+            run=2), _joined(10, 1, 1, [2], None, run=2)])
+    database = _opened(tmp_path)
+    assert database._connection.execute(
+        "SELECT * FROM refused_joins").fetchall() == [
+        (8, 2, 2, 1, "claude_code", None)]
+    run = Runs(database, tmp_path / "settings.json").start()
+    assert run.run()["undecided"] == 0
+    assert [each.joins for each in run.model.calls] == [{2: [3, 4]}]
+    run.stop()
+    database.close()
+
+
+def test_the_joins_that_were_refused_are_found_without_a_look_at_every_step(
+        tmp_path, monkeypatch):
+    """For each of them: what the upgrade does for that grows with the steps
+    there are, and not with these as often as there are joins. It is counted by
+    what SQLite does, a hundred for each step at the most, whatever the
+    machine is."""
+    joins, looks = 500, []
+    firsts = range(1, 2 * joins, 2)
+    _made_of_5(tmp_path, ["a"] * 2 * joins, [
+        REFUSED_5[0], CUT_OFF[1].replace("2, NULL", f"{2 * joins}, NULL", 1),
+        *_told_by(1, *range(1, 2 * joins + 1)),
+        *(_EXTRACTED.format(id, 1, id) for id in range(1, 2 * joins + 1)),
+        *(("INSERT INTO steps VALUES (NULL, 1, 'decide', ?, ?, NULL, NULL, ?, "
+           "NULL)", [first, first + 1, _decided_as_joins(first, first + 1)])
+          for first in firsts),
+        *(_joined("NULL", first, first, [1], None) for first in firsts)])
+
+    class Looked:
+        """A connection that says how much SQLite does for the joins."""
+
+        def __init__(self, connection):
+            self.held = connection
+
+        def __getattr__(self, name):
+            return getattr(self.held, name)
+
+        def execute(self, statement, *given):
+            if not statement.startswith("INSERT INTO refused_joins"):
+                return self.held.execute(statement, *given)
+            self.held.set_progress_handler(lambda: looks.append(1), 1000)
+            try:
+                return self.held.execute(statement, *given)
+            finally:
+                self.held.set_progress_handler(None, 0)
+
+    upgrade = schema.upgrade
+    monkeypatch.setattr(schema, "upgrade", lambda connection, keep: upgrade(
+        Looked(connection), keep))
+    database = _opened(tmp_path)
+    count = database._connection.execute
+    assert count("SELECT count(*) FROM refused_joins").fetchone() == (joins,)
+    steps, = count("SELECT count(*) FROM steps").fetchone()
+    assert steps == 4 * joins and 1000 * len(looks) < 100 * steps
+    database.close()
+
+
 @pytest.mark.parametrize("version, where", [
     *product((1, 2), ("CREATE TABLE episodes ", "INSERT INTO entities ",
                       "INSERT INTO relationship_profile_versions ")),
     *product((1, 2, 3), ("CREATE TABLE event_versions ",
                          "DROP TRIGGER runs_not_changed_once_ended",
-                         "CREATE INDEX episodes_of_a_day "))])
+                         "CREATE INDEX episodes_of_a_day ")),
+    *product((1, 3, 4), ("ALTER TABLE episode_mentions ",
+                         "DROP VIEW episode_texts",
+                         "CREATE VIEW episode_texts AS\n    SELECT id, text, ("
+                         "\n        SELECT coalesce(group_concat(\n")),
+    *product((1, 4, 5), ("ALTER TABLE runs ADD COLUMN leaves_aside ",
+                         "ALTER TABLE runs DROP COLUMN answered",
+                         "UPDATE set_aside SET not_taken ",
+                         "INSERT INTO refused_episodes ",
+                         "INSERT INTO moments_given ",
+                         "INSERT INTO refused_joins ",
+                         "UPDATE episode_mentions SET message ",
+                         "CREATE TRIGGER episodes_where_their_mentions_are",
+                         "DROP INDEX episode_entities_by_entity",
+                         "DROP INDEX episode_mentions_said_to_be"))])
 def test_a_process_killed_in_the_upgrade_leaves_the_older_memory(
         tmp_path, version, where):
     """At any statement of a step, and the next start makes the whole."""

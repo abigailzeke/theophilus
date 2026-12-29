@@ -315,6 +315,52 @@ export function typedLook() {
   return problems
 }
 
+// A message of hers that answers questions, `ANSWERED`, as the App writes one:
+// - a question is drawn as it was asked, no mark in it read, over its answer;
+// - an answer that begins with > is a quotation of its own, and no more of its
+//   question;
+// - each line has the direction of its own words: a question in Arabic begins
+//   at the right, its last mark at its left end, and the answer in English
+//   under it at the left; and every quotation's bar is at the left.
+export const ANSWERED = [
+  '> Is \\_\\_init\\_\\_.py kept?\nYes, it is.',
+  '> How many are coming?\n\n> 5 people',
+  '> هل نلتقي عند الميناء؟\nYes, at nine.',
+].join('\n\n')
+export function answeredLook() {
+  const problems = []
+  const want = (what, found, wanted) => {
+    if (JSON.stringify(found) !== JSON.stringify(wanted)) problems.push(`${what}: ${JSON.stringify(found)}, where the brief gives ${JSON.stringify(wanted)}`)
+  }
+  const messages = [...document.querySelectorAll('[data-testid=user-message]')]
+  if (!messages.length) problems.push('no message of hers')
+  for (const message of messages) {
+    const where = `${message.closest('[data-testid=earlier]') ? 'an earlier' : 'a'} message of hers`
+    const said = message.querySelector('[data-testid=user-text]')
+    const quotations = [...said.querySelectorAll('blockquote')]
+    want(`${where}, its questions, and the answer that is a quotation too`, quotations.map((each) => each.textContent.trim()), ['Is __init__.py kept?', 'How many are coming?', '5 people', 'هل نلتقي عند الميناء؟'])
+    want(`${where}, the marks read in them`, said.querySelectorAll('blockquote :not(p)').length, 0)
+    want(`${where}, the answers under them`, quotations.map((each) => each.nextElementSibling?.textContent.trim()), ['Yes, it is.', '', '', 'Yes, at nine.'])
+    const left = (element) => Math.round(element.getBoundingClientRect().left - said.getBoundingClientRect().left)
+    want(`${where}, where each quotation's bar stands`, quotations.map((each) => [left(each), parseFloat(getComputedStyle(each).borderLeftWidth) > 0]), quotations.map(() => [0, true]))
+    // A letter of a paragraph, by its place in it, as far as it stands from the
+    // paragraph's own left and right.
+    const letter = (paragraph, at) => {
+      const range = document.createRange()
+      range.setStart(paragraph.firstChild, at)
+      range.setEnd(paragraph.firstChild, at + 1)
+      const [{ left, right }, room] = [range.getBoundingClientRect(), paragraph.getBoundingClientRect()]
+      return { left: Math.round(left - room.left), right: Math.round(room.right - right) }
+    }
+    const asked = quotations.at(-1).querySelector('p')
+    const [first, last] = [0, asked.textContent.length - 1].map((at) => letter(asked, at))
+    want(`${where}, how far its question in Arabic begins from the right`, first.right, 0)
+    if (last.left >= first.left) problems.push(`${where}, its question in Arabic: its last mark stands at ${last.left}, and its first letter at ${first.left}`)
+    want(`${where}, how far the answer in English begins from the left`, letter(quotations.at(-1).nextElementSibling, 0).left, 0)
+  }
+  return problems
+}
+
 // How wide her bubbles stand: each against the edge of the column's room on
 // her side, none wider than 82% of that room, and one of a word or a line of
 // code too long for it exactly that wide. The page holds one of each.

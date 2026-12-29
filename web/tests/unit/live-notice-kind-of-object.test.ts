@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { notices } from '../../src/lib/api'
-import { NOTICE_WAITS } from '../../src/lib/live'
+import { WAITS } from '../../src/lib/waits'
 import { fake, settle } from './fake'
 
 const STREAM = 'event: open\ndata: {"notice": 0}\n\nevent: notice\ndata: {"notice": 1, "kind": "constructor"}\n\n'
@@ -28,7 +28,7 @@ describe('a notice whose kind is a member of every object', () => {
     await made.store.start()
     await settle()
     expect(opened).toBe(1)
-    made.advance(NOTICE_WAITS[0])
+    made.advance(WAITS[0])
     await settle()
     expect(opened).toBe(2)
   })

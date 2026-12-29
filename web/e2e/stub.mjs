@@ -82,9 +82,11 @@
 // a panel is shown, and state.panelsSize its size, each by its ID, where that is
 // not as it ships, and state.panelsOrder the IDs of the panels in the user's
 // order; state.panelFailures a word for why a panel could not be filled, by its
-// ID; state.asking more panels that ask, and state.listing more that list files,
-// which no server has, and state.offered those of a service that is installed with
-// it, each whole. PUT /api/dashboard/<id> shows, hides or resizes a panel and
+// ID, and state.dashboardFailure one for why none of it can be read, by which
+// every read is refused with a 500 until that is null again; state.asking more
+// panels that ask, and state.listing more that list files, which no server has, and
+// state.offered those of a service that is installed with it, each whole.
+// PUT /api/dashboard/<id> shows, hides or resizes a panel and
 // PUT /api/dashboard puts them in an order, each by the server's own rule and
 // with its refusals, and none is announced. What each read of it does may be
 // scripted by the test, as a read of the files under outputs/ is, or refused by a
@@ -528,6 +530,7 @@ export function createStub({ root, fixtures }) {
     panelsSize: {},
     panelsOrder: [],
     panelFailures: {},
+    dashboardFailure: null,
   }
   // The files the stub serves, by path: the test's, and each upload's.
   const served = new Map(Object.entries(fixtures.files ?? {}))
@@ -1133,7 +1136,7 @@ export function createStub({ root, fixtures }) {
   }
   // GET /api/dashboard, or what the read's script does.
   async function dashboardRead(req, res) {
-    const answer = () => dashboardAnswer(res)
+    const answer = () => (state.dashboardFailure === null ? dashboardAnswer(res) : refuse(res, 500, state.dashboardFailure, 'Refused by the test.'))
     const script = dashboardScripts.shift()
     if (!script) return answer()
     await script({

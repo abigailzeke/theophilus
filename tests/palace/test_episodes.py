@@ -3,6 +3,7 @@ that they rest on: what the schema refuses whoever writes, tried on the
 connection itself, and what the core's own operations write."""
 
 import json
+import random
 from dataclasses import replace
 from datetime import date, datetime
 
@@ -11,8 +12,28 @@ import pytest
 from palace.core.memory import Memory
 from palace.core.times import days_told_of
 from palace.outbound.sqlite import driver
-from palace.ports.db import DayStart, Place, Profile
-from support import MADE, MAKING, RUN, Uncommitted, person, record, said, told
+from palace.ports.db import (
+    Aside,
+    At,
+    DayStart,
+    NewStep,
+    Place,
+    Profile,
+    RunFailure,
+    SaidToBe,
+)
+from palace.ports.names import alike
+from support import (
+    MADE,
+    MAKING,
+    RUN,
+    Uncommitted,
+    assert_mentioned_as_when_all_were_numbered,
+    person,
+    record,
+    said,
+    told,
+)
 
 AT = "'2026-12-07T10:15:00.000Z'"
 
@@ -49,9 +70,11 @@ EPISODE = {"id": 1, "run": 1, "first_message": 1, "day": "'2026-12-07'",
 
 
 def _episode(connection, *, messages=(1,), entities=((1, 1),), mentions=(),
-             **changed):
-    """An episode in one transaction, its own row after those beside it."""
+             stands=None, **changed):
+    """An episode in one transaction, its own row after those beside it. Its
+    names stand at its first message, or at another."""
     row = {**EPISODE, **changed}
+    at = row["first_message"] if stands is None else stands
     connection.execute("BEGIN")
     try:
         for message in messages:
@@ -59,12 +82,13 @@ def _episode(connection, *, messages=(1,), entities=((1, 1),), mentions=(),
                  message=message)
         for entity, subject in entities:
             _row(connection, "episode_entities", episode=row["id"],
-                 entity=entity, subject=subject)
-        for place, (name, alike, subject) in enumerate(mentions, 1):
+                 entity=entity, subject=subject, message=at)
+        for place, (name, alike, subject, *what) in enumerate(mentions, 1):
             connection.execute(
                 "INSERT INTO episode_mentions (episode, place, name, alike, "
-                "subject) VALUES (?, ?, ?, ?, ?)",
-                (row["id"], place, name, alike, subject))
+                "subject, what, message) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (row["id"], place, name, alike, subject, *(what or [None]),
+                 None if at == "NULL" else at))
         _row(connection, "episodes", **row)
         connection.execute("COMMIT")
     finally:
@@ -99,6 +123,10 @@ def test_an_episode_that_keeps_every_rule_is_taken(connection):
     ({"mentions": (("A", "a", 1), ("a", "a", 0))}, "UNIQUE"),
     ({"mentions": (("a", "a", 2),)}, "CHECK"),
     ({"mentions": (("a", "", 1),)}, "CHECK"), ({"run": 2}, "FOREIGN KEY"),
+    ({"mentions": (("a", "a", 1),), "entities": (), "messages": (1, 2),
+      "stands": 2}, "a mention stands where its episode does"),
+    ({"messages": (1, 2), "stands": 2},
+     "a name stands where its episode does"),
     ({"run": "NULL"}, "NOT NULL"), ({"id": "NULL"}, "NOT NULL")])
 def test_an_episode_rests_on_what_is_there(connection, changed, why):
     """On a message, the first of which is its place, on a run, and on a
@@ -160,6 +188,25 @@ def test_an_episode_has_at_most_twelve_names(connection):
     with pytest.raises(driver.Error, match="at most twelve"):
         _episode(connection, id=2, mentions=names,
                  entities=((1, 1), (2, 0)))
+
+
+@pytest.mark.parametrize("what, taken", [
+    (None, True), ("a", True), ("\U0001f600" * 100, True), ("a  \xb7 b", True),
+    ("a" * 101, False), ("", False), ("a\nb", False), ("a\u2028b", False),
+    ("a\x85b", False), ("a\x01", False), ("a\tb", False), ("a\x7f", False),
+    ("a\x00b", False)])
+def test_what_a_thing_is_is_one_line_of_at_most_a_hundred_characters(
+        connection, what, taken):
+    """Or nothing, where its episode does not say it."""
+    given = {"mentions": (("a", "a", 1, what),)}
+    if taken:
+        _episode(connection, **given)
+        assert connection.execute("SELECT what FROM episode_mentions"
+                                  ).fetchall() == [(what,)]
+    else:
+        with pytest.raises(driver.Error, match="CHECK"):
+            _episode(connection, **given)
+        assert _count(connection, "episode_mentions") == 0
 
 
 def test_an_episode_is_written_whole_and_never_changed(connection):
@@ -370,12 +417,13 @@ def test_a_run_is_added_as_it_starts(connection, database):
         "started_at": "2026-12-07T12:00:00.000Z", "started_offset": 480,
         "ended_at": None, "ended_offset": None, "provider": "claude_code",
         "model": "a-model", "last_model": None, "usage": None,
-        "total": 0, "unanswered": 0, "answered": 0, "function": None,
+        "total": 0, "unanswered": 0, "function": None,
         "at_message": None, "at_part": None, "at_call": None,
         "count": 0, "counted_by": "0.5.0", "failure": None,
         "failure_message": None, "failure_until": None,
         "failure_until_offset": None, "day_start_hour": 4,
-        "day_start_set_by": "default"}
+        "day_start_set_by": "default", "leaves_aside": 0, "not_valid": 0,
+        "waited": 0}
 
 
 def test_one_run_works_at_a_time(connection, database):
@@ -466,7 +514,11 @@ def test_a_failure_has_one_of_seven_kinds_and_its_sentence(connection, kind):
     {"counted_by": "''"}, {"day_start_hour": 24}, {"day_start_hour": -1},
     {"day_start_set_by": "'user'"}, {"day_start_set_by": "NULL"},
     {"total": -1}, {"total": "NULL"}, {"unanswered": -1},
-    {"unanswered": "NULL"}, {"answered": 2}, {"answered": "NULL"},
+    {"unanswered": "NULL"},
+    {"leaves_aside": 2}, {"leaves_aside": "NULL"},
+    # Of those that came to no answer.
+    {"not_valid": 1}, {"unanswered": 2, "not_valid": -1},
+    {"not_valid": "NULL"}, {"waited": 2}, {"waited": "NULL"},
     {"at_message": 1},
     {"function": "'extract'", "at_message": 9},
     {"function": "'extract'", "at_part": 1},
@@ -637,6 +689,7 @@ def test_an_episode_is_read_as_it_was_written(memory, database):
     assert (held.kind, held.lasting, held.said_by, held.text) == (
         "asked", True, "agent", "Mara took \"the ferry\".")
     assert (held.told_from, held.told_to) == ("2026-11", "2026-12-01")
+    assert held.things == held.what == {}
     assert held.time == datetime.fromisoformat("2026-12-07T18:15:00+08:00")
     assert held.day == date(2026, 12, 7)
     assert _held(database, "episode:2") is None
@@ -675,6 +728,185 @@ def test_a_mention_is_one_line_of_at_most_two_hundred_characters(
         with pytest.raises(driver.Error, match="CHECK"):
             told(database, mentions=(name,))
         assert _held(database) is None
+
+
+# What a thing is.
+
+def _what(database, *names):
+    """What stands for each of these names, in every episode that has it."""
+    held = {}
+    with database.reading(60, lambda: False) as unit:
+        for number in range(1, unit.newest_episode() + 1):
+            episode = unit.episode(number)
+            for name in episode.mentions:
+                held.setdefault(alike(name), set()).add(
+                    episode.what.get(name))
+    assert all(len(each) == 1 for each in held.values()), held
+    return tuple(held[alike(name)].pop() for name in names)
+
+
+def _gave(database):
+    """What each episode says itself that its things are."""
+    with database.reading(60, lambda: False) as unit:
+        return [dict(unit.episode(number).things)
+                for number in range(1, unit.newest_episode() + 1)]
+
+
+def test_what_a_thing_is_is_given_once_and_stands_with_its_name_everywhere(
+        memory, database):
+    """In an episode of before and in one of after, whatever the case of the
+    name and its spaces, and none in one of another name."""
+    record(memory, "1", "2", "3")
+    told(database, mentions=("the Petrel", "Oslo"))
+    assert _what(database, "the Petrel") == (None,)
+    told(database, messages=(2,), mentions=("THE  petrel",),
+         things={"THE  petrel": "a ferry"})
+    told(database, messages=(3,), mentions=("The Petrel", "Rex"))
+    assert _what(database, "the petrel", "Oslo", "Rex") == ("a ferry", None,
+                                                            None)
+    # The episode alone that gave the words says that it did.
+    assert _gave(database) == [{}, {"THE  petrel": "a ferry"}, {}]
+
+
+def test_of_all_that_was_said_of_a_thing_the_last_in_the_log_stands(
+        memory, database):
+    """And what a message said that was read late does not pass what was said
+    since, though it is kept."""
+    record(memory, *map(str, range(1, 6)))
+    for message, what in ((1, "a canoe"), (4, "a kayak"), (3, "a barge"),
+                          (4, "a boat"), (2, "a raft")):
+        told(database, messages=(message,), mentions=("Gannet",),
+             things={"Gannet": what})
+    told(database, messages=(5,), mentions=("gannet",))
+    # Of two from one message the later stands.
+    assert _what(database, "Gannet") == ("a boat",)
+    assert [*map(len, _gave(database))] == [1, 1, 1, 1, 1, 0]
+
+
+@pytest.mark.parametrize("first, again", [
+    ("a ferry", "a ferry"), ("a ferry", "A  Ferry"),
+    ("a f\xe9rry", "a fe\u0301rry")])
+def test_words_that_only_repeat_what_stands_are_not_kept_again(
+        memory, database, first, again):
+    """So that the first to say them stays the one that does. Said again after
+    another word, they are new."""
+    record(memory, *map(str, range(1, 5)))
+    for message, what in ((1, first), (2, again), (3, "a tug"), (4, again)):
+        told(database, messages=(message,), mentions=("the Petrel",),
+             things={"the Petrel": what})
+        _covered(database, (message, message, None))
+    assert _gave(database) == [{"the Petrel": first}, {},
+                               {"the Petrel": "a tug"},
+                               {"the Petrel": again}]
+    assert _what(database, "the Petrel") == (again,)
+
+
+def test_what_is_said_of_one_name_in_two_spellings_is_kept_with_the_first(
+        memory, database):
+    record(memory, "a")
+    told(database, mentions=("the  PETREL",), mentions_only=("the petrel",),
+         things={"the petrel": "a ferry"})
+    assert _held(database).mentions == {"the  PETREL": True}
+    assert _held(database).things == _held(database).what == {
+        "the  PETREL": "a ferry"}
+
+
+def _covered(database, *steps, run=1):
+    """Say that the run has read these messages, or, where that is said, that
+    it set them aside: each the first, the last and the part."""
+    with database.writing() as unit:
+        for first, last, part, *aside in steps:
+            unit.add_step(run, NewStep("extract", first, last, part,
+                                       part and 9, None if aside else {}))
+            if aside:
+                unit.put_aside(run, Aside(first, part, part and 9, 1,
+                                          "claude_code", None, False))
+
+
+READ = [((1, 4, None), (5, 5, None)), ((1, 1, None), (2, 3, None),
+                                       (4, 4, None))]
+UNREAD = [((1, 2, None), (4, 4, None)), ((1, 3, None),), (),
+          ((1, 2, None), (3, 3, None, "aside"), (4, 4, None)),
+          # Of one that is read in parts another may be to come, and of the
+          # one that gave the words too.
+          ((1, 2, None), (3, 3, 1), (3, 3, 2), (4, 4, None)),
+          ((1, 1, 2), (2, 4, None))]
+
+
+@pytest.mark.parametrize("steps, kept", [*((each, False) for each in READ),
+                                         *((each, True) for each in UNREAD)])
+def test_what_is_said_again_is_kept_where_one_between_is_still_to_be_read(
+        memory, database, steps, kept):
+    """That one may yet say otherwise. It stands then until this message, and
+    not past it, though the two said the same before."""
+    record(memory, *map(str, range(1, 7)))
+    told(database, mentions=("Gannet",), things={"Gannet": "a canoe"})
+    _covered(database, *steps)
+    told(database, messages=(5,), mentions=("Gannet",),
+         things={"Gannet": "a canoe"})
+    assert _gave(database)[1] == ({"Gannet": "a canoe"} if kept else {})
+    told(database, messages=(3,), mentions=("Gannet",),
+         things={"Gannet": "a raft"})
+    assert _what(database, "Gannet") == ("a canoe" if kept else "a raft",)
+
+
+def test_what_a_step_reads_is_read_with_it(memory, database):
+    """Though it is not stored yet as its episodes are written: a thing of
+    which two of its messages say the same is said once. One that the run has
+    passed over, as where it takes up another step first, is still to come."""
+    record(memory, *map(str, range(1, 9)))
+    told(database, messages=(2,), mentions=("Gannet",),
+         things={"Gannet": "a canoe"})
+    _covered(database, (1, 2, None))
+    with database.writing() as unit:
+        unit.begin_step(1, At("extract", 3), 1, "0.5.0", 1)
+    told(database, messages=(5,), mentions=("Gannet",),
+         things={"Gannet": "a canoe"})
+    with database.writing() as unit:
+        unit.begin_step(1, At("extract", 7), 1, "0.5.0", 1)
+    told(database, messages=(8,), mentions=("Gannet",),
+         things={"Gannet": "a canoe"})
+    assert [*map(len, _gave(database))] == [1, 0, 1]
+
+
+@pytest.mark.parametrize("aside, kept", [(3, True), (1, True), (5, False),
+                                         (6, False)])
+def test_what_completed_runs_took_in_is_read_but_for_what_they_set_aside(
+        memory, database, aside, kept):
+    """Whichever run asks."""
+    record(memory, *map(str, range(1, 7)))
+    told(database, mentions=("Gannet",), things={"Gannet": "a canoe"})
+    _covered(database, (1, aside - 1 or 1, None), (aside, aside, None,
+                                                   "aside"))
+    with database.writing() as unit:
+        unit.end_run(1, MADE, None, 0)
+        unit.add_run(replace(RUN, task="1" * 32, through=6))
+    # The first took in one message alone, by its through.
+    database._connection.execute("DROP TRIGGER runs_not_changed_once_ended")
+    database._connection.execute("UPDATE runs SET through = 5 WHERE id = 1")
+    told(database, messages=(5,), mentions=("Gannet",),
+         things={"Gannet": "a canoe"})
+    assert _gave(database)[1] == ({"Gannet": "a canoe"} if kept else {})
+
+
+def test_what_a_completed_run_left_of_a_failed_one_is_still_to_be_read(
+        memory, database):
+    """So that what is said again after it is kept."""
+    record(memory, *map(str, range(1, 7)))
+    told(database, mentions=("Gannet",), things={"Gannet": "a canoe"})
+    _covered(database, (1, 2, None), (3, 3, None, "aside"))
+    with database.writing() as unit:
+        unit.end_run(1, MADE, RunFailure("output_refused", "It ended."), 0)
+        unit.add_run(replace(RUN, task="1" * 32, through=5))
+    _covered(database, (4, 5, None), run=2)
+    with database.writing() as unit:
+        unit.end_run(2, MADE, None, 0)
+        unit.add_run(replace(RUN, task="2" * 32, through=6))
+    for message in (6, 2):
+        told(database, messages=(message,), mentions=("Gannet",),
+             things={"Gannet": "a canoe"})
+    assert _gave(database) == [{"Gannet": "a canoe"}, {"Gannet": "a canoe"},
+                               {}]
 
 
 def test_the_first_message_is_so_by_its_place_and_not_by_its_time(memory,
@@ -772,6 +1004,52 @@ def test_every_name_mentioned_is_read_once_as_it_last_was(memory, database):
         "OSLO": Place(3, 4), "the petrel": Place(3, 4)}
 
 
+def test_a_name_is_read_with_what_was_said_of_it_before_that_message(
+        memory, database):
+    """So that a message that is tried again is given nothing of what was said
+    since."""
+    record(memory, "1", "2", "3", "4")
+
+    def before(message):
+        return {each.name: each.what for each in
+                _read(database, "mentioned", message)}
+
+    told(database, messages=(3,), mentions=("Gannet",),
+         things={"Gannet": "a kayak"})
+    told(database, messages=(1,), mentions=("Gannet", "Oslo"),
+         things={"Gannet": "a canoe"})
+    told(database, messages=(2,), mentions=("gannet",))
+    assert before(1) == {}
+    assert before(2) == {"Gannet": "a canoe", "Oslo": None}
+    assert before(3) == {"gannet": "a canoe", "Oslo": None}
+    assert before(4) == {"Gannet": "a kayak", "Oslo": None}
+    assert [_read(database, "said_to_be", "GANNET", message)
+            for message in range(4)] == [
+        None, SaidToBe("a canoe", Place(1, 2)),
+        SaidToBe("a canoe", Place(1, 2)), SaidToBe("a kayak", Place(3, 1))]
+    assert _read(database, "said_to_be", "Oslo", 4) is None
+
+
+def test_the_names_mentioned_are_those_of_a_look_at_every_mention(memory,
+                                                                  database):
+    """In whatever order the messages were read, and whoever wrote a name
+    how."""
+    chance = random.Random(6)
+    record(memory, *map(str, range(1, 31)))
+    for number in range(150):
+        names = [chance.choice(("{}", "THE {}", "the  {}")).format(name)
+                 for name in chance.sample(["Boat", "caf\xe9", "\u6771",
+                                            "Oslo", "a", "b"], 3)]
+        told(database, f"Episode {number}.",
+             messages=(chance.randint(2, 30),), mentions=names,
+             things={name: f"Of {number}." for name in names
+                     if chance.random() < 0.2})
+    with database.reading(60, lambda: False) as unit:
+        for before in range(1, 33):
+            assert_mentioned_as_when_all_were_numbered(unit, before)
+        assert len(unit.mentioned(31)) == 12
+
+
 def test_the_names_mentioned_before_a_message_are_the_same_whenever_asked(
         memory, database):
     """So that a message that was set aside, and is tried again after others
@@ -801,8 +1079,9 @@ def test_an_episode_is_in_both_its_indexes_in_the_transaction_of_its_row(
         memory, database):
     """And each index is whole, that which keeps to the table held to it."""
     record(memory, "a")
-    told(database, "A boat to \u6771\u4eac.", mentions=("the Petrel",
-                                                       "\u4eac\u90fd"))
+    told(database, "A boat to \u6771\u4eac.", mentions=(
+        "the Petrel", "Oslo", "\u4eac\u90fd"), things={
+            "the Petrel": "a ferry", "\u4eac\u90fd": "a city"})
     told(database, "Nothing more.")
     connection = database._connection
     database._connection = Uncommitted(connection)
@@ -819,7 +1098,12 @@ def test_an_episode_is_in_both_its_indexes_in_the_transaction_of_its_row(
     assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
     assert connection.execute(
         "SELECT mentions FROM episodes_text WHERE rowid = 1").fetchone() == (
-            "the Petrel \ue000 \u4eac\u90fd",)
+            "the Petrel \ue000 a ferry \ue000 Oslo \ue000 \u4eac\u90fd \ue000 "
+            "a city",)
+    # It holds what the episode gave, and nothing of what stands now.
+    told(database, mentions=("the Petrel",), things={"the Petrel": "a tug"})
+    connection.execute("INSERT INTO episodes_text (episodes_text, rank) "
+                       "VALUES ('integrity-check', 1)")
 
 
 def test_the_check_of_the_first_index_would_see_a_name_it_lacks(memory,

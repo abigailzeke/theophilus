@@ -720,6 +720,182 @@ VERSION_4 = (
     """CREATE INDEX episodes_of_a_run ON episodes (run, first_message, id)""",
     """CREATE INDEX episodes_of_a_day ON episodes (day, first_message, id)""")
 
+# Version 5's, in the same way.
+VERSION_5 = (
+    """ALTER TABLE episode_mentions ADD COLUMN what TEXT CHECK (
+            
+            what <> '' AND length(what) <= 100
+            AND what NOT GLOB '*[' || char(10) || '-' || char(13) ||
+                char(28) || '-' || char(30) || char(133, 8232, 8233) || ']*'
+            AND what NOT GLOB '*[' || char(1) || '-' || char(31) ||
+                char(127) || '-' || char(159) || ']*'
+            AND instr(what, char(0)) = 0)""",
+    """CREATE INDEX episode_mentions_said_to_be
+    ON episode_mentions (alike, episode) WHERE what IS NOT NULL""",
+    """DROP VIEW episode_texts""",
+    """CREATE VIEW episode_texts AS
+    SELECT id, text, (
+        SELECT coalesce(group_concat(
+            name || ifnull(' \ue000 ' || what, ''),
+            ' \ue000 ' ORDER BY place), '')
+        FROM episode_mentions WHERE episode = episodes.id) AS mentions
+    FROM episodes""")
+
+# Version 6's, in the same way.
+VERSION_6 = (
+    """ALTER TABLE runs ADD COLUMN leaves_aside INTEGER NOT NULL DEFAULT 0
+        CHECK (leaves_aside IN (0, 1))""",
+    """ALTER TABLE runs ADD COLUMN not_valid INTEGER NOT NULL DEFAULT 0
+        CHECK (not_valid BETWEEN 0 AND unanswered)""",
+    """ALTER TABLE runs ADD COLUMN waited INTEGER NOT NULL DEFAULT 0
+        CHECK (waited IN (0, 1))""",
+    """CREATE TABLE functions_answered (
+        run INTEGER NOT NULL REFERENCES runs (id),
+        function TEXT NOT NULL CHECK (function <> ''),
+        PRIMARY KEY (run, function)
+    ) STRICT, WITHOUT ROWID""",
+    """INSERT INTO functions_answered (run, function)
+    SELECT DISTINCT runs.id, steps.function
+    FROM runs JOIN steps ON steps.run = runs.id WHERE answered""",
+    """DROP TRIGGER runs_not_changed_once_ended""",
+    """ALTER TABLE runs DROP COLUMN answered""",
+    """CREATE TRIGGER runs_not_changed_once_ended BEFORE UPDATE OF
+        id, task, state, requested_by, requested_at, requested_offset,
+        through, after, started_at, started_offset, ended_at, ended_offset,
+        provider, model, last_model, usage, total, unanswered, leaves_aside,
+        not_valid, waited, function, at_message, at_part, at_call, failure,
+        failure_message, failure_until, failure_until_offset, day_start_hour,
+        day_start_set_by
+    ON runs WHEN OLD.state <> 'working'
+    BEGIN SELECT RAISE(ABORT, 'a run that has ended is never changed'); END""",
+    """CREATE INDEX steps_of_what_is_set_aside ON steps (first_message, part)
+    WHERE answer = 'null'""",
+    """ALTER TABLE set_aside ADD COLUMN not_taken INTEGER NOT NULL DEFAULT 0
+        CHECK (not_taken IN (0, 1))""",
+    """UPDATE set_aside SET not_taken = tries > 0""",
+    """CREATE TABLE refused_episodes (
+        episode INTEGER PRIMARY KEY REFERENCES episodes (id),
+        batch INTEGER NOT NULL REFERENCES episodes (id),
+        run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> ''),
+        not_taken INTEGER NOT NULL CHECK (not_taken IN (0, 1)),
+        looked_through INTEGER NOT NULL DEFAULT 0
+            CHECK (looked_through IN (0, 1))
+    ) STRICT""",
+    """INSERT INTO refused_episodes (episode, batch, run, tries, provider,
+        model, not_taken)
+    SELECT episode, answer ->> '$.batch[0]', runs.id, 1, provider, model, 1
+    FROM (SELECT asked.value AS episode, max(steps.id) AS step
+            FROM steps, json_each(answer, '$.episodes') AS asked
+            WHERE json_type(answer, '$.batch') = 'array' GROUP BY asked.value)
+        JOIN steps ON steps.id = step JOIN runs ON runs.id = steps.run
+    WHERE json_type(answer, '$.answer') = 'null'""",
+    """CREATE TABLE moments_given (
+        moment INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        PRIMARY KEY (moment, version),
+        FOREIGN KEY (moment, version)
+            REFERENCES moment_versions (moment, version)
+    ) STRICT, WITHOUT ROWID""",
+    """CREATE TRIGGER moments_given_not_deleted
+    BEFORE DELETE ON moments_given
+    BEGIN SELECT RAISE(ABORT, 'a moment given is never deleted'); END""",
+    """CREATE TRIGGER moments_given_not_changed
+    BEFORE UPDATE ON moments_given
+    BEGIN SELECT RAISE(ABORT, 'a moment given is never changed'); END""",
+    """INSERT INTO moments_given (moment, version)
+    SELECT DISTINCT given.value ->> 0, given.value ->> 1
+    FROM steps, json_each(answer, '$.moments') AS given
+    WHERE json_type(answer, '$.answer') <> 'null'""",
+    """CREATE TABLE refused_joins (
+        step INTEGER NOT NULL REFERENCES steps (id),
+        number INTEGER NOT NULL CHECK (number > 0),
+        run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> ''),
+        PRIMARY KEY (step, number)
+    ) STRICT, WITHOUT ROWID""",
+    """INSERT INTO refused_joins (step, number, run, tries, provider, model)
+    WITH decided AS MATERIALIZED (
+        SELECT id, first_message, answer ->> '$.episodes[0]' AS episode
+        FROM steps WHERE json_type(answer, '$.answer') <> 'null')
+    SELECT decided.id, asked.value, runs.id, 1, provider, model
+    FROM steps AS refused JOIN runs ON runs.id = refused.run
+        JOIN json_each(refused.answer, '$.joins') AS asked
+        JOIN decided ON decided.first_message = refused.first_message
+            AND decided.episode = refused.answer ->> '$.episode'
+    WHERE json_type(refused.answer, '$.answer') = 'null'""",
+    """CREATE TABLE episodes_left_out (
+        episode INTEGER PRIMARY KEY REFERENCES episodes (id),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> '')
+    ) STRICT""",
+    """CREATE TABLE events_left_out (
+        event INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> ''),
+        PRIMARY KEY (event, version),
+        FOREIGN KEY (event, version)
+            REFERENCES event_versions (event, version)
+    ) STRICT, WITHOUT ROWID""",
+    """CREATE TABLE refused_moments (
+        moment INTEGER NOT NULL,
+        version INTEGER NOT NULL,
+        run INTEGER NOT NULL REFERENCES runs (id),
+        tries INTEGER NOT NULL CHECK (tries > 0),
+        provider TEXT NOT NULL CHECK (provider <> ''),
+        model TEXT CHECK (model <> ''),
+        PRIMARY KEY (moment, version),
+        FOREIGN KEY (moment, version)
+            REFERENCES moment_versions (moment, version)
+    ) STRICT, WITHOUT ROWID""",
+    """INSERT OR REPLACE INTO refused_moments (moment, version, run, tries,
+        provider, model)
+    SELECT DISTINCT given.value ->> 0, given.value ->> 1, runs.id, 1,
+        provider, model
+    FROM steps JOIN runs ON runs.id = steps.run,
+        json_each(answer, '$.moments') AS given
+    WHERE json_type(answer, '$.answer') = 'null'""",
+    """ALTER TABLE episode_mentions ADD COLUMN message INTEGER
+        REFERENCES messages (id)""",
+    """DROP TRIGGER episode_mentions_not_changed""",
+    """UPDATE episode_mentions SET message = (
+        SELECT first_message FROM episodes WHERE id = episode)""",
+    """CREATE TRIGGER episode_mentions_not_changed
+    BEFORE UPDATE ON episode_mentions
+    BEGIN SELECT RAISE(ABORT, 'an episode is never changed'); END""",
+    """CREATE TRIGGER episodes_where_their_mentions_are
+    BEFORE INSERT ON episodes WHEN EXISTS (SELECT 1 FROM episode_mentions
+        WHERE episode = NEW.id AND message IS NOT NEW.first_message)
+    BEGIN SELECT RAISE(ABORT, 'a mention stands where its episode does');
+    END""",
+    """ALTER TABLE episode_entities ADD COLUMN message INTEGER
+        REFERENCES messages (id)""",
+    """DROP TRIGGER episode_entities_not_changed""",
+    """UPDATE episode_entities SET message = (
+        SELECT first_message FROM episodes WHERE id = episode)""",
+    """CREATE TRIGGER episode_entities_not_changed
+    BEFORE UPDATE ON episode_entities
+    BEGIN SELECT RAISE(ABORT, 'an episode is never changed'); END""",
+    """CREATE TRIGGER episodes_where_their_entities_are
+    BEFORE INSERT ON episodes WHEN EXISTS (SELECT 1 FROM episode_entities
+        WHERE episode = NEW.id AND message IS NOT NEW.first_message)
+    BEGIN SELECT RAISE(ABORT, 'a name stands where its episode does');
+    END""",
+    """DROP INDEX episode_entities_by_entity""",
+    """CREATE INDEX episode_entities_in_the_log
+    ON episode_entities (entity, message, episode)""",
+    """CREATE INDEX episode_mentions_in_the_log
+    ON episode_mentions (alike, message, episode)""",
+    """DROP INDEX episode_mentions_said_to_be""",
+    """CREATE INDEX episode_mentions_said_to_be
+    ON episode_mentions (alike, message, episode, what)
+    WHERE what IS NOT NULL""")
+
 TEXTS = ("The harbour at noon", "She walked to the caf\xe9",
          "\u6628\u65e5\u306f\u6771\u4eac\u99c5\u3067\u4f1a\u3063\u305f")
 
@@ -731,8 +907,9 @@ COPY = "memory.before-upgrade.db"
 def make_older(folder, version, *messages):
     """A memory of an earlier version in a folder, that holds these messages,
     each a sender, a name and a text. One that is only a text is the user's.
-    One of version 3 has the parties of its messages, as the release that made
-    it has them, which made one out of the version before in this order."""
+    One of version 3 or later has the parties of its messages, as the release
+    that made it has them, which made one out of the version before in this
+    order."""
     connection = driver.connect(folder / "memory.db", MEMORY_KEY)
     (folder / "memory.db").chmod(0o600)
     sqlite._configure(connection)
@@ -751,8 +928,9 @@ def make_older(folder, version, *messages):
         "'[]')", [(f"k{place}", *(("user", "Ines", message) if
                                   isinstance(message, str) else message))
                   for place, message in enumerate(messages, 1)])
-    for statement in VERSION_3 if version > 2 else ():
-        connection.execute(statement)
+    for step in (VERSION_3, VERSION_4, VERSION_5)[:max(0, version - 2)]:
+        for statement in step:
+            connection.execute(statement)
     connection.execute("COMMIT")
     connection.close()
 
@@ -810,7 +988,7 @@ def _keeps_every_message(folder):
 
 def test_the_messages_of_an_older_memory_are_found_and_read_as_before(first):
     _keeps_every_message(first)
-    assert _version(first / "memory.db") == schema.VERSION == 4
+    assert _version(first / "memory.db") == schema.VERSION == 6
     assert _names(first) == [COPY, "memory.db"]
 
 
@@ -825,9 +1003,10 @@ def test_the_whole_of_an_older_message_is_found_by_character(tmp_path):
 
 def test_the_statements_of_a_version_are_never_edited():
     """What a release has made of a file is not changed by an edit of what
-    made it. A change is a step of its own. Until version 4 is in a release,
+    made it. A change is a step of its own. Until version 6 is in a release,
     its statements may change here and in the code together."""
-    assert schema.STEPS == (VERSION_1, VERSION_2, VERSION_3, VERSION_4)
+    assert schema.STEPS == (VERSION_1, VERSION_2, VERSION_3, VERSION_4,
+                            VERSION_5, VERSION_6)
 
 
 @pytest.mark.parametrize("text, form", [
@@ -875,7 +1054,7 @@ def test_what_by_character_makes_of_a_text_has_its_number(first, text, form):
 def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
     """Whichever version it is of."""
     held = []
-    for version in (0, 1, 2, 3):
+    for version in range(6):
         folder = tmp_path / str(version)
         folder.mkdir()
         if version:
@@ -890,7 +1069,7 @@ def test_an_older_memory_ends_with_the_schema_of_a_new_one(tmp_path):
               for each in ("application_id", "user_version",
                            "journal_mode"))))
         database.close()
-    assert held[0] == held[1] == held[2] == held[3]
+    assert all(each == held[0] for each in held)
     assert len(held[0][0]) > 90
 
 

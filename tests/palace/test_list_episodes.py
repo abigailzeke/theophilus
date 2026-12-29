@@ -14,6 +14,7 @@ from palace.ports.db import DayStart, Profile
 from support import (
     MAKING,
     joined,
+    named,
     pages_of,
     person,
     record,
@@ -64,7 +65,7 @@ def test_an_episode_is_a_row_with_all_there_is_of_it(agent, memory,
         "said_by": "user", "text": "The user took the ferry with Mara Lund.",
         "entities": [{"id": "entity:1", "name": "Ines"},
                      {"id": "entity:3", "name": "Mara Lund"}],
-        "mentions": ["the Petrel", "Lisbon"], "event": None}],
+        "mentions": named("the Petrel", "Lisbon"), "event": None}],
         "next": None}
 
 
@@ -353,19 +354,24 @@ def test_thirty_episodes_just_fill_a_page(memory, database):
 
 def test_the_largest_rows_are_each_given_once_within_a_result(memory,
                                                               database):
-    """Of twelve people, the parties among them, whose names are written with
-    six characters for each one, as every other name is with two."""
+    """Of twelve people, or ten things and what each is, the parties among
+    them, whose names are written with six characters for each one, as every
+    other name is with two."""
     for sender in ("user", "agent"):
         memory.record_message(**said(sender, "a", sender=sender,
                                      name="\x01" * 200))
-    people = [person(database, f"{place}" + '"' * 199) for place in range(10)]
+    names = [f"{place}" + '"' * 199 for place in range(10)]
+    people = [person(database, name) for name in names]
     for _ in range(9):
         told(database, '"' * 500, about=(1, 2, *people),
              told_from="2026-12-07T10:00", told_to="2026-12-07T11:00")
+        told(database, '"' * 500, about=(1, 2), mentions=names,
+             things=dict.fromkeys(names, '"' * 100),
+             told_from="2026-12-07T10:00", told_to="2026-12-07T11:00")
     pages = pages_of(memory.list_episodes)
-    assert [len(page["rows"]) for page in pages] == [4, 4, 1]
-    assert size_of(pages[0]) > 31_500
-    assert sum(map(_ids, pages), []) == list(range(9, 0, -1))
+    assert [len(page["rows"]) for page in pages] == [3] * 6
+    assert size_of(pages[0]) > 25_000
+    assert sum(map(_ids, pages), []) == list(range(18, 0, -1))
     for page in pages:
         assert size_of(page) <= 32_000
 

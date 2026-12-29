@@ -23,7 +23,9 @@ from theophilus.module_list import modules_in
 DOCKER = Path(__file__).resolve().parents[2] / "deploy" / "docker"
 COMPOSE = (DOCKER / "compose.yaml").read_text()
 DOCKERFILE = (DOCKER / "Dockerfile").read_text()
-README = (DOCKER.parents[1] / "README.md").read_text()
+DOCS = DOCKER.parents[1] / "docs"
+PAGE = (DOCS / "docker.md").read_text()
+HUDSONS_PAGE = (DOCS / "hudson.md").read_text()
 # What tells Theophilus of Hudson, in the image.
 MODULES = json.loads((DOCKER / "modules.json").read_text())
 
@@ -91,9 +93,9 @@ def test_hudsons_port_is_not_published_unless_the_user_asks():
 
 
 @pytest.mark.parametrize("told, says", [
-    (README, r"Remove the `(.)` before `(\w+)` under `hudson`"),
+    (HUDSONS_PAGE, r"Remove the `(.)` before `(\w+)` under `hudson`"),
     (re.sub(r"\n *# ", " ", HUDSON), r"take away the (.) before (\w+)")],
-    ids=["readme", "compose file"])
+    ids=["page", "compose file"])
 def test_hudsons_port_is_published_by_doing_just_what_is_said(told, says):
     """By taking away the one sign that is named, and nothing beside it."""
     [(sign, key)] = re.findall(says, told)
@@ -198,17 +200,17 @@ def test_hudson_is_a_container_of_the_same_build_with_a_command_of_its_own():
         "HUDSON_HOSTS: hudson:8644", 'TZ: "${TZ:-Etc/UTC}"']
 
 
-def test_each_container_takes_the_time_zone_that_the_readme_has_the_user_set():
-    """The one of .env, by the readme's own sample of a line in it: the agent
+def test_each_container_takes_the_time_zone_that_the_page_has_the_user_set():
+    """The one of .env, by the page's own sample of a line in it: the agent
     is told the offset of Theophilus's clock, and writes a plan's time by
     it."""
     [(name, zone)] = re.findall(
-        r"a line such as `(\w+)=(\S+)` in `deploy/docker/\.env`", README)
+        r"a line such as `(\w+)=(\S+)` in `deploy/docker/\.env`", PAGE)
     assert zone in available_timezones()
     for under in (SERVICE, HUDSON):
         assert f'{name}: "${{{name}:-Etc/UTC}}"' in block(
             "environment", under)
-    assert f"| `{name}` | `Etc/UTC` | The user's own time zone" in README
+    assert f"| `{name}` | `Etc/UTC` | Your own time zone" in PAGE
 
 
 def test_hudson_may_do_no_more_than_it_needs():
@@ -363,16 +365,16 @@ def test_the_sign_in_is_kept_in_its_volume():
     assert "CLAUDE_CONFIG_DIR=/home/theo/.claude" in DOCKERFILE
 
 
-def test_the_readme_gives_the_commands_in_order():
+def test_the_page_gives_the_commands_in_order():
     order = ["compose.yaml up -d --build",
              "compose.yaml exec theophilus claude auth login",
              "http://127.0.0.1:8642", "compose.yaml down\n",
              "compose.yaml down --volumes"]
-    found = [README.find(command) for command in order]
+    found = [PAGE.find(command) for command in order]
     assert -1 not in found and found == sorted(found), found
 
 
-def test_the_readme_gives_the_project_and_its_volumes_by_the_compose_name():
+def test_the_page_gives_the_project_and_its_volumes_by_the_compose_name():
     [project] = re.findall(r"^name: (\S+)$", COMPOSE, re.M)
-    assert f"the Compose project name `{project}`" in README
-    assert f"`{project}_{next(iter(VOLUMES))}`" in README
+    assert f"the Compose project name `{project}`" in PAGE
+    assert f"`{project}_{next(iter(VOLUMES))}`" in PAGE

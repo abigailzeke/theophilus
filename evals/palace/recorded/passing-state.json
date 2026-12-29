@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 7.5,
-   "prompt_characters": 7874,
+   "seconds": 8.8,
+   "prompt_characters": 9052,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4094,
-    "written": 712
+    "read": 4523,
+    "written": 836
    },
    "answer": {
     "new_entities": [],
@@ -25,6 +25,7 @@
       ],
       "new_entities": [],
       "mentions": [],
+      "things": [],
       "subjects": [
        1
       ],
@@ -48,18 +49,17 @@
       "mentions": [
        "the bakery where Nadia works"
       ],
+      "things": [],
       "subjects": [
        1
       ],
-      "named_subjects": [
-       "the bakery where Nadia works"
-      ],
+      "named_subjects": [],
       "messages": [
        2
       ]
      },
      {
-      "text": "The bakery where Nadia works gave Nadia the contract for working nights.",
+      "text": "The bakery where Nadia works gave Nadia the contract for working nights for good.",
       "other_phrasings": [],
       "kind": "happened",
       "lasting": true,
@@ -73,6 +73,7 @@
       "mentions": [
        "the bakery where Nadia works"
       ],
+      "things": [],
       "subjects": [
        1
       ],

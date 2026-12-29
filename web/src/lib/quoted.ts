@@ -27,11 +27,15 @@
 // A message on its way is the same things, each with its answer. Its text is
 // the user's record, made of them and of the user's own words by textOf(), and
 // what the server is told of them is quotesOf(): nothing reads a quote out of
-// the text again.
+// the text again. What is quoted is plain text and the message is Markdown, so
+// the line that quotes it is lib/markdown.ts's to write, which draws it as it was
+// asked; the user's own words, an answer among them, stand in the text as they
+// were typed.
 
 import { reactive } from 'vue'
 import type { Quote } from './api'
 import type { Panel } from './dashboard'
+import { isQuoted, quotationOf } from './markdown'
 import type { OutputFacts } from './outputs'
 import { W } from './words'
 
@@ -83,11 +87,15 @@ const isAnswered = ({ answer }: Quoted) => answer.trim() !== ''
 // Whether a thing goes with the message as it stands.
 const goes = (thing: Quoted) => thing.asks === null || isAnswered(thing)
 
-// The text of a message: each thing that goes with it as a line that begins
-// with `> `, over its answer; and the user's own words, which are the whole of
-// one that quotes nothing, as they are.
+// The text of a message: each thing that goes with it as a line that quotes it,
+// over its answer; and the user's own words, which are the whole of one that
+// quotes nothing, as they are. An answer that begins as a quotation does has an
+// empty line over it, or its first lines would be read as more of the question.
 export function textOf(things: readonly Quoted[], words: string): string {
-  const said = things.filter(goes).map(({ words: quoted, answer }) => [`> ${quoted}`, answer.trim()].filter(Boolean).join('\n'))
+  const said = things.filter(goes).map((thing) => {
+    const answer = thing.answer.trim()
+    return [quotationOf(thing.words), answer].filter(Boolean).join(isQuoted(answer) ? '\n\n' : '\n')
+  })
   return said.length ? [...said, words.trim()].filter(Boolean).join('\n\n') : words
 }
 

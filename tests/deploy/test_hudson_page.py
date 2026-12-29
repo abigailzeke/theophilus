@@ -1,4 +1,4 @@
-"""What the readme says of Hudson, run as it is written there: its commands
+"""What the pages say of Hudson, run as it is written there: its commands
 for a copy, for each of the two deployments, and its use from Claude Code,
 line by line by a shell, over Hudson itself, installed in a home folder of the
 test's own. Stand-ins take the place of launchctl, of docker, which runs what
@@ -27,10 +27,10 @@ from mac_support import (
 from test_docker_small import COMPOSE, MODULES, VOLUMES
 
 HUDSON = SERVICES[0]
-README = (REPO / "README.md").read_text(encoding="utf-8")
-PART = README.split("\n## Hudson\n")[1].split("\n## ")[0]
+DOCS = REPO / "docs"
+PAGE = (DOCS / "hudson.md").read_text(encoding="utf-8")
 BLOCKS = [block.splitlines() for block in
-          re.findall(r"```sh\n(.*?)```", PART, re.S)]
+          re.findall(r"```sh\n(.*?)```", PAGE, re.S)]
 
 # Stands in for docker: runs what it is given to run in Hudson's container,
 # with the container's places read as those of the installed program, and by
@@ -84,25 +84,24 @@ def program(folder, name, text):
     (folder / name).chmod(0o755)
 
 
-def test_the_readme_names_what_hudson_adds_to_each_install():
-    docker, mac = (README.split(f"\n## {name}\n")[1].split("\n## ")[0]
-                   for name in ("Option 1: Docker",
-                                "Option 2: From source on macOS"))
+def test_each_page_names_what_hudson_adds_to_its_install():
+    docker, mac = ((DOCS / name).read_text(encoding="utf-8")
+                   for name in ("docker.md", "macos.md"))
     for volume in VOLUMES:
         assert f"| `{volume}` |" in docker
     for name in (f"`{HUDSON.folder}` (", f"`{HUDSON.log}`",
                  f"`{HUDSON.label}.plist`", "`modules.json`"):
         assert name in mac, name
-    # What each part says to run before going back to a version without it.
+    # What each says to run before going back to a version without it.
     assert "`--remove-orphans`" in docker
     assert f"launchctl bootout gui/$(id -u)/{HUDSON.label}\n" \
         f"rm ~/Library/LaunchAgents/{HUDSON.label}.plist\n" in mac
     oldest, newest = deployment.NEEDED_PYTHON, deployment.NEWEST_PYTHON
-    assert "Python {}.{} to {}.{};".format(*oldest, *newest) in mac
+    assert "Python {}.{} to {}.{},".format(*oldest, *newest) in mac
 
 
 @needs_wheelhouse
-def test_each_command_of_the_readme_for_hudson_does_what_it_says(
+def test_each_command_of_hudsons_page_does_what_it_says(
         home, repo, recorder, tmp_path):
     with socket.create_server(("127.0.0.1", 0)) as free:
         port = free.getsockname()[1]
@@ -174,7 +173,7 @@ def test_each_command_of_the_readme_for_hudson_does_what_it_says(
         run(mac_copy)
         [copy] = (home / "Documents").glob("hudson-*.db")
         assert aside() == []
-        # With the name of a copy in the place of the readme's.
+        # With the name of a copy in the place of the page's.
         [example] = re.findall(r"hudson-\S+\.db", " ".join(mac_restore))
         run(mac_restore, {example: copy.name})
         assert len(aside()) == 1
@@ -218,7 +217,7 @@ def test_each_command_of_the_readme_for_hudson_does_what_it_says(
         rec.stop()
 
 
-def test_the_readme_publishes_hudsons_port_as_the_compose_file_does():
+def test_the_page_publishes_hudsons_port_as_the_compose_file_does():
     [line] = re.findall(r"^    #(ports: .*)$", COMPOSE, re.M)
     assert f"127.0.0.1:{HUDSON.port}:" in line
-    assert "Remove the `#` before `ports` under `hudson`" in PART
+    assert "Remove the `#` before `ports` under `hudson`" in PAGE

@@ -330,6 +330,26 @@ def test_an_event_is_what_its_episodes_are(memory, database):
     assert _held(database, 2) is None and _held(database, 1, 2) is None
 
 
+def test_what_a_thing_of_an_event_is_may_come_from_an_episode_outside_it(
+        memory, database):
+    """That is in no event at all, and was said before or since. A version of
+    before gives it as it is now, as it does the names of the people."""
+    _on_days(memory, 7, 8, 9)
+    told(database, messages=(1,), mentions=("OSLO", "the petrel"),
+         things={"OSLO": "a city"})
+    ids = [told(database, messages=(2,), mentions=("the Petrel", "Oslo")),
+           told(database, messages=(2,), mentions=("Rex", "the Petrel"))]
+    joined(database, *ids)
+    assert _held(database).mentions == ("Oslo", "Rex", "the Petrel")
+    assert _held(database).what == {"Oslo": "a city"}
+    told(database, messages=(3,), mentions=("the Petrel", "Rex"),
+         things={"the Petrel": "a ferry"})
+    assert _held(database).what == {"Oslo": "a city",
+                                    "the Petrel": "a ferry"}
+    joined(database, "episode:4", event="event:1")
+    assert _held(database, 1, 1).what == _held(database).what
+
+
 def test_an_event_is_lasting_when_one_of_its_episodes_is(memory, database):
     record(memory, "a")
     ids = [told(database) for _ in range(3)]

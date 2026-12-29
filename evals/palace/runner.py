@@ -21,9 +21,11 @@ from palace.settings import SettingsReader
 from .sources import NOTHING, Replay
 
 # An episode as a check sees it. about has the names of the people and of the
-# mentions that it is about, and names those of all that it names.
+# mentions that it is about, and names those of all that it names. what has
+# what stood beside each of its mentions once its day was read, and things what
+# the model said in it that one is, though code may not have kept it.
 Episode = namedtuple("Episode", "text kind lasting said_by begins ends names "
-                                "mentions about messages")
+                                "mentions about messages what things")
 
 # What a check is given: the episodes of each day that a model read, and the
 # names of the people that the memory made of all.
@@ -106,17 +108,22 @@ def _consolidated(database, folder, provider, sent, through):
 
 
 def _episodes(database):
-    """The episodes of the last run."""
+    """The episodes of the last run, each beside the answer it is out of."""
     with database.reading(60, lambda: False) as unit:
         last = unit.last_run().number
-        held = [unit.episode(number)
-                for number in range(1, unit.newest_episode() + 1)]
+        held = [each for each in map(unit.episode, range(
+            1, unit.newest_episode() + 1)) if each.run == last]
+        said = [each for stored in unit.stored(last, "extract")
+                if stored.step.answer for each in stored.step.answer[
+                    "episodes"]]
     return [Episode(
         each.text, each.kind, each.lasting, each.said_by, each.told_from,
         each.told_to, {*each.names.values(), *each.mentions},
         {*each.mentions},
         {each.names[number] for number, about in each.entities.items()
          if about} | {name for name, about in each.mentions.items() if about},
-        each.messages) for each in held if each.run == last]
+        each.messages, each.what,
+        {thing["name"]: thing["what"] for thing in answered["things"]})
+        for each, answered in zip(held, said, strict=True)]
 
 

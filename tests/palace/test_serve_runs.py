@@ -49,6 +49,25 @@ class Consolidating(Service):
             time.sleep(0.05)
         return held
 
+    def ended_at_times(self, given, how, calls):
+        """The state of a run once it has ended, though the service is ended
+        again and again until then, each time once it has made so many calls
+        more; and how far the run was each time."""
+        ends = []
+        while True:
+            until = self.program.starts() + calls
+            while self.program.starts() < until:
+                state = self.status(given)
+                if state["state"] != "working":
+                    return state, ends
+                time.sleep(0.03)        # As in ended.
+            ends.append(state["done"])
+            if how == "killed":
+                self.kill()
+            else:
+                assert self.end()[0] == 0
+            self.start()
+
     def read(self):
         """The messages of every episode, one for each."""
         rows = self.agent.call("list_episodes").held["rows"]
@@ -359,12 +378,255 @@ def test_a_program_that_hangs_is_told_of_and_what_it_left_is_read_later(
     assert service.read() == ["message:1", "message:2", "message:3"]
 
 
-@pytest.mark.parametrize("error, halved", [("max_output_tokens", True),
-                                           ("invalid_request", False)])
+def _late_once_it_waits(service, times):
+    """Have the deadline of a call come once the program has said that it
+    waits, for so many calls of the service that is started, and then no
+    more."""
+    script = f"""if True:
+        import sys
+        from functools import partial
+        from pathlib import Path
+        from palace import composition
+        from palace.core import limits
+
+        seen, late = Path({str(service.program.folder / "seen")!r}), []
+        before = len(list(seen.glob("*.waits")))
+
+        def wait(event, seconds):
+            if seconds != limits.CALL:
+                return event.wait(seconds)
+            while not event.wait(0.01):
+                if len(late) < {times} and len(list(seen.glob(
+                        "*.waits"))) > before + len(late):
+                    late.append(event)
+                    return False
+            return True
+
+        composition.ClaudeCode = partial(composition.ClaudeCode, wait=wait)
+        sys.exit(composition.main(["serve"]))"""
+    service._command = lambda *arguments: [sys.executable, "-c", script]
+
+
+def test_what_a_run_left_of_what_is_late_is_read_by_the_next(service):
+    """Six messages at which the program hangs, by two runs that failed at
+    them. The next run is killed as it asks about the third, and goes on: it
+    leaves the last three, of which it has made no try, and completes. The
+    host is told all the while how many are unread."""
+    service.program.does(extracts=True, hangs=[*range(1, 7)])
+    _late_once_it_waits(service, 99)
+    service.start()
+    for texts in (("a", "b", "c"), ("d", "e", "f")):
+        service.say(*texts)
+        state = service.ended(service.ask(3 if "a" in texts else 6))
+        assert state["failure"]["kind"] == "provider_unavailable"
+    assert state["unread"] == 6
+    service.end()
+    _late_once_it_waits(service, 2)
+    service.start()
+    service.say("g")
+    waited, given = service.program.waits(), service.ask(7)
+    until = time.monotonic() + 30
+    while service.program.waits() < waited + 3:
+        assert time.monotonic() < until
+        time.sleep(0.005)
+    state = service.status(given)
+    assert (state["done"], state["unread"]) == (3, 6)
+    service.kill()
+    _late_once_it_waits(service, 99)
+    service.start()
+    state = service.ended(given)
+    assert (state["state"], state["set_aside"], state["unread"]) == (
+        "completed", 3, 6)
+    assert service.program.waits() == waited + 4
+    assert service.read() == ["message:7"]
+    service.program.does(extracts=True)
+    state = service.ended(service.ask(7))
+    assert (state["state"], state["unread"]) == ("completed", 0)
+    assert service.read() == [f"message:{number}" for number in range(1, 8)]
+
+
+def _waits_for_nothing(service):
+    """Have the service make a call that failed again at once."""
+    service._command = lambda *arguments: [sys.executable, "-c", """if True:
+        import sys
+        from palace import composition
+        from palace.core import limits
+
+        limits.CALL_AGAIN = (0.0, 0.0, 0.0)
+        sys.exit(composition.main(["serve"]))"""]
+
+
+def test_a_join_that_ends_the_service_is_counted_behind_one_that_is_not_valid(
+        service):
+    """Of two of one batch, which both wait: nothing is answered in the run,
+    so that nothing is stored of the first, and the service is killed as it
+    asks about the second. No start begins that a fourth time, and the host is
+    told so."""
+    _waits_for_nothing(service)
+    service.program.does(extracts=True, pairs=True, refuses=["decide_event"])
+    service.start()
+    service.say("One", "Two", "Three", "Four")
+    state = service.ended(service.ask(4))
+    assert (state["state"], state["undecided"]) == ("completed", 4)
+    given = None
+    # Both together, four times by the first start alone, and the first.
+    for number, calls in enumerate((5, 2, 2), 1):
+        service.program.does(extracts=True, bars=["Message 1 told"],
+                             answers=service.program.starts() + calls)
+        if given:
+            service.start()
+        given = given or service.ask(4)
+        until = time.monotonic() + 30
+        while service.program.waits() < number:
+            assert time.monotonic() < until
+            time.sleep(0.005)
+        assert service.status(given)["step"] == "decide_event"
+        service.kill()
+    service.extracts()
+    starts = service.program.starts()
+    service.start()
+    failure = service.ended(given)["failure"]
+    assert failure and (failure["kind"], failure["retryable"]) == (
+        "service_fault", False)
+    assert service.program.starts() == starts
+    # By hand it is asked about once more, and written.
+    assert service.ended(service.ask(4))["undecided"] == 0
+    assert len(_happened(service)) == 2
+
+
+@pytest.mark.parametrize("how", ["killed", "stopped"])
+def test_what_no_prompt_may_hold_is_all_that_waits_however_the_service_ends(
+        service, how):
+    """A message, and an episode, which the provider takes in no prompt. The
+    service is ended again and again in the run, and in the run that asks
+    again, each time once it has made as many calls as it takes to come from a
+    segment, or a batch, to the piece of it that is why: all else is read once
+    and decided about once, and the host is told what waits, until a model
+    takes that too, for which a request makes a run though nothing is new. The
+    episode is a piece by itself once its batch was cut twice, wherever the
+    service ended."""
+    ends = []
+
+    def ended_at_times(given):
+        state, ended = service.ended_at_times(given, how, calls=9)
+        ends.extend(ended)
+        return state
+
+    _waits_for_nothing(service)
+    service.program.does(extracts=True, bars=["quagga", "Message 4 told"])
+    service.start()
+    service.say("One", "The quagga", "Three", "Four", "Five", "Six")
+    state = ended_at_times(service.ask(6))
+    rest = [f"message:{number}" for number in (1, 3, 4, 5, 6)]
+    assert (state["state"], state["unread"], state["undecided"]) == (
+        "completed", 1, 1)
+    assert service.read() == rest
+    assert service.host.call("record_message", **said("7", "Seven")).held[
+        "created"]
+    assert len(ends) > 1 and ends == sorted(ends)
+    state = ended_at_times(service.ask(7))
+    assert (state["state"], state["unread"], state["undecided"]) == (
+        "completed", 1, 1)
+    assert service.read() == [*rest, "message:7"]
+    assert "nothing left to try again" in service.host.call(
+        "request_consolidation", through="message:7", time=AT,
+        requested_by="user").failure
+    service.program.does(extracts=True)
+    service.host.call("change_settings", changes={"model": "sonnet"})
+    state = service.ended(service.ask(7))
+    assert (state["state"], state["unread"], state["undecided"]) == (
+        "completed", 0, 0)
+    assert service.read() == [f"message:{number}" for number in range(1, 8)]
+
+
+@pytest.mark.parametrize("how", ["killed", "stopped"])
+def test_what_only_the_model_before_took_holds_up_nothing_that_is_new(service,
+                                                                      how):
+    """A message and an episode that stand beside what is said since. The
+    service is ended in the search for that episode, which begins anew; and the
+    run ends with all read and all decided about, each once, and with nothing
+    due."""
+    _waits_for_nothing(service)
+    service.extracts()
+    service.start()
+    service.say("One", "The quagga", "Three", "Four")
+    assert service.ended(service.ask(4))["state"] == "completed"
+    service.host.call("change_settings", changes={"model": "sonnet"})
+    bars = ["quagga", "Message 3 told"]
+    for number in (5, 6):
+        assert service.host.call("record_message", **said(
+            f"{number}", f"Again {number}")).held["created"]
+    # The messages four times and by themselves; and the batch with all that
+    # stands beside it, with nothing and with the first half of that.
+    count = service.program.starts()
+    service.program.does(extracts=True, bars=bars, answers=count + 8)
+    given = service.ask(6)
+    until = time.monotonic() + 30
+    while not service.program.waits():
+        assert time.monotonic() < until
+        time.sleep(0.01)
+    state = service.status(given)
+    assert (state["step"], state["done"], service.program.starts()) == (
+        "decide", 1, count + 9)
+    if how == "killed":
+        service.kill()
+    else:
+        assert service.end()[0] == 0
+    service.program.does(extracts=True, bars=bars)
+    service.start()
+    state = service.ended(given)
+    assert (state["state"], state["unread"], state["undecided"]) == (
+        "completed", 0, 0)
+    # With each half of the one it was in, down to that, and without it.
+    assert service.program.starts() == count + 14
+    assert service.read() == [f"message:{number}" for number in range(1, 7)]
+    assert "nothing left to try again" in service.host.call(
+        "request_consolidation", through="message:6", time=AT,
+        requested_by="user").failure
+
+
+def test_a_day_of_which_no_batch_is_taken_is_decided_once_one_is(service):
+    """The host is told that the run failed and may be tried again, though the
+    service is killed in the middle of it, and nothing of the day is left
+    loose."""
+    _waits_for_nothing(service)
+    service.program.does(extracts=True, refuses=["decide", "decide_event"])
+    service.start()
+    service.say("The boat", "The pier")
+
+    def told(given):
+        state = service.ended(given)
+        failure = state["failure"]
+        assert (state["state"], state["step"], state["unread"]) == (
+            "failed", "decide", 0)
+        assert (failure["kind"], failure["retryable"]) == (
+            "provider_unavailable", True)
+        assert "for a request that is not valid" in failure["message"]
+
+    told(service.ask(2))
+    # The messages, and the batch four times and in halves.
+    assert service.program.starts() == 7
+    given = service.ask(2)
+    until = time.monotonic() + 30
+    while service.program.starts() < 9:
+        assert time.monotonic() < until
+        time.sleep(0.002)
+    service.kill()
+    service.start()
+    told(given)
+    service.program.does(extracts=True, joins=True)
+    assert service.ended(service.ask(2))["state"] == "completed"
+    assert _happened(service) == {"event:1": ["message:1", "message:2"]}
+
+
+@pytest.mark.parametrize("error, calls", [("max_output_tokens", 3),
+                                          ("invalid_request", 9)])
 def test_a_program_that_fails_each_time_is_not_asked_without_end(
-        service, error, halved):
-    """An answer that is cut off is asked for in halves. The waits after a
-    call that failed are not waited for here."""
+        service, error, calls):
+    """It is asked for halves, down to each message, which is set aside: of an
+    answer that is cut off at once, and where the request is not valid after
+    it was made again three times, and each once more with the names alone. The
+    waits are not waited for here."""
     script = """if True:
         import sys
         from palace import composition
@@ -379,15 +641,9 @@ def test_a_program_that_fails_each_time_is_not_asked_without_end(
         {"type": "result", "subtype": "success", "is_error": True}, code=1)
     service.start()
     service.say("The boat", "The pier")
-    asked = [service.ended(service.ask(2))]
-    while asked[-1]["failure"] and asked[-1]["failure"]["retryable"]:
-        assert len(asked) < 5
-        asked.append(service.ended(service.ask(2)))
-    if halved:
-        assert (len(asked), asked[0]["set_aside"]) == (1, 2)
-        assert service.program.starts() == 3
-    else:
-        assert len(asked) == 3 and service.program.starts() == 12
+    state = service.ended(service.ask(2))
+    assert (state["state"], state["set_aside"]) == ("completed", 2)
+    assert service.program.starts() == calls
 
 
 def test_the_prompt_goes_in_by_standard_input_and_no_argument(service):

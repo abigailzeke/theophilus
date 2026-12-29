@@ -10,7 +10,7 @@ A message alone may go on over several lines, as it was written. One that is
 cut keeps its first line, since the first line of a letter says whose it is,
 and its end, since that is what a short answer answers."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 
 from palace.core import limits
@@ -37,18 +37,19 @@ def message_line(message: Message) -> str:
     return f"{_head(message)}: {quoted(message.text)}{_files(message)}"
 
 
-def part_line(message: Message, texts: list[str], part: int) -> str:
+def part_line(message: Message, texts: Sequence[str], part: int,
+              begins: str) -> str:
     """A part of a message, whose parts are texts. The first stands as a
     message does, and each after it says which it is and how the message
-    begins. The files come with the last."""
+    begins, which is given as first_line gives it. The files come with the
+    last."""
     text = quoted(texts[part - 1])
     if part == len(texts):
         text += _files(message)
     if part == 1:
         return f"{_head(message)}: {text}"
     which = PART.format(part=part, parts=len(texts))
-    return (f'{_head(message)}, {which} "{first_line(message.text)}": '
-            f"{text}")
+    return f'{_head(message)}, {which} "{begins}": {text}'
 
 
 def end_line(message: Message, room: int) -> str:
@@ -86,12 +87,13 @@ def first_line(text: str) -> str:
 
 def entity_line(number: int, profile: Profile) -> str:
     """A person. Of many other names the last are given, which were given
-    last."""
+    last. One whose line is left out is known by the names alone."""
     names = on_one_line(profile.name)
     if profile.other_names:
         others = profile.other_names[-limits.OTHER_NAMES:]
         names += f", also {', '.join(map(on_one_line, others))}"
-    return f"[{number}] {names}: {on_one_line(profile.line)}"
+    line = profile.line and f": {on_one_line(profile.line)}"
+    return f"[{number}] {names}{line}"
 
 
 def names_of_the_parties(entities: Iterable[Entity]) -> dict[str, str]:
@@ -102,8 +104,11 @@ def names_of_the_parties(entities: Iterable[Entity]) -> dict[str, str]:
         for each in entities if each.role}
 
 
-def mention_line(name: str, text: str) -> str:
-    return f"{on_one_line(name)}: {on_one_line(text)}"
+def mention_line(name: str, what: str | None, text: str) -> str:
+    """A name that is no person's, with what the thing is, where anything says
+    it, and the text of the last episode that names it."""
+    known = "" if what is None else f" ({on_one_line(what)})"
+    return f"{on_one_line(name)}{known}: {on_one_line(text)}"
 
 
 def person_line(number: int, profile: Profile) -> str:

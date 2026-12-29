@@ -63,8 +63,8 @@ class _Kind(NamedTuple):
 
 def _write_moment(unit: Unit, earlier: Moment, version: int,
                   making: Making) -> None:
-    """With the episodes that it belongs to. No run looks for them again,
-    since it was kept when it was."""
+    """With the episodes that it belongs to. Where it has none, the next run
+    looks for them, unless one was given that same moment before."""
     unit.add_moment(earlier.number, version, earlier, making)
     unit.link_moment(earlier.number, version, earlier.episodes)
 

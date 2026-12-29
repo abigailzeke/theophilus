@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "decide",
-   "seconds": 4.1,
-   "prompt_characters": 7948,
+   "seconds": 6.0,
+   "prompt_characters": 8834,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4238,
-    "written": 160
+    "read": 4559,
+    "written": 447
    },
    "answer": {
     "joins": [
@@ -23,6 +23,13 @@
       "episodes": [
        107,
        91
+      ]
+     },
+     {
+      "event": null,
+      "episodes": [
+       111,
+       96
       ]
      }
     ],

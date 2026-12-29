@@ -1,12 +1,14 @@
 """An episode: how it is written, on the day it was said, and the row by which
 it is given; and the hour a day starts, which is kept with the first."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import Any, NamedTuple
 
+from palace.core import limits
 from palace.core.failures import UNKNOWN_RECORD, Failure, invalid
 from palace.core.ids import ENTITY, EPISODE, EVENT, number_of, shown_id
+from palace.core.segments import all_read
 from palace.core.times import day_of, days_told_of, shown_time
 from palace.ports.db import DayStart, Episode, NewEpisode, Place, Unit
 from palace.ports.names import alike
@@ -44,16 +46,22 @@ def written(unit: Unit, episode: NewEpisode,
     within one that writes, so that none is kept that was just changed.
 
     Of mentions of one name the first is kept, and the episode is about it
-    when it is about any of them."""
+    when it is about any of them. What it says that one of them is, is kept
+    where that is new, so that the first to say so stays the one that says
+    it."""
     start = unit.day_start()
     if start is None:
         start = by_settings()
         unit.keep_day_start(start)
     first = unit.message(min(episode.messages))
     day = day_of(first.time, start.hour)
+    episode = _with_each_name_once(episode)
     return unit.add_episode(
-        _with_each_name_once(episode), day,
-        days_told_of(episode.told_from, episode.told_to, day, start.hour))
+        replace(episode, things={
+            name: what for name, what in episode.things.items()
+            if not _is_said(unit, name, what, first.number)}),
+        day, days_told_of(episode.told_from, episode.told_to, day,
+                          start.hour))
 
 
 def _with_each_name_once(episode: NewEpisode) -> NewEpisode:
@@ -63,7 +71,19 @@ def _with_each_name_once(episode: NewEpisode) -> NewEpisode:
     return replace(episode, mentions={
         name: any(subject for other, subject in episode.mentions.items()
                   if alike(other) == each)
-        for each, name in held.items()})
+        for each, name in held.items()},
+        things={held[alike(name)]: what
+                for name, what in episode.things.items()})
+
+
+def _is_said(unit: Unit, name: str, what: str, first: int) -> bool:
+    """Whether an episode that begins at this message says of a thing what
+    stands for it there already. Where something before it is still to be read
+    since that was said, this may yet say otherwise, and would pass what is
+    said again here if that were not kept."""
+    said = unit.said_to_be(name, first)
+    return said is not None and alike(said.what) == alike(what) and \
+        all_read(unit, said.by.message, first)
 
 
 def place_of(episode: Episode) -> Place:
@@ -92,7 +112,18 @@ def no_episode() -> Failure:
                                    "and take its ID from there.")
 
 
-def episode_row(episode: Episode) -> dict[str, Any]:
+def mention_rows(names: Iterable[str], what: Mapping[str, str],
+                 most: int = limits.WHAT) -> list[dict[str, Any]]:
+    """Each of these names, with what the thing is, or None while nothing says
+    it. Of words longer than most the beginning is given, with a mark that
+    says so."""
+    return [{"name": name, "what": None if (held := what.get(name)) is None
+             else held if len(held) <= most else f"{held[:most]}\u2026"}
+            for name in names]
+
+
+def episode_row(episode: Episode, most: int = limits.WHAT) -> dict[str, Any]:
+    """An episode, with at most so many characters of what each thing is."""
     return {
         "id": shown_id(EPISODE, episode.number),
         "day": episode.day.isoformat(), "time": shown_time(episode.time),
@@ -101,5 +132,6 @@ def episode_row(episode: Episode) -> dict[str, Any]:
         "said_by": episode.said_by, "text": episode.text,
         "entities": [{"id": shown_id(ENTITY, number), "name": name}
                      for number, name in episode.names.items()],
-        "mentions": list(episode.mentions), "event":
-        None if episode.event is None else shown_id(EVENT, episode.event)}
+        "mentions": mention_rows(episode.mentions, episode.what, most),
+        "event": None if episode.event is None else
+        shown_id(EVENT, episode.event)}

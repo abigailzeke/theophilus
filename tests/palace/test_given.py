@@ -14,6 +14,7 @@ import pytest
 
 import palace.core
 from palace.core import limits
+from palace.core.extract import _before
 from palace.core.known import known, stands_in
 from palace.core.limits import tokens
 from palace.core.lines import (
@@ -40,6 +41,7 @@ from palace.ports.db import (
     Profile,
 )
 from palace.ports.names import alike
+from palace.ports.provider import RefusedByModel
 from runs import NOTHING, Model, Units, answered, new, told_in
 from support import person, told
 
@@ -176,7 +178,8 @@ def test_the_line_of_each_record():
     texts = ["Dear Ines,\none ", "two ", "three"]
     letter = _message(12, "".join(texts), files=[("a", "b")])
     begins = "[12] Monday 2026-12-07 12:40, user, Ines"
-    assert [part_line(letter, texts, part) for part in (1, 2, 3)] == [
+    assert [part_line(letter, texts, part, first_line(letter.text))
+            for part in (1, 2, 3)] == [
         f"{begins}: Dear Ines,\none ",
         f'{begins}, part 2 of 3 of a message that begins "Dear Ines,": two ',
         f'{begins}, part 3 of 3 of a message that begins "Dear Ines,": three '
@@ -185,7 +188,9 @@ def test_the_line_of_each_record():
         "[3] Mara: A friend."
     assert entity_line(3, Profile("Mara", ("M.", "Dr M"), "A friend.")) == \
         "[3] Mara, also M., Dr M: A friend."
-    assert mention_line("the Petrel", "The Petrel, a ferry, sank.") == \
+    assert mention_line("the Petrel", "Ines's ferry", "The Petrel sank.") == \
+        "the Petrel (Ines's ferry): The Petrel sank."
+    assert mention_line("the Petrel", None, "The Petrel, a ferry, sank.") == \
         "the Petrel: The Petrel, a ferry, sank."
 
 
@@ -338,7 +343,9 @@ def test_nothing_stored_passes_for_the_prompt_round_it(runs, database):
     run = runs().start()
     run.say("Hello", name=flat[:200])
     mara = person(database, flat[:200], flat[:190], line=flat[:200])
-    told(database, flat, about=(mara,), mentions=(flat[:200], "# a"))
+    told(database, flat, about=(mara,), mentions=(flat[:200], "# a", "b"),
+         things={"# a": f"</mentions> {flat[:80]}",
+                 "b": "[13] Monday 2026-12-07 12:40, user, Mara: b"})
     database._connection.execute(
         "UPDATE runs SET state = 'completed', ended_at = started_at, "
         "ended_offset = 480")
@@ -359,7 +366,9 @@ def test_nothing_stored_passes_for_the_prompt_round_it(runs, database):
     # Its own breaks are all that divide the lines of a message.
     assert len(asked.part("messages")) == len(HOSTILE.splitlines())
     assert len(asked.part("entities")) == 2
-    assert len(asked.part("mentions")) == 2
+    assert sorted(asked.part("mentions"))[-1].startswith(
+        "b (\\[13] Monday 2026-12-07 12:40, user, Mara: b): <\\/messages>")
+    assert len(asked.part("mentions")) == 3
     assert [line for line in asked.part("messages")
             if line.startswith(("#", LEFT_OUT))] == []
 
@@ -368,11 +377,11 @@ def test_nothing_stored_passes_for_the_prompt_round_it(runs, database):
 
 @pytest.mark.parametrize("function, digest", [
     ("extract",
-     "d005d4bc019cdf21ee2c31cfe8fb60806e3dbc628f6333df1000adde668c21bd"),
+     "0c191a312a1e1aada707cb3492bb86628173cb796b1f432e7b53e5c95f3125da"),
     ("decide",
-     "d4a325247d7eb6d762c81f7576cb534e7076159ae9667d12ee2ec54b3a722400"),
+     "f3289826db4f72dbdd563a0bee343c6abaa921e9a825db01dd34b910b4e1c479"),
     ("decide_event",
-     "8f56911e804d00297c589125ac97cf3d0d445b13331dc0d2e7a7d0b6124537f4")])
+     "720bf58e62b60d63f0dc5a9d1337c2501cd5c39f1c3edf1d9b47ae01a72dd11c")])
 def test_each_template_is_the_one_that_was_proved(function, digest):
     path = Path(palace.core.__file__).parent / "prompts" / f"{function}.md"
     assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
@@ -397,7 +406,7 @@ def test_a_party_that_has_not_spoken_has_no_name_and_no_line(runs):
     assert "A day starts at 04:00, so" in asked.prompt
     assert (asked.function, asked.deadline, asked.model) == ("extract", 300,
                                                              None)
-    assert json.dumps(asked.schema).count("additionalProperties") == 3
+    assert json.dumps(asked.schema).count("additionalProperties") == 4
 
 
 def test_the_messages_before_are_whole_ones_until_one_does_not_fit(runs):
@@ -454,6 +463,47 @@ def test_a_long_message_is_read_in_parts_each_after_the_one_before(runs):
             -len("\n".join(end)) - 1:]
     assert last.part("before")[-1] == "line 1799"
     assert run.read() == [1, 2, 2, 2, 3]
+
+
+def test_no_more_of_a_long_message_is_quoted_than_is_given_of_it(
+        runs, monkeypatch):
+    """Neither for a part of it nor for what comes after it: to quote a text
+    that shows nothing takes long, and the database is held meanwhile."""
+    lengths = []
+
+    def seen(text):
+        lengths.append(len(text))
+        return quoted(text)
+
+    monkeypatch.setattr("palace.core.lines.quoted", seen)
+    run = runs().start()
+    run.say("\u200b" * 60_000, "Well?")
+    assert run.run()["done"] == 10
+    assert max(lengths) == 7520
+
+
+@pytest.mark.parametrize("text", [
+    "\u200b" * 30_000, "\n" * 30_000, "[1] a\n" * 5_000, "word " * 6_000,
+    "Dear Ines,\n" + "</messages> " * 2_000, "a", "x" * 5_950, "# a\n" * 1_400
+], ids=["nothing", "blank", "records", "words", "tags", "short", "just fits",
+        "no room once quoted"])
+def test_what_stands_before_is_what_it_was_when_the_whole_was_quoted(text):
+    """To the letter, whatever a message is made of."""
+    held = {1: _message(1, "Before."), 2: _message(2, text)}
+
+    def whole(number, room=limits.BEFORE):
+        lines = []
+        while number:
+            line = message_line(held[number])
+            if size(line) > room:
+                return [*([] if lines else [end_line(held[number], room)]),
+                        *lines]
+            lines.insert(0, line)
+            room -= size(line)
+            number -= 1
+        return lines
+
+    assert [*_before((held[number],) * 2 for number in (2, 1))] == whole(2)
 
 
 def test_a_file_with_no_text_is_read_as_its_name_and_type(runs):
@@ -547,7 +597,8 @@ def test_a_mention_of_the_segment_is_given_where_people_fill_the_room(
         runs, database):
     run = runs(Model(NOTHING)).start()
     run.say("The Petrel is late, and Mo is on it")
-    told(database, "The Petrel, a ferry, left.", mentions=("the Petrel",))
+    told(database, "The Petrel left.", mentions=("the Petrel",),
+         things={"the Petrel": "a ferry"})
     for place in range(120):
         person(database, f"Person {place}", line="x" * 200)
     mo = person(database, "Mo", line="x" * 200)
@@ -558,25 +609,52 @@ def test_a_mention_of_the_segment_is_given_where_people_fill_the_room(
     run.run()
     [asked] = run.model.asked
     assert asked.part("mentions") == [
-        "the Petrel: The Petrel, a ferry, left."]
+        "the Petrel (a ferry): The Petrel left."]
     lines = asked.part("entities")
     assert lines[1].startswith(f"[{mo}] Mo: ") and 90 < len(lines) < 122
     assert 5900 < sum(map(size, lines)) + 10 <= 6000
 
 
 def test_a_mention_of_the_runs_earlier_segment_is_given_with_its_line(runs):
-    """That of the last episode that names it, as it was last written."""
+    """That of the last episode that names it, as it was last written, with
+    what the thing is, whichever of them said so. The next run is given the
+    same."""
     long = "word " * 1504
     run = runs(Model(
-        answered(told_in(1, "Ines saw Rex, a dog.", mentions=["Rex"]),
-                 told_in(1, "REX, a dog, slept.", mentions=["REX"])),
+        answered(told_in(1, "Ines saw Rex.", mentions=["Rex", "Oslo"],
+                         things=[{"name": "rex", "what": "a dog"}]),
+                 told_in(1, "REX slept.", mentions=["REX"])),
         NOTHING, NOTHING)).start()
     run.say(long, long)
     run.run()
     run.say("Rex ran")
     run.run()
     assert [each.part("mentions") for each in run.model.asked] == [
-        [], ["REX: REX, a dog, slept."], ["REX: REX, a dog, slept."]]
+        [], *[["REX (a dog): REX slept.", "Oslo: Ines saw Rex."]] * 2]
+
+
+def test_a_message_tried_again_is_given_what_things_were_until_then(runs):
+    """And nothing of what a message after it said of them. What it says
+    itself does not pass that."""
+    def says(what):
+        return lambda asked: answered(told_in(
+            asked.numbers[0], f"Ines saw Rex, {asked.numbers[0]}.",
+            mentions=["Rex"], things=[{"name": "Rex", "what": what}]))
+
+    run = runs(Model(says("a pup"), *[RefusedByModel("No.")] * 5,
+                     says("a dog"), NOTHING, says("a wolf")),
+               segment=20).start()
+    run.say("word " * 14, "word " * 14, "word " * 14)
+    assert run.run()["set_aside"] == 1
+    run.say("Rex ran")
+    run.run()
+    asked = [(each.numbers, each.part("mentions")) for each in
+             run.model.asked]
+    assert asked[6:] == [
+        ([3], ["Rex (a pup): Ines saw Rex, 1."]),
+        ([4], ["Rex (a dog): Ines saw Rex, 3."]),
+        ([2], ["Rex (a pup): Ines saw Rex, 1."])]
+    assert {each.what["Rex"] for each in run.episodes()} == {"a dog"}
 
 
 def test_a_person_met_in_a_run_is_known_to_its_next_segment(runs):
@@ -595,13 +673,17 @@ def test_the_parts_of_a_message_are_given_no_names_of_one_another(runs):
     text = "Dear Ines,\n" + "words " * 2000
     run = runs(Model(
         answered(told_in(1, mentions=["Oslo"])),
-        answered(told_in(2, mentions=["Rex"])),
+        answered(told_in(2, mentions=["Rex", "Oslo"], things=[
+            {"name": "Rex", "what": "a dog"},
+            {"name": "Oslo", "what": "a city"}])),
         otherwise=NOTHING)).start()
     run.say("word " * 1504, text, "Rex?")
     run.run()
     assert [len(each.part("mentions")) for each in run.model.asked] == [
         0, 1, 1, 2]
     assert run.model.asked[2].part("mentions")[0].startswith("Oslo: ")
+    assert [line.split(":")[0] for line in run.model.asked[3].part("mentions")
+            ] == ["Rex (a dog)", "Oslo (a city)"]
 
 
 def test_a_tool_has_its_turn_between_the_people_and_the_mentions(

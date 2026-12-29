@@ -172,8 +172,10 @@ async function behindTheFirstWords(server) {
     await message.ended()
     const before = await said(served)
     await release()
-    for (const started = Date.now(); (await served.read()).first_words && Date.now() - started < 10000; ) await new Promise((resolve) => setTimeout(resolve, 25))
-    const after = await said(served)
+    // The first words, the message behind them and how it was ended are recorded
+    // one after another, and the conversation may be read between any two.
+    let after = await said(served)
+    for (const started = Date.now(); !after.some(({ ended }) => ended) && Date.now() - started < 10000; after = await said(served)) await sleep(25)
     record(`${server.name}: a message stopped behind the agent's first words ends at once, and stands after them once they are said, as stopped, with no reply`,
       same([begun, answer, message.events, before, after], [
         true,

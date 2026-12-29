@@ -38,8 +38,18 @@ class StandIn:
              decide_event with every join as one
     joins    whether it answers decide with all that it is given as one
              thing
+    pairs    whether it answers decide with each two of the new episodes as
+             one thing, from the first two on
     waits    the one function of the three that it answers by waiting for
-             ever"""
+             ever
+    hangs    the numbers of messages: extract that is given any of these is
+             answered so too
+    answers  how many calls it answers, of all that were made of it: each
+             after these is answered so too
+    refuses  the functions whose requests it says are not valid
+    bars     texts that no prompt may hold, wherever in it one stands: it
+             says that such a request is not valid, as a provider does that
+             judges the whole of what it is sent"""
 
     def __init__(self, folder):
         self.folder = Path(folder)
@@ -62,8 +72,8 @@ class StandIn:
         return self
 
     def waits(self):
-        """Whether one waits that was told to by its function."""
-        return bool(list(self._seen.glob("*.waits")))
+        """How many have waited that were told to by what they were asked."""
+        return len(list(self._seen.glob("*.waits")))
 
     def starts(self):
         """How many times it was started."""
@@ -130,6 +140,13 @@ def gone(process):
     return True
 
 
+# What Claude Code prints of a request that its provider refuses as one that is
+# not valid, before it ends with 1.
+NOT_VALID = (
+    {"type": "system", "subtype": "init", "model": "small"},
+    {"type": "assistant", "error": "invalid_request", "message": {}},
+    {"type": "result", "subtype": "success", "is_error": True})
+
 # Seconds after which the system ends a program, or a child, that is left.
 _LEFT = 180
 
@@ -154,7 +171,7 @@ def _function(prompt):
         "decide" if "<episodes>\n" in prompt else "extract"
 
 
-def _answered(prompt, joins):
+def _answered(prompt, joins, pairs):
     """The events of a run of Claude Code that answers it."""
     function = _function(prompt)
     if function == "decide_event":
@@ -170,8 +187,11 @@ def _answered(prompt, joins):
                    in _lines(prompt, "same_day") if ", event " in line]
         episodes = [number for tag in ("episodes", "earlier_episodes")
                     for number, _ in _lines(prompt, tag)]
-        output = {"joins": [{"event": next(iter(events), None),
-                             "episodes": episodes}] * joins,
+        new = [number for number, _ in _lines(prompt, "episodes")]
+        output = {"joins": [{"event": None, "episodes": [*pair]} for pair in
+                            zip(new[::2], new[1::2])] if pairs else
+                  [{"event": next(iter(events), None),
+                    "episodes": episodes}] * joins,
                   "relationships": [], "moments": [], "pending": []}
     else:
         output = _extracted(prompt)
@@ -189,7 +209,7 @@ def _extracted(prompt):
         "other_phrasings": [], "kind": "said", "lasting": False,
         "said_by": line.split(", ")[1], "from": None, "to": None,
         "entities": [entity], "new_entities": [],
-        "mentions": ["the harbour"], "subjects": [entity],
+        "mentions": ["the harbour"], "things": [], "subjects": [entity],
         "named_subjects": [], "messages": [number]}
         for number, line in _lines(prompt, "messages")]}
 
@@ -220,9 +240,22 @@ def _run(folder, arguments):
     seen = {"arguments": arguments, "environ": dict(os.environ),
             "folder": os.getcwd(), "inside": os.listdir(), "input": given,
             "process": os.getpid(), "child": child}
-    waits = plan.get("extracts") and plan.get("waits") == _function(given)
-    for event in plan["events"] if waits or not plan.get("extracts") else \
-            _answered(given, plan.get("joins", False)):
+    calls = len(list((folder / "seen").glob("*.json")))
+    waits = plan.get("extracts") and (
+        plan.get("waits") == _function(given) or
+        calls >= plan.get("answers", calls + 1) or
+        _function(given) == "extract" and any(
+            number in plan.get("hangs", ())
+            for number, _ in _lines(given, "messages")))
+    refuses = plan.get("extracts") and (
+        _function(given) in plan.get("refuses", ()) or
+        any(text in given for text in plan.get("bars", ())))
+    events = plan["events"]
+    if plan.get("extracts") and not waits:
+        events = NOT_VALID if refuses else \
+            _answered(given, plan.get("joins", False),
+                      plan.get("pairs", False))
+    for event in events:
         print(event if isinstance(event, str) else json.dumps(event),
               flush=True)
     new = folder / "seen" / f"{os.getpid()}.new"
@@ -236,7 +269,7 @@ def _run(folder, arguments):
             signal.pause()
     while then in ("floods", "pours"):
         sys.stdout.write("and more of it" + "\n" * (then == "floods"))
-    os._exit(plan.get("code", 0))
+    os._exit(1 if refuses else plan.get("code", 0))
 
 
 if __name__ == "__main__":

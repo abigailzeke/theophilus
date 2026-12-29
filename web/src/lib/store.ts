@@ -553,6 +553,9 @@ export function createStore(deps: Deps) {
     // Incremented on each notice that something the dashboard shows may
     // have changed. The dashboard, while it is held, is read again.
     dashboardNoticed: 0,
+    // Incremented each time the notices stream opens. What the store does not
+    // read by itself, and could not be read, is then read again.
+    noticesOpened: 0,
     // `memory`: the last and next memory update, or null until the server
     // reports them. `model`: the conversation's model, labelled as in
     // Settings, or null while unknown. `models`: the conversation's row of
@@ -579,6 +582,7 @@ export function createStore(deps: Deps) {
     later,
     silence: STREAM_SILENCE,
     hidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+    opened: () => void (state.noticesOpened += 1),
     read: (read: Read) => {
       const ready = state.phase === 'ready'
       switch (read) {

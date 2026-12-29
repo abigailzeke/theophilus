@@ -78,7 +78,7 @@ CANDIDATES_MOST = 8_000
 JOINS = 16_000
 
 # An answer, as its JSON is written.
-ANSWER = 8_000
+ANSWER = 13_500
 
 # How long a run may read the database at once, its wait for its turn counted,
 # and how long it waits before it asks again for a turn that did not come, or
@@ -98,25 +98,31 @@ CALL = 300.0
 CALL_AGAIN = (10.0, 60.0, 300.0)
 ATTEMPTS = 3
 
-# How often a step may end the service, or fail by a fault of the service's own
-# or by a request that is not valid, before nothing but its user's hand begins
-# it again.
+# How often a step may end the service, or fail by a fault of the service's
+# own, before nothing but its user's hand begins it again.
 FAULTS = 3
 
-# How many messages in a row, each asked about by itself, come to a call's
-# deadline before a run takes it that the provider does not answer.
+# How many messages in a row, each asked about by itself, come to no answer
+# before a run takes it that the provider does not give one, or, where it has
+# had one or nothing new was among them, asks no more about what was set aside
+# before it.
 UNANSWERED = 3
 
 # The messages set aside that a run may have whatever it takes in, and of how
 # many of its messages one more may be one; and the same of the batches that
-# nothing could be kept of.
+# nothing could be kept of. Of the episodes, or of the joins, that are asked
+# about again a run asks about no more once AGAIN of them were refused once
+# more, however many there are.
 ASIDE = 3
 ASIDE_IN = 20
+AGAIN = 30
 
-# An episode's text, and the line that says who a person is, in characters;
-# and the names of an episode, its people's and its mentions' together.
+# An episode's text, the line that says who a person is, and the one that says
+# what a thing is, in characters; and the names of an episode, its people's and
+# its mentions' together.
 EPISODE = 500
 LINE = 200
+WHAT = 100
 NAMES = 12
 
 # An event's text, in characters.
@@ -129,8 +135,12 @@ BATCH = 30
 BY_WORDS = 4
 BY_NAME = 3
 
-# How often a batch whose answers are refused is cut in two.
+# How often a batch whose answers are refused is cut in two, where it is asked
+# about for the first time; and for how many of what stands beside a batch,
+# each of which is why that is not taken, a run looks before it leaves the
+# batch to the next.
 CUTS = 2
+BESIDE = 3
 
 # The episodes of an event that decide_event is given all of, those that join
 # it now among them, and how many of a larger one's it is given beside these.

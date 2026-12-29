@@ -8,7 +8,7 @@ years: earlier_given says how many of its episodes are to be asked for, and of
 the others no more is taken than the check of an answer needs."""
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, NamedTuple
 
@@ -75,6 +75,14 @@ class Join:
                 self.stands.text),
             self.left_out.count if self.left_out else 0,
             sorted((*self.earlier, *self.joining), key=place_of))
+
+    def without_earlier(self) -> "Join":
+        """The same join with every episode of its event left out, one of
+        which may be why it is not taken."""
+        out = self.left_out or LeftOut(0, self.earlier[0], ())
+        return replace(self, earlier=(), left_out=LeftOut(
+            out.count + len(self.earlier), out.first,
+            {*out.days, *(each.day for each in self.earlier)}))
 
     @property
     def first(self) -> Episode:

@@ -9,7 +9,16 @@ import pytest
 
 from palace.core import cursors
 from palace.core.failures import Failure
-from support import joined, pages_of, person, record, said, size_of, told
+from support import (
+    joined,
+    named,
+    pages_of,
+    person,
+    record,
+    said,
+    size_of,
+    told,
+)
 
 
 def _ids(*pages):
@@ -50,7 +59,7 @@ def test_a_page_has_both_kinds_of_row_each_with_all_there_is_of_it(
         "text": "The boat cost 850 pounds.",
         "entities": [{"id": f"entity:{mara}", "name": "Mara Lund"},
                      {"id": "entity:1", "name": "Ines"}],
-        "mentions": ["the Petrel", "the boat"],
+        "mentions": named("the Petrel", "the boat"),
         "episodes": ["episode:1", "episode:3"], "told": 2}, listed],
         "next": None}
     assert listed["text"] == "Ines slept." and listed["event"] is None
@@ -281,29 +290,59 @@ def test_the_largest_rows_are_each_given_once_within_a_result(memory,
                                                               database):
     """Of events that name more people and things than a row gives, whose
     names are written with six characters for each one, as the parties', and
-    with two, as any other: each fits a page, by itself."""
+    with two, as any other, with what each thing is as long as it may be. Such
+    a row would pass a page by itself, and end the list there: it gives fewer
+    of each, the newest, and says how often it was told all the same."""
     for sender in ("user", "agent"):
         memory.record_message(**said(sender, "a", sender=sender,
                                      name="\x01" * 200))
     people = [person(database, f"{place:02}" + '"' * 198)
               for place in range(40)]
+    names = [[f"{event}{place:02}" + "\\" * 197 for place in range(40)]
+             for event in range(3)]
     for event in range(3):
         ids = [told(database, '"' * 500,
                     about=(1, 2, *people[place:place + 5]),
-                    mentions=[f"{event}{place + other:02}" + "\\" * 197
-                              for other in range(5)])
+                    mentions=names[event][place:place + 5],
+                    things=dict.fromkeys(names[event][place:place + 5],
+                                         '"' * 100))
                for place in range(0, 40, 5)]
         joined(database, *ids, text='"' * 1000,
                told_from="2026-12-07T10:00", told_to="2026-12-07T11:00")
     told(database)
     pages = pages_of(memory.list_what_happened)
     assert _ids(*pages) == ["episode:25", "event:3", "event:2", "event:1"]
-    assert max(map(size_of, pages)) > 29_500
-    for page in pages:
+    assert max(map(size_of, pages)) > 30_500
+    for page, held in zip(pages[-3:], reversed(names), strict=True):
         assert size_of(page) <= 32_000
-        for row in page["rows"][-1:]:
-            assert [len(row[each]) for each in ("entities", "mentions",
-                                                "episodes")] == [30, 30, 8]
+        [row] = page["rows"][-1:]
+        given = len(row["mentions"])
+        assert 20 < given < 30 and row["told"] == len(row["episodes"]) == 8
+        assert row["mentions"] == named(*(
+            (name, '"' * 100) for name in held[-given:]))
+        assert [each["id"] for each in row["entities"]][-1] == \
+            f"entity:{people[-1]}" and len(row["entities"]) == given
+
+
+def test_a_row_is_on_a_page_however_nearly_it_fills_one(memory, database):
+    """Beside the cursor of the page: of texts of every length one just fits,
+    and the next has one name less beside it."""
+    record(memory, "a")
+    names = [f"{place:02}" + '"' * 198 for place in range(36)]
+    people = [person(database, name) for name in names]
+    lengths = range(20, 1_000, 40)
+    for length in lengths:
+        joined(database, *(told(
+            database, about=people[place:place + 6],
+            mentions=names[place:place + 6],
+            things=dict.fromkeys(names[place:place + 6], '"' * 100))
+            for place in range(0, 36, 6)), text='"' * length)
+    pages = pages_of(memory.list_what_happened)
+    assert _ids(*pages) == [f"event:{number}"
+                            for number in range(len(lengths), 0, -1)]
+    assert {size_of(page) <= 32_000 for page in pages} == {True}
+    assert len({len(row["mentions"]) for page in pages
+                for row in page["rows"]}) > 1
 
 
 def test_an_event_of_nine_hundred_episodes_is_one_row_of_its_newest(
@@ -330,7 +369,8 @@ def test_an_event_of_nine_hundred_episodes_is_one_row_of_its_newest(
     assert row["told"] == 900
     assert row["episodes"] == [f"episode:{number}"
                                for number in range(872, 902)]
-    assert row["mentions"] == [f"Thing {place}" for place in range(15, 45)]
+    assert row["mentions"] == named(*(f"Thing {place}"
+                                      for place in range(15, 45)))
     assert len(row["days"]) == len(set(row["days"])) == 30
     assert row["days"][-1] == memory.read_episode("episode:901")["episode"][
         "day"]

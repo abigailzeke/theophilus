@@ -21,7 +21,8 @@
 // 4. A thing added, moved, done and removed while its panel is open, each heard
 //    once, and two at once by how many; and on the page nothing.
 // 5. Midnight, with the dashboard open, a day in one panel and nothing in another:
-//    one read more, which has the new day; and one alone where that fails.
+//    one read more, which has the new day; and where that fails that one and those
+//    that are made of it again by themselves, and none by the turns of the clock.
 // 6. Each reason for which a service's panel could not be read, on a tile of each
 //    size and opened: with nothing to show, a Retry that fails and one that fills
 //    it, and a service that was never reached; and with a day to show, that day
@@ -305,7 +306,9 @@ async function atMidnight(server) {
     await comes('where that fails each tile says that it could not refresh, and is heard to say why, which the page says once for all of them, and nothing of the day that has ended', async () => [await both(), (await heard('almanac.tides')).includes(WHY)], [[['Could not refresh.'], ['Could not refresh.']], true])
     // Two turns of the App's clock, at each of which it could ask again.
     await sleep(2 * A_TURN)
-    await holds('and it is asked for once alone, however often the clock turns then', reads() - then, 1)
+    // A read that fails is made again six times in the first 61 seconds, and after
+    // that not for a minute (src/lib/waits.ts).
+    await holds('and it is asked for once, and again by the six tries of a read that fails, however often the clock turns then', reads() - then, 7)
     await back()
   }, { from: at(23, 58) })
 }

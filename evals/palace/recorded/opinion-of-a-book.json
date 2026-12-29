@@ -2,12 +2,12 @@
  "calls": [
   {
    "function": "extract",
-   "seconds": 6.8,
-   "prompt_characters": 7776,
+   "seconds": 6.9,
+   "prompt_characters": 8954,
    "model": "claude-fable-5-2",
    "tokens": {
-    "read": 4054,
-    "written": 536
+    "read": 4482,
+    "written": 639
    },
    "answer": {
     "new_entities": [],
@@ -16,7 +16,7 @@
       "text": "Nadia finished The Glass Orchard.",
       "other_phrasings": [],
       "kind": "happened",
-      "lasting": true,
+      "lasting": false,
       "said_by": "user",
       "from": null,
       "to": null,
@@ -27,6 +27,7 @@
       "mentions": [
        "The Glass Orchard"
       ],
+      "things": [],
       "subjects": [
        1
       ],
@@ -52,6 +53,7 @@
       "mentions": [
        "The Glass Orchard"
       ],
+      "things": [],
       "subjects": [],
       "named_subjects": [
        "The Glass Orchard"

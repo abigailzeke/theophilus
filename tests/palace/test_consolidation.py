@@ -5,13 +5,16 @@ a run waits passes as the test says."""
 
 import json
 import threading
+import time
 from datetime import UTC, datetime
 
 import pytest
 
-from palace.core import consolidation, running
+from palace.core import consolidation, limits, running
+from palace.core.extract import Extract
 from palace.core.failures import Failure
 from palace.core.running import FAILURES
+from palace.core.segments import unread
 from palace.ports.db import DayStart, OutOfTime, StorageUnavailable
 from palace.ports.provider import (
     CallFailed,
@@ -23,7 +26,18 @@ from palace.ports.provider import (
     RequestInvalid,
     Usage,
 )
-from runs import AT, Gate, Model, each_told, new, told_in
+from runs import (
+    AT,
+    Gate,
+    Model,
+    decision,
+    each_told,
+    known,
+    new,
+    nothing_joined,
+    told_in,
+    unless,
+)
 from support import AGENT_KEY, HOST_KEY, Client, Uncommitted, at_once
 
 SECRET = "Zelda"
@@ -57,15 +71,16 @@ def test_a_run_is_returned_before_its_work_and_told_until_it_ends(runs):
     gate.wait()
     state = {"task_id": given["task_id"], "state": "working",
              "requested_by": "share", "through": "message:2", "messages": 2,
-             "step": "extract", "done": 0, "total": 2,
+             "unread": 2, "undecided": 0, "step": "extract", "done": 0,
+             "total": 2,
              "started": "2026-12-07T20:30:00.000+08:00", "ended": None,
              "model": None, "usage": None, "failure": None, "left_stale": 0,
              "set_aside": 0, "poll_interval_ms": 5000}
     assert run.status(given) == state
     gate.opened.set()
     assert run.ended(given) == {
-        **state, "state": "completed", "step": None, "done": 3, "total": 3,
-        "ended": "2026-12-07T20:30:00.000+08:00", "model": "small",
+        **state, "state": "completed", "unread": 0, "step": None, "done": 3,
+        "total": 3, "ended": "2026-12-07T20:30:00.000+08:00", "model": "small",
         "usage": {"window_seconds": 604_800, "used": 0.25,
                   "resets_at": "2026-12-09T08:00:00.000+08:00"}}
     assert run.read() == [1, 2] and run.told == []
@@ -574,7 +589,9 @@ def test_a_run_that_failed_twice_is_finished_by_a_third(runs):
             for each in states] == [
         ("failed", 3, 1, 3), ("failed", 3, 1, 2), ("completed", 3, 2, 2)]
     assert run.read() == [1, 2, 3]
-    assert run.status({"task_id": tasks.pop()}) == states[0]
+    # But for what is unread and undecided, which is told as it now is.
+    assert run.status({"task_id": tasks.pop()}) == {
+        **states[0], "unread": 0, "undecided": 0}
 
 
 class Full(Uncommitted):
@@ -616,7 +633,7 @@ def test_a_disk_with_no_room_fails_the_run_and_is_told_until_it_is_written(
     again = run.ask()
     assert again["created"] is True and again["task_id"] != given["task_id"]
     assert run.ended(again)["state"] == "completed"
-    assert run.status(given) == state and run.read() == [1]
+    assert run.status(given) == {**state, "unread": 0} and run.read() == [1]
     assert [facts["state"] for kind, facts in run.log.lines
             if kind == "consolidation_ended"] == ["failed", "completed"]
 
@@ -867,29 +884,33 @@ def test_a_spent_count_stays_so_when_the_step_fails_otherwise(killer):
 INVALID = RequestInvalid("The provider refused the request as not valid.")
 
 
-def test_a_request_that_is_not_valid_is_not_made_again_without_end(killer):
-    """Each run that it ends counts against the step, so that a host which
-    goes by retryable asks for three. No start begins it again, and the user's
-    own hand does, once."""
+def test_a_provider_that_takes_no_request_for_a_valid_one_is_told_of(killer):
+    """Once it was so of three messages, each asked about by itself, of which
+    one is new: the first call is made again after the waits, and no other, and
+    each is made once more with the names alone. It counts against no step,
+    however many runs end so, and all is read once a request is taken
+    again."""
     each = killer.start(otherwise=INVALID)
-    states = [each.run()]
-    while states[-1]["failure"]["retryable"]:
-        assert len(states) < 10
-        states.append(each.run())
-    assert len(states) == 3 and killer.count() == 3
-    assert len(each.model.asked) == 12
+    each.say("Three", "Four")
+    for asked in ([*[1] * 5, 2, 2, [3, 4], [3, 4], 3, 3],
+                  [*[4] * 5, 1, 1, 2, 2], [*[5] * 5, 3, 3, 4, 4]):
+        each.say(*["Five"] * (asked[0] == 5))
+        count = len(each.model.asked)
+        failure = each.run()["failure"]
+        assert (failure["kind"], failure["retryable"], failure["message"]) \
+            == ("provider_unavailable", True,
+                "The provider took what it was asked for a request that is "
+                "not valid, 3 times in a row.")
+        assert [each.numbers for each in each.model.asked[count:]] == [
+            number if isinstance(number, list) else [number]
+            for number in asked]
+        assert killer.count() == 0
     assert each.waits.asked == [10, 60, 300] * 3
-    assert {state["failure"]["kind"] for state in states} == {
-        "provider_unavailable"}
-    first, _, last = (state["failure"]["message"] for state in states)
-    assert first == str(INVALID) and BY_ITSELF in last
-    each.stop()
-    after = killer.start(otherwise=INVALID)
-    assert after.itself._begun.wait(30) and after.model.asked == []
-    assert after.run()["failure"]["retryable"] is False
-    assert len(after.model.asked) == 4
-    after.model.otherwise = each_told
-    assert after.run()["state"] == "completed" and after.read() == [1, 2]
+    # A run of which none is new loses nothing by it, and completes.
+    assert each.run()["state"] == "completed" and each.read() == []
+    each.model.otherwise = each_told
+    assert each.run()["state"] == "completed"
+    assert each.read() == [1, 2, 3, 4, 5]
 
 
 @pytest.mark.parametrize("error", [
@@ -903,16 +924,41 @@ def test_any_other_call_that_fails_may_be_made_again_by_itself(killer, error):
         assert killer.count() == 0
 
 
-def test_a_request_that_is_valid_the_next_time_counts_nothing(killer):
-    """Within the waits of one run, and in the run after it."""
-    each = killer.start(INVALID, INVALID, INVALID, each_told, INVALID,
-                        INVALID, INVALID, INVALID)
+def test_a_request_that_is_valid_the_next_time_is_as_good_as_any(killer):
+    """Within the waits of a run, which are for the first such request of it
+    alone, though that was then taken; and in the run after it, which has
+    waits of its own."""
+    each = killer.start(*[INVALID] * 3, each_told, *[INVALID] * 3)
     state = each.run()
-    assert (state["done"], state["failure"]["retryable"]) == (1, True)
-    assert killer.count() == 1
-    each.model.otherwise = each_told
+    assert (state["state"], state["set_aside"]) == ("completed", 1)
+    assert each.waits.asked == [10, 60, 300]
+    each.model.answers.extend([INVALID, each_told])
     assert each.run()["state"] == "completed"
-    assert killer.count() == 0
+    assert [asked.numbers for asked in each.model.asked] == [
+        *[[1]] * 4, *[[2]] * 5]
+    assert each.waits.asked == [10, 60, 300, 10]
+    assert each.read() == [1, 2] and killer.count() == 0
+
+
+def test_the_waits_of_a_run_for_a_request_are_not_begun_anew_by_a_stop(
+        killer):
+    """Once it was made again: then it is over, as any later one is."""
+    each = killer.start(INVALID)
+
+    def holds(asked):
+        each.waits.held = True
+        return INVALID
+
+    each.model.otherwise = holds
+    given = each.ask()
+    until = time.monotonic() + 30
+    while each.waits.asked != [10, 60]:
+        assert time.monotonic() < until
+        time.sleep(0.002)
+    each.stop()
+    last = killer.start(INVALID, INVALID, otherwise=each_told)
+    assert last.ended(given)["state"] == "completed"
+    assert last.waits.asked == [] and last.read() == [2]
 
 
 def test_a_spent_count_is_cleared_when_the_step_is_stored(killer):
@@ -963,19 +1009,33 @@ def test_nothing_of_the_count_is_said_before_it_is_spent(killer):
 
 def test_the_step_that_is_counted_is_the_first_that_the_next_run_takes_up(
         runs, killer):
-    """Before a message that the failed run set aside, so that nothing else
-    takes the count, or clears it."""
-    each = killer.start(BAD, BAD, BAD)
-    given = each.ask()
-    each.itself._thread.join(30)
+    """Before what is new, though it is a message that a failed run set aside,
+    so that nothing else takes the count, or clears it."""
+    killer.start(BAD, BAD, BAD, otherwise=ModelUnavailable("Gone.")).run()
+    given = killer.ends(each_told, request=True)
     assert killer.count() == 1
     fails = killer.start(otherwise=Fault(SECRET))
     fails.ended(given)
     assert killer.count() == 2
+    fails.say("Three")
     last = killer.start(otherwise=each_told)
     last.run()
-    assert [asked.numbers for asked in last.model.asked] == [[2], [1]]
-    assert last.read() == [1, 2]
+    assert [asked.numbers for asked in last.model.asked] == [[1], [3]]
+    assert last.read() == [1, 2, 3]
+
+
+def test_nothing_but_that_step_is_done_before_the_functions_have_their_turns(
+        killer, monkeypatch):
+    given, asked, work = killer.ends(request=True), [], Extract.work
+
+    def seen(extract, running):
+        asked.append([each.numbers for each in last.model.asked])
+        work(extract, running)
+
+    monkeypatch.setattr(Extract, "work", seen)
+    last = killer.runs(Model(), release=killer.release)
+    assert last.start().ended(given)["state"] == "completed"
+    assert asked == [[[1]]] and last.read() == [1, 2]
 
 
 def test_a_part_of_a_message_is_a_step_by_itself(killer):
@@ -1032,6 +1092,311 @@ def test_what_a_run_does_before_its_first_step_is_counted_too(
     failure = last.ended(given)["failure"]
     assert (failure["kind"], failure["retryable"]) == ("service_fault", False)
     assert last.run()["state"] == "completed"
+
+
+# How much is unread.
+
+class Unread:
+    """A run whose model says, as each of its calls comes, how many messages
+    are unread by then: in seen, beside what the call was about. reads gives
+    the answer of each call of extract."""
+
+    def __init__(self, runs, reads=each_told, **more):
+        self.reads, self.seen, self.given = reads, [], None
+        self.run = runs(Model(otherwise=self.answer), **more).start()
+
+    def answer(self, asked):
+        given = self.run.ask()
+        assert given["created"] is False
+        self.seen.append((*asked.numbers, self.run.status(given)["unread"]))
+        return self.reads(asked)
+
+    def after(self, *said, **more):
+        """How many are unread once a run has ended, after these were said."""
+        self.run.say(*said)
+        self.seen.clear()
+        self.given = self.run.ask(**more)
+        self.run.ended(self.given)
+        return self.run.status(self.given)["unread"]
+
+
+def test_what_is_unread_is_told_while_a_run_works_and_once_it_has_ended(
+        runs):
+    """Of the whole log, whichever run is asked for: what it was not asked to
+    take in, and what was said since, are among it."""
+    unread = Unread(runs)
+    assert unread.after(LONG, "a", LONG, "b", "c", through=4) == 1
+    assert unread.seen == [(1, 5), (2, 4), (3, 3), (4, 2)]
+    first = unread.given
+    unread.run.say("d", "e")
+    assert unread.run.status(first)["unread"] == 3
+    assert unread.after() == 0
+    assert unread.run.status(first)["unread"] == 0
+
+
+def test_what_a_failed_run_had_left_is_unread_until_it_is_read(runs):
+    """What it stored is read, whether the run that finishes it has begun or
+    not."""
+    unread = Unread(runs, lambda asked: ModelUnavailable("Gone.") if
+                    3 in asked.numbers else each_told(asked))
+    assert unread.after(LONG, LONG, LONG, "a") == 2
+    unread.run.say("b")
+    assert unread.run.status(unread.given)["unread"] == 3
+    unread.reads = each_told
+    assert unread.after() == 0
+    assert unread.seen == [(3, 3), (4, 5, 2)]
+
+
+@pytest.mark.parametrize("error", [DeadlinePassed("Late."), BAD],
+                         ids=["late", "refused"])
+def test_what_is_set_aside_is_unread_until_a_later_run_reads_it(runs, error):
+    """Each once, by whichever run it was set aside, one that failed among
+    them, and though it is tried no more."""
+    slow = {2, 4}
+    unread = Unread(runs, lambda asked: error if slow & {*asked.numbers} else
+                    each_told(asked))
+    assert unread.after(*"abcd") == unread.after("e") == 2
+    slow |= {6, 7, 8, 9}
+    assert unread.after(*"fghi", "j" * 7520) == 7
+    assert unread.run.status(unread.given)["state"] == "failed"
+    slow.clear()
+    unread.run.choices.change_settings({"model": "large"})
+    assert unread.after("k") == 0
+
+
+def test_a_message_in_parts_is_unread_until_all_of_them_are_read(runs):
+    """And where some of them are set aside, until those are, as the one
+    message that it is."""
+    def reads(asked):
+        return BAD if bad and ", part " in asked.part("messages")[0] \
+            else each_told(asked)
+
+    bad = [True]
+    unread = Unread(runs, reads)
+    assert unread.after("a", "x" * 20_000, "b") == 1
+    assert unread.seen == [(1, 3), (2, 2), *[(2, 2)] * 6, (3, 2)]
+    bad.clear()
+    assert unread.after() == 0
+    assert unread.seen == [(2, 1), (2, 1)]
+    assert unread.after("y" * 20_000) == 0
+    assert unread.seen == [(4, 1)] * 3
+
+
+def test_what_an_after_left_out_is_not_counted_among_the_unread(runs):
+    """Nor what a failed run had set aside of it, before a later request moved
+    where the first begins."""
+    unread = Unread(runs, lambda asked: BAD)
+    assert unread.after(*"abcdefgh", after="message:1") == 7
+    assert unread.run.status(unread.given)["state"] == "failed"
+    unread.reads = each_told
+    assert unread.after("i", through=8, after="message:3") == 1
+    assert unread.seen == [(6, 7, 8, 6), (4, 3), (5, 2)]
+
+
+def test_an_after_in_what_was_read_takes_no_more_from_the_unread(runs):
+    """Than what stands after it."""
+    unread = Unread(runs, segment=4)
+    unread.reads = lambda asked: ModelUnavailable("Gone.") \
+        if 5 in asked.numbers else each_told(asked)
+    assert unread.after(*"abcde") == 1
+    unread.reads = each_told
+    assert unread.after(after="message:2") == 0
+    assert unread.seen == [(5, 1)]
+
+
+def test_a_log_that_is_being_read_by_nobody_is_unread_but_for_what_was(
+        runs, database):
+    with database.reading(60, lambda: False) as unit:
+        assert unread(unit) == 0
+    run = runs()
+    run.say("a", "b")
+    with database.reading(60, lambda: False) as unit:
+        assert unread(unit) == 2
+
+
+# How much is undecided.
+
+class Undecided:
+    """A run whose model says, as each of its calls comes, how many episodes
+    are undecided by then: in seen, beside the function, each held to what the
+    records say. decides gives the answer of each call of the deciding."""
+
+    def __init__(self, runs, decides=nothing_joined, **more):
+        self.decides, self.seen, self.given = decides, [], None
+        self.run = runs(Model(otherwise=self.answer,
+                              decides_otherwise=self.answer), **more).start()
+
+    def answer(self, asked):
+        self.given = self.run.ask()
+        self.seen.append((asked.function, self.told()))
+        return (each_told if asked.function == "extract" else self.decides)(
+            asked)
+
+    def told(self):
+        told = self.run.status(self.given)["undecided"]
+        assert told == len(self.run.loose())
+        return told
+
+    def after(self, *said):
+        """How many are undecided once a run has ended, after these were
+        said."""
+        self.run.say(*said)
+        self.seen.clear()
+        self.given = self.run.ask()
+        self.run.ended(self.given)
+        return self.told()
+
+
+def test_what_is_undecided_is_told_while_a_run_works_and_once_it_has_ended(
+        runs, monkeypatch):
+    """In every state: as it reads and as it decides, as a batch is held back
+    and once it waits; of a run that failed and of one that completed; and
+    whichever run is asked for."""
+    monkeypatch.setattr(limits, "BATCH", 2)
+    held = Undecided(runs)
+    assert held.after(LONG, "a", "b") == 0
+    first = held.given
+    assert held.seen == [("extract", 0), ("extract", 1), ("decide", 3),
+                         ("decide", 1)]
+    # A batch that is refused is undecided, and one that is held back.
+    held.decides = unless("message 4.", INVALID, nothing_joined)
+    assert held.after("c", "d", "e") == 1
+    assert held.seen == [("extract", 0), *[("decide", 3)] * 8, ("decide", 2)]
+    assert held.run.status(first)["undecided"] == 1
+    held.run.say("f")
+    assert held.told() == 1
+    # A run that fails leaves what it had not come to, beside what waits.
+    held.decides = unless("message 7.", ModelUnavailable("Gone."),
+                          nothing_joined)
+    assert held.after("g") == 3
+    assert held.run.status(held.given)["state"] == "failed"
+    held.run.say("h")
+    assert held.told() == 3
+    held.decides = nothing_joined
+    assert held.after() == 0
+    assert held.seen == [("extract", 3), ("decide", 4), ("decide", 2),
+                         ("decide", 1)]
+
+
+def test_what_is_undecided_is_told_over_a_stop_and_an_end(runs, monkeypatch):
+    monkeypatch.setattr(limits, "BATCH", 1)
+    monkeypatch.setattr(threading, "excepthook", lambda ended: None)
+    held = Undecided(runs, unless("message 2.", Ended(), nothing_joined))
+    held.run.say("a", "b", "c")
+    held.given = held.run.ask()
+    held.run.itself._thread.join(30)
+    assert held.told() == 2
+    after = Undecided(runs, unless("message 3.", RefusedByModel("No."),
+                                   nothing_joined))
+    after.given = held.given
+    after.run.ended(after.given)
+    assert after.told() == 1
+    assert after.seen == [("decide", 2), *[("decide", 1)] * 4]
+
+
+def test_an_episode_is_undecided_no_more_once_an_event_holds_it(
+        runs, monkeypatch):
+    """That a later batch made, which was given it beside; whether the run
+    completed or failed."""
+    monkeypatch.setattr(limits, "BATCH", 1)
+    bad = [decision((None, 98, 99))] * 3
+    run = runs(Model(decides=[*bad, decision((None, 1, 2))])).start()
+    run.say("a", "b")
+    assert run.run()["undecided"] == 0
+    run = runs(Model(decides=[*bad, decision((None, 3, 4)), known,
+                              ModelUnavailable("Gone.")])).start()
+    run.say("c", "d", "e")
+    state = run.run()
+    assert (state["state"], state["undecided"]) == ("failed", 1)
+    assert [each.event for each in run.episodes()] == [1, 1, 2, 2, None]
+
+
+# Whether a run had an answer.
+def answered_by(run):
+    return run.database._connection.execute(
+        "SELECT run, function FROM functions_answered ORDER BY 1, 2"
+        ).fetchall()
+
+
+def test_an_answer_is_one_of_the_function_that_asked(runs):
+    """An answer to the deciding says nothing of how a message is taken. The
+    batch that ended the service is done first, and the message is then the
+    only one that is asked about: it is late, and no try of it is made."""
+    run = runs(Model(decides=[KeyError("a fault")])).start()
+    run.say("a")
+    assert run.run()["failure"]["kind"] == "service_fault"
+    assert answered_by(run) == [(1, "extract")]
+    run.model.otherwise = INVALID
+    run.say("b")
+    assert run.run()["state"] == "completed"
+    assert answered_by(run) == [(1, "extract"), (2, "decide")]
+    assert run.database._connection.execute(
+        "SELECT message, tries, late FROM set_aside").fetchall() == [(2, 0, 1)]
+
+
+def test_an_answer_to_either_function_of_the_deciding_is_one_of_the_deciding(
+        runs, monkeypatch):
+    """As where the join of a failed run is written, and no batch is taken:
+    the batch is why, and waits. The join is the only thing that was
+    answered."""
+    monkeypatch.setattr(limits, "BATCH", 2)
+    run = runs(Model(decides=[decision((None, 1, 2)),
+                              ModelUnavailable("Gone.")],
+                     decides_otherwise=lambda asked: known(asked)
+                     if asked.function == "decide_event" else INVALID)
+               ).start()
+    run.say("a", "b", "c")
+    assert run.run()["step"] == "decide_event"
+    state = run.run()
+    assert (state["state"], state["undecided"]) == ("completed", 1)
+    assert answered_by(run) == [(1, "decide"), (1, "extract"),
+                                (2, "decide_event")]
+
+
+def test_an_answer_is_one_though_nothing_of_it_was_kept_and_over_a_stop(runs):
+    """It is said as it comes: a batch whose first answer was refused, and
+    whose second try a stop cut off, is why it is not taken after that."""
+    first = runs(Model(decides=[decision((None, 1, 9))])).start()
+    first.model.decides_otherwise = first.model.waits
+    first.say("a")
+    given = first.ask()
+    first.model.deciding(), first.model.deciding()
+    first.stop()
+    second = runs(Model(decides_otherwise=INVALID)).start()
+    state = second.ended(given)
+    assert (state["state"], state["undecided"]) == ("completed", 1)
+    assert answered_by(second) == [(1, "decide"), (1, "extract")]
+
+
+@pytest.mark.parametrize("stopped_in", ["extract", "decide"])
+def test_an_answer_of_the_model_before_says_nothing_of_the_next(
+        runs, monkeypatch, stopped_in):
+    """Where a run goes on after a start with another, which takes no request:
+    that is said of the provider, and not that the model could not read or
+    decide, and nothing is said to have been refused."""
+    monkeypatch.setattr(limits, "BATCH", 1)
+    first = runs(Model(), segment=20).start()
+    if stopped_in == "extract":
+        first.model.answers.append(each_told)
+        first.model.otherwise = first.model.waits
+        begun = first.model.begun
+    else:
+        first.model.decides.append(decision())
+        first.model.decides_otherwise = first.model.waits
+        begun = first.model.deciding
+    first.say(*["word " * 14] * 8)
+    given = first.ask()
+    begun(), begun()
+    first.stop()
+    first.choices.change_settings({"model": "large"})
+    second = runs(Model(otherwise=INVALID, decides_otherwise=INVALID)).start()
+    failure = second.ended(given)["failure"]
+    assert failure["kind"] == "provider_unavailable"
+    assert "is not valid" in failure["message"]
+    assert second.database._connection.execute(
+        "SELECT count(*) FROM set_aside WHERE tries > 0").fetchone() == (0,)
+    assert second.database._connection.execute(
+        "SELECT count(*) FROM refused_episodes").fetchone() == (0,)
 
 
 # The settings during a run.

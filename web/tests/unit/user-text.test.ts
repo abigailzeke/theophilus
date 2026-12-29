@@ -97,6 +97,18 @@ describe('a message of the user’s is one tile with a reply’s formatting', ()
   })
 })
 
+// Whose look only WebKit tells: where an item had its own words' direction, it
+// drew the mark of one in Arabic or Hebrew over its words, or outside the tile.
+describe('the direction of a line of a message of the user’s', () => {
+  it('is its own words’, but for an item of a list, whose words stand beside its mark', async () => {
+    const root = await conversation((state) => (state.server = [{ id: 'm1', sender: 'user', text: '- نعم\n\nنعم\n\n1. כן\n\n2. > לא', time: TIME }]))
+    const said = root.querySelector('[data-testid=user-text]')!
+    // An item's words stand in either, by themselves or in what is quoted there.
+    expect([...said.querySelectorAll('li')].map((item) => item.querySelector('p, div')!.outerHTML)).toEqual(['<div>نعم</div>', '<p>כן</p>', '<p>לא</p>'])
+    expect([...said.classList].filter((name) => name.includes('unicode-bidi'))).toEqual(['prose-p:[unicode-bidi:plaintext]', '[&_div]:[unicode-bidi:plaintext]', 'prose-li:[&_p]:[unicode-bidi:normal]', 'prose-li:[&_div]:[unicode-bidi:normal]'])
+  })
+})
+
 describe('a tap on a message of the user’s', () => {
   it('opens its menu from any of its words, and leaves a link in it to open', async () => {
     const root = await conversation((state) => (state.server = [{ id: 'm1', sender: 'user', text: TYPED, time: TIME }]))

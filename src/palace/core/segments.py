@@ -1,5 +1,6 @@
 """How the messages of a run are cut into what one call of extract is given,
-and which of them could not be read.
+which of them could not be read, what has been read by now, and how much is
+not.
 
 A segment is whole messages that follow each other, each of whose texts is
 counted alone, or one part of a message that is longer than a segment. A part
@@ -9,12 +10,14 @@ parts put together are the message. By which size a message was cut is kept
 with whatever is stored of its parts, and it is cut by that size from then on:
 the third part is then the same words, whatever a segment may hold later."""
 
+from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
 
 from palace.core import limits
 from palace.core.limits import tokens
 from palace.core.lines import message_line, size
+from palace.core.running import due_again
 from palace.ports.db import Aside, At, Covered, Message, Run, Unit
 
 # The function whose steps the segments are.
@@ -25,17 +28,20 @@ FUNCTION = "extract"
 class Segment:
     """The messages from first to last, by their numbers, or for a part the
     one message, with the number of the part and the size, in tokens, that it
-    is cut by. attempts is how often its answer is asked for. again is what
-    is said of a message that a completed run set aside, for one that is read
-    again. late is whether the last call about it came to its deadline."""
+    is cut by. attempts is how often its answer is asked for. waits is whether
+    a run before set it aside, and again what is said of it, where that run
+    has completed. late is the number of the last step about it, where the
+    call of that came to no answer, or 0: so by their late what is not late
+    comes first, and then what was tried longest ago."""
 
     first: int
     last: int
     part: int | None = None
     cut_by: int | None = None
     attempts: int = limits.ATTEMPTS
+    waits: bool = False
     again: Aside | None = None
-    late: bool = False
+    late: int = 0
 
     @property
     def at(self) -> At:
@@ -98,7 +104,8 @@ class Read:
                 left.pop(key, None)
             else:
                 left[key] = Segment(each.first, each.last, each.part,
-                                    each.cut_by, late=each.late)
+                                    each.cut_by, waits=True,
+                                    late=each.number if each.late else 0)
         self.again = [left[key] for key in sorted(
             left, key=lambda key: (key[0], key[1] or 0))]
 
@@ -141,6 +148,50 @@ def set_aside(unit: Unit, run: Run) -> int:
                 each.first > run.begins_after})
 
 
+def unread(unit: Unit) -> int:
+    """How many messages the memory has not read, each once: what no run has
+    taken in, up to the newest of the log; what the last run has still to
+    read, or had as it failed; and what is set aside. One that is read in
+    parts is not read until every part of it is. None is counted that stands
+    before where the first run was told to begin."""
+    begins, last, done = unit.consolidated() or 0, unit.last_run(), {}
+    if last is not None:
+        begins = max(begins, last.begins_after)
+        # What was set aside may be read since, by the last step about it.
+        done = {(each.first, each.part): each
+                for each in unit.covered(last.number, FUNCTION)
+                if each.last > begins}
+    read, parts = set(), Counter()
+    for each in done.values():
+        if each.read and each.part is None:
+            read.update(range(max(each.first, begins + 1), each.last + 1))
+        elif each.read:
+            parts[each.first, each.cut_by] += 1
+    read.update(number for (number, cut_by), count in parts.items()
+                if count == len(parts_of(unit.message(number).text, cut_by)))
+    return unit.newest_message() - begins - len(read) + len(
+        {each.message for each in unit.left_aside()})
+
+
+def all_read(unit: Unit, since: int, before: int) -> bool:
+    """Whether nothing more can come of any message from the one of the number
+    since on and before the other, since each has been read: by a run that has
+    completed, by the one that works or a failed one that it finishes, or by
+    the step that this is at. One that is read in parts may have a part to
+    come, as long as no run that read it has completed."""
+    if any(since <= each.message < before for each in unit.left_aside()):
+        return False
+    run = unit.last_run()
+    if run.at is not None:
+        before = min(before, run.at.message)
+    # A completed run left no other of those that it took in.
+    left = {*range(max(since, (unit.consolidated() or 0) + 1), before)}
+    for each in unit.covered(run.number, FUNCTION) if left else ():
+        if each.read and each.part is None:
+            left.difference_update(range(each.first, each.last + 1))
+    return not left
+
+
 def tried_again(aside: Sequence[Aside], provider: str, model: str | None,
                 stored: Iterable[Covered] = ()) -> list[Segment]:
     """The messages that completed runs set aside, and that a run with this
@@ -150,7 +201,7 @@ def tried_again(aside: Sequence[Aside], provider: str, model: str | None,
     stored already, for one that goes on, since none is tried twice in one."""
     tried = {(each.first, each.part) for each in stored}
     return [Segment(each.message, each.message, each.part, each.cut_by, 1,
-                    each, each.late) for each in aside
+                    True, each, each.tried if each.late else 0)
+            for each in aside
             if (each.message, each.part) not in tried and (
-                each.late or each.tries == 1 or
-                (each.provider, each.model) != (provider, model))]
+                each.late or due_again(each, provider, model))]

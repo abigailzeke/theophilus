@@ -20,8 +20,18 @@ from palace.ports.provider import (
     DeadlinePassed,
     ModelUnavailable,
     RefusedByModel,
+    RequestInvalid,
 )
-from runs import NOTHING, Model, answered, each_told, new, told_in
+from runs import (
+    NOTHING,
+    Model,
+    answered,
+    each_told,
+    new,
+    nothing_joined,
+    told_in,
+    unless,
+)
 from support import person
 from test_given import _message
 
@@ -62,6 +72,28 @@ def wrong(answer, numbers=(1, 2, 3), messages=MESSAGES, hour=4):
      "that it is most about",
      {"entities": [1, 2, 3, 3], "mentions": [
          *(f"m{n}" for n in range(9)), "M1"]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Max", "what": "a dog"}]},
+     'has "Max" in its things, which is not among its mentions',
+     {"mentions": ["Rex"], "things": [{"name": "rex", "what": "a dog"}]}),
+    # A person is no thing.
+    ({"new_entities": [], "things": [{"name": "Ines", "what": "a user"}]},
+     'has "Ines" in its things', {"things": []}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": "a dog"},
+                                      {"name": "REX", "what": "a pup"}]},
+     'has "REX" in its things twice',
+     {"mentions": ["Rex", "Max"], "things": [
+         {"name": "Rex", "what": "a dog"}, {"name": "Max", "what": "a dog"}]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": " "}]},
+     'has in its things, for "Rex", a what that is empty',
+     {"mentions": ["REX", "rex"], "things": [{"name": "Rex", "what": "a"}]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": "x" * 101}]},
+     "is 101 characters long, and may be 100 at most",
+     {"mentions": ["Rex"], "things": [{"name": "Rex", "what": "x" * 100}]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": "a\ndog"}]},
+     "line break",
+     {"mentions": ["Rex"], "things": [{"name": "Rex", "what": "a  dog"}]}),
+    ({"mentions": ["Rex"], "things": [{"name": "Rex", "what": "a\x07"}]},
+     "line break", {"mentions": ["Rex"], "things": []}),
     ({"subjects": [3]}, "has the subject 3",
      {"entities": [1, 3], "subjects": [3]}),
     ({"named_subjects": ["Rex"]}, 'has the subject "Rex"',
@@ -139,6 +171,18 @@ def test_a_name_is_a_person_in_one_episode_and_a_mention_in_the_next():
     [said] = wrong(answered({**first, "mentions": ["dan"]},
                             people=[new("Dan")]))
     assert "both as a new entity and as a mention" in said
+
+
+def test_an_answer_may_say_what_a_thing_is_in_two_of_its_episodes():
+    """Each of which is then kept with what it says."""
+    assert wrong(answered(*(told_in(
+        number, mentions=["Rex"], things=[{"name": "Rex", "what": what}])
+        for number, what in ((11, "a pup"), (12, "a dog"))))) == []
+
+
+def test_a_thing_that_is_wrong_in_two_ways_is_told_both():
+    said = wrong(answered(told_in(11, things=[{"name": "Rex", "what": ""}])))
+    assert len(said) == 2
 
 
 def test_the_time_of_an_episode_is_that_of_the_first_of_its_messages():
@@ -296,7 +340,7 @@ def test_a_first_half_that_is_refused_is_tried_once_too(runs):
         [1, 2], [1], [2], [3, 4, 5]]
 
 
-LONG_ANSWER = answered(*[told_in(1, "x" * 400)] * 60)
+LONG_ANSWER = answered(*[told_in(1, "x" * 400)] * 100)
 
 
 def test_an_answer_that_is_too_long_is_not_asked_for_again(runs):
@@ -308,7 +352,7 @@ def test_an_answer_that_is_too_long_is_not_asked_for_again(runs):
     state = run.run()
     assert [each.numbers for each in run.model.asked] == [[1, 2], [1], [2]]
     assert (state["set_aside"], run.read()) == (1, [1])
-    run.model.answers.append(LONG_ANSWER)
+    run.model.answers.extend([each_told, LONG_ANSWER])
     run.model.otherwise = each_told
     run.say("c")
     assert run.run()["set_aside"] == 0
@@ -357,11 +401,76 @@ def test_a_segment_whose_answer_was_cut_off_is_halved_as_a_late_one_is(runs):
     assert run.waits.asked == []
     assert (state["state"], state["set_aside"]) == ("completed", 1)
     assert run.run()["state"] == "completed"
-    with pytest.raises(Failure, match="no message left"):
+    with pytest.raises(Failure, match="nothing left to"):
         run.ask()
     run.model.otherwise = CUT_OFF
     run.say(*"abcd")
     assert run.run()["failure"]["kind"] == "output_refused"
+
+
+INVALID = RequestInvalid("The provider refused the request as not valid.")
+
+
+def test_a_request_that_is_not_valid_keeps_nothing_behind_it_from_being_read(
+        runs, database):
+    """Its segment is halved down to the one message that it is about, each
+    half asked about once, and where it is not taken once more beside the
+    people alone, if anything else stands there, and once beside their names;
+    and the first request alone is made again after the waits.
+    The message was tried, since others were answered: it is tried once more,
+    and then with another model alone."""
+    run = runs(Model(otherwise=unless("quagga", INVALID, each_told))).start()
+    run.say("a", "b", "quagga", "d", "e", "c" * 7520)
+    state = run.run()
+    assert [each.numbers for each in run.model.asked] == [
+        [1, 2, 3, 4, 5]] * 5 + [
+        [1, 2], *[[3, 4, 5]] * 3, *[[3]] * 3, [4, 5], [6]]
+    assert run.waits.asked == [10, 60, 300]
+    assert (state["state"], state["set_aside"]) == ("completed", 1)
+    assert run.read() == [1, 2, 4, 5, 6]
+    assert aside(database) == [(3, None, None, 1, None)]
+    assert [each["function"] for kind, each in run.log.lines
+            if kind == "model_called"] == ["extract"] * 14 + ["decide"]
+    run.say("d")
+    assert run.run()["state"] == "completed" and 7 in run.read()
+    assert aside(database) == [(3, None, None, 2, None)]
+    with pytest.raises(Failure, match="nothing left to"):
+        run.ask()
+
+
+def test_the_only_message_whose_request_is_not_valid_is_due_at_every_run(
+        runs, database):
+    """Since nobody can tell whether it or the provider is why, where the run
+    had no answer. That it is late uses up no try."""
+    run = runs(Model(otherwise=INVALID)).start()
+    run.say("a")
+    for _ in range(2):
+        assert run.run()["state"] == "completed"
+        assert aside(database) == [(1, None, None, 0, None)]
+    # Four times, for the waits, and with the name alone of who is known.
+    assert [each.numbers for each in run.model.asked] == [[1]] * 10
+    run.model.otherwise = each_told
+    assert run.run()["state"] == "completed" and run.read() == [1]
+
+
+def test_a_part_whose_request_is_not_valid_is_set_aside_by_itself(runs,
+                                                                  database):
+    run = runs(Model(otherwise=unless("quagga", INVALID, each_told))).start()
+    run.say("x" * 9_000 + "quagga" + "x" * 51_000, "a")
+    assert run.run()["set_aside"] == 1
+    assert aside(database) == [(1, 2, 1880, 1, None)]
+    assert run.read() == [*[1] * 7, 2]
+
+
+def test_what_three_in_a_row_came_to_is_told_of_as_it_was(runs):
+    run = runs(Model(otherwise=INVALID)).start()
+    run.model.answers.extend([LATE] * 4)
+    run.say(*"abcd")
+    assert run.run()["failure"]["message"] == (
+        "The provider did not answer in time, or took what it was asked for "
+        "a request that is not valid, 3 times in a row.")
+    assert [each.numbers for each in run.model.asked] == [
+        [1, 2, 3, 4], [1, 2], [1], [2], *[[3, 4]] * 6, *[[3]] * 3]
 
 
 def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
@@ -401,7 +510,7 @@ def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
     assert aside(database) == [(2, None, None, 1, "large")]
     run.model.answers.append(BAD)
     assert asked() == [[2]]
-    with pytest.raises(Failure, match="no message left"):
+    with pytest.raises(Failure, match="nothing left to"):
         run.ask()
     # A change of model that comes to no answer is not used up by it.
     assert asked(model="small-2") == [[2]] and asked() == [[2]]
@@ -411,6 +520,153 @@ def test_a_message_that_reaches_the_deadline_by_itself_is_due_at_every_run(
     slow.clear()
     assert asked() == [[2]]
     assert aside(database) == [] and run.read() == [1, 2, 3, 4]
+
+
+def slow_ones(runs, slow, *said, **more):
+    """A run that has completed, each of whose messages in slow came to its
+    deadline and is late, with what stops being slow taken out of the set; and
+    what each run after it asks about: with these new messages, how it ends
+    and the messages of each call."""
+    def reads(asked):
+        return LATE if slow & {*asked.numbers} else each_told(asked)
+
+    run = runs(Model(otherwise=reads), **more).start()
+    run.say(*said)
+    assert run.run()["state"] == "completed"
+
+    def asked(*said):
+        before = len(run.model.asked)
+        run.say(*said)
+        state = run.run()
+        return (state["failure"] or state)[
+            "kind" if state["failure"] else "state"], [
+            each.numbers for each in run.model.asked[before:]]
+
+    return run, asked
+
+
+def test_a_run_asks_about_what_is_late_until_three_in_a_row_come_to_nothing(
+        runs):
+    """And then goes on to what comes after, where anything of it was
+    answered. The rest is the next run's, and is asked about in turn, what was
+    tried longest ago first, so that seven runs try all twenty."""
+    slow = {*range(2, 42, 2)}
+    run, asked = slow_ones(runs, slow, *["a"] * 40)
+    tried = []
+    for number in range(41, 48):
+        ended, (new, *late) = asked("b")
+        assert (ended, new, len(late)) == ("completed", [number], 3)
+        tried += [message for [message] in late]
+    assert tried == [*sorted(slow), 2]
+    assert run.model.decided[-1].episodes == [27]
+    # One that is answered between them begins the count anew.
+    slow -= {8}
+    assert asked("b") == ("completed", [[48], [4], [6], [8], [10], [12],
+                                        [14]])
+    slow.clear()
+    assert asked() == ("completed", [[number] for number in (
+        16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 2, 4, 6, 10, 12,
+        14)])
+    assert run.read() == [*range(1, 49)]
+
+
+def test_a_run_that_is_answered_nothing_asks_about_three_and_the_next_goes_on(
+        runs):
+    """With the three that were tried longest ago, whichever those before it
+    were. A run of which none is new completes over them, since nothing is lost
+    by it, and one of which any is fails."""
+    slow = {*range(2, 12, 2)}
+    run, asked = slow_ones(runs, slow, *["a"] * 10)
+    for late in ([2, 4, 6], [8, 10, 2], [4, 6, 8]):
+        assert asked() == ("completed", [[each] for each in late])
+    # What is new, and late, is among the three in a row, and comes first.
+    slow |= {11, 12}
+    assert asked("b") == ("provider_unavailable", [[11], [10], [2]])
+    # Three that are new end a run that was answered.
+    slow |= {13, 14, 15}
+    run.say("c" * 7520)
+    run.say("d" * 7520, "e" * 7520, "f" * 7520)
+    slow.discard(12)
+    assert asked() == ("provider_unavailable", [[12], [13], [14], [15]])
+    slow.clear()
+    assert asked()[0] == "completed" and run.read() == [*range(1, 16)]
+
+
+def test_a_call_about_what_is_late_is_told_of_as_it_is_made(runs):
+    """Since the run may leave it: so all that was said to be needed was made,
+    once the run has ended."""
+    run, _ = slow_ones(runs, {2, 4, 6, 8, 10}, *["a"] * 10)
+    given, totals = {}, []
+
+    def told(answer):
+        def seen(asked):
+            given.update(run.ask())
+            totals.append(run.status(given)["total"])
+            return answer
+        return seen
+
+    run.say("b", "c" * 7520)
+    run.model.answers.extend(map(told, [NOTHING, NOTHING, *[LATE] * 3]))
+    state = run.run()
+    assert totals == [2, 2, 3, 4, 5]
+    assert (state["state"], state["done"], state["total"]) == (
+        "completed", 5, 5)
+
+
+@pytest.mark.parametrize("stopped_in", [2, 3, "decide"])
+def test_what_a_run_leaves_of_the_late_it_leaves_over_a_stop_too(
+        runs, stopped_in):
+    """After the second of three, with the third to come; just after the
+    third; and in the function after, though that was answered."""
+    slow = {2, 4, 6, 8, 10}
+    first, _ = slow_ones(runs, slow, *["a"] * 10, segment=20)
+    first.say("b", "c")
+    store, lone = Running.store, []
+
+    def stops(running, step, write):
+        store(running, step, write)
+        lone.append(step.function if step.function == "decide" else
+                    step.first)
+        if lone.count("decide") or len(lone) == 1 + (
+                stopped_in if stopped_in != "decide" else 99):
+            first.itself.stop()
+
+    Running.store = stops
+    try:
+        given = first.ask()
+        first.itself._thread.join(30)
+    finally:
+        Running.store = store
+    second = runs(Model(otherwise=LATE)).start()
+    assert second.ended(given)["state"] == "completed"
+    assert [each.numbers for each in second.model.asked] == [[6]] * (
+        stopped_in == 2)
+
+
+def test_what_a_failed_run_set_aside_and_the_next_left_is_read_after_both(
+        runs):
+    """The run that finished the failed ones completed without a try at it."""
+    slow, asks = {*range(1, 7)}, []
+
+    def reads(asked):
+        asks.append(asked.numbers)
+        return LATE if slow & {*asked.numbers} else each_told(asked)
+
+    run = runs(Model(otherwise=reads), segment=20).start()
+    for _ in range(2):
+        run.say(*["a " * 40] * 3)
+        assert run.run()["failure"]["kind"] == "provider_unavailable"
+    asks.clear()
+    run.say("b")
+    state = run.run()
+    assert (state["state"], state["set_aside"]) == ("completed", 3)
+    assert asks == [[7], [1], [2], [3]] and run.read() == [7]
+    slow.clear()
+    asks.clear()
+    # There is nothing else to do, and it is due.
+    assert run.run()["state"] == "completed"
+    assert asks == [[4], [5], [6], [1], [2], [3]]
+    assert run.read() == [*range(1, 8)]
 
 
 def test_a_try_that_came_to_no_answer_is_made_once_in_a_run(runs):
@@ -489,8 +745,8 @@ def test_messages_that_always_take_too_long_hold_up_nothing_behind_them(
         runs, behind):
     """A long letter each of whose parts is too much for a slow model, and
     what was said after it. A run may end at them, and the next goes on behind
-    them, until all else is read. Then a run completes once anything new is
-    answered, and so does every run after it."""
+    them, until all else is read. Then every run completes, whether anything
+    new is answered or there is nothing new."""
     def reads(asked):
         return LATE if 2 in asked.numbers else each_told(asked)
 
@@ -499,10 +755,12 @@ def test_messages_that_always_take_too_long_hold_up_nothing_behind_them(
     states = []
     while not states or states[-1]["state"] == "failed" and len(states) < 6:
         states.append(run.run())
+    # Three of the parts end a run as long as any is asked about for the first
+    # time, which could be a hang.
+    assert {each["failure"]["kind"] for each in states[:-1]} == {
+        "provider_unavailable"}
     if not behind:
-        # Nothing was answered in the last of these, which could be a hang.
-        assert {each["failure"]["kind"] for each in states[-3:]} == {
-            "provider_unavailable"}
+        assert len(states) == 4 and states[-1]["unread"] == 1
         run.say("c")
         states.append(run.run())
     assert states[-1]["state"] == "completed"
@@ -530,11 +788,13 @@ def test_any_answer_between_them_shows_that_the_provider_does_not_hang(
         "completed", 2 if answer is each_told else 4)
 
 
-def test_the_three_in_a_row_are_counted_over_a_stop(runs):
+@pytest.mark.parametrize("error, says", [
+    (LATE, "did not answer in time, 3"), (INVALID, "is not valid, 3")])
+def test_the_three_in_a_row_are_counted_over_a_stop(runs, error, says):
     """From what is stored: two before it and one after, and a stop just
-    after the third."""
+    after the third. So is why."""
     for stopped_at in (2, 3):
-        first = runs(Model(otherwise=LATE)).start()
+        first = runs(Model(otherwise=error)).start()
         with first.database.reading(60, lambda: False) as unit:
             begins = unit.newest_message()
         store, lone = Running.store, []
@@ -553,10 +813,13 @@ def test_the_three_in_a_row_are_counted_over_a_stop(runs):
         finally:
             Running.store = store
         assert first.status(given)["set_aside"] == stopped_at
-        second = runs(Model(otherwise=LATE)).start()
+        second = runs(Model(otherwise=error)).start()
         failure = second.ended(given)["failure"]
         assert failure["kind"] == "provider_unavailable"
-        assert len(second.model.asked) == 3 - stopped_at
+        assert says in failure["message"]
+        # What is not valid is asked about with the names alone as well.
+        assert len(second.model.asked) == (3 - stopped_at) * (
+            1 if error is LATE else 2)
         second.model.otherwise = each_told
         assert second.run()["state"] == "completed"
         assert second.read() == list(range(1, begins + 4))
@@ -585,7 +848,7 @@ def test_an_answer_of_exactly_its_bound_is_taken(runs, more, calls):
         return answered(*[told_in(1, "x" * 400)] * 40,
                         told_in(1, "x" * 1, other_phrasings=["y" * length]))
     size = len(json.dumps(of(0), separators=(",", ":")))
-    run = runs(Model(of(32_000 - size + more))).start()
+    run = runs(Model(of(54_000 - size + more))).start()
     run.say("a", "b")
     assert run.run()["state"] == "completed"
     assert len(run.model.asked) == calls
@@ -600,6 +863,7 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
         told_in(2, "Mara, a friend of Ines's, sold the Petrel, a boat.",
                 kind="happened", lasting=True, new_entities=["mara"],
                 mentions=["the Petrel", "THE petrel", "Oslo"],
+                things=[{"name": "THE PETREL", "what": "a boat"}],
                 named_subjects=["Mara", "the petrel"], subjects=[],
                 other_phrasings=["Another way"], **{"from": "2026-11"}),
         told_in([2, 1], "Rex slept.", entities=[], subjects=[],
@@ -610,11 +874,13 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
     run.say("One", "Two")
     given = run.ask()
     run.ended(given)
-    first, second = run.episodes()
+    # The one of the earlier message is written before the other.
+    second, first = run.episodes()
     assert (first.kind, first.lasting, first.said_by, first.text) == (
         "happened", True, "user", answer["episodes"][0]["text"])
     assert first.entities == {1: False, 2: True}
     assert first.mentions == {"the Petrel": True, "Oslo": False}
+    assert first.things == first.what == {"the Petrel": "a boat"}
     assert (first.told_from, first.told_to) == ("2026-11", None)
     # An episode whose only subject is a mention is as good as any.
     assert (second.entities, second.mentions, second.messages) == (
@@ -633,6 +899,80 @@ def test_an_answer_is_stored_as_it_is_with_its_people(runs, database):
     assert database._connection.execute(
         "SELECT DISTINCT other_phrasings FROM episodes").fetchall() == [
         ("[]",)]
+
+
+def test_of_what_two_episodes_of_an_answer_say_of_a_thing_the_later_stands(
+        runs):
+    """And both are kept. What the second only repeats is not."""
+    run = runs(Model(answered(*(told_in(
+        1, f"Ines saw {what}.", mentions=["Rex", "Max"], things=[
+            {"name": "Rex", "what": what}, {"name": "Max", "what": "a cat"}])
+        for what in ("a pup", "a dog"))))).start()
+    run.say("a")
+    assert run.run()["state"] == "completed"
+    first, second = run.episodes()
+    assert (first.things, second.things) == (
+        {"Rex": "a pup", "Max": "a cat"}, {"Rex": "a dog"})
+    assert first.what == second.what == {"Rex": "a dog", "Max": "a cat"}
+
+
+def test_the_last_word_on_a_thing_stands_wherever_an_answer_lists_it(runs):
+    """The episodes are written in the order of their first messages, so that
+    what the last says again is not taken for a repetition of the first."""
+    run = runs(Model(answered(*(told_in(
+        messages, f"Of {messages}.", mentions=["Bramble"],
+        things=[{"name": "Bramble", "what": what}]) for messages, what in (
+            ([1], "a caravan"), ([3], "a caravan"), ([3, 2], "a boat")))))
+               ).start()
+    run.say(*"abc")
+    assert run.run()["state"] == "completed"
+    assert [(each.text, each.things, each.what) for each in run.episodes()
+            ] == [(text, {"Bramble": what}, {"Bramble": "a caravan"})
+                  for text, what in (("Of [1].", "a caravan"),
+                                     ("Of [3, 2].", "a boat"),
+                                     ("Of [3].", "a caravan"))]
+
+
+def test_what_a_thing_is_stands_though_the_episode_that_said_it_waits(runs):
+    """Since it was not taken, by which its text is given to nobody. No
+    episode after it says it again, though each was told it, and every
+    segment is given it."""
+    def reads(asked):
+        return answered(*(told_in(
+            number, f"The {'quagga' if number == 1 else 'boat'} came, "
+                    f"{number}.", mentions=["the Petrel"],
+            things=[{"name": "the Petrel", "what": "a ferry"}])
+            for number in asked.numbers))
+
+    run = runs(Model(otherwise=reads, decides_otherwise=unless(
+        "quagga", RefusedByModel("No."), nothing_joined))).start()
+    for number in range(1, 5):
+        run.say("a")
+        assert run.run()["undecided"] == 1
+    assert [each.part("mentions") for each in run.model.asked] == [[], [], *(
+        [f"the Petrel (a ferry): The boat came, {number}."]
+        for number in (2, 3))]
+    assert run.database._connection.execute(
+        "SELECT episode FROM episode_mentions WHERE what IS NOT NULL"
+        ).fetchall() == [(1,)]
+    assert {each.what["the Petrel"] for each in run.episodes()} == {"a ferry"}
+
+
+def test_what_a_run_is_told_of_a_thing_again_and_again_is_kept_once(runs):
+    """In the messages of one segment and in those of the next, and by the
+    next run."""
+    def says(asked):
+        return answered(*(told_in(number, f"Rex, {number}.", mentions=["Rex"],
+                                  things=[{"name": "Rex", "what": "a dog"}])
+                          for number in asked.numbers))
+
+    run = runs(Model(otherwise=says), segment=3).start()
+    run.say(*["a"] * 5)
+    run.run()
+    run.say("a")
+    run.run()
+    assert [len(each.numbers) for each in run.model.asked] == [3, 2, 1]
+    assert [len(each.things) for each in run.episodes()] == [1, 0, 0, 0, 0, 0]
 
 
 @pytest.mark.parametrize("told_from, kept", [
@@ -736,19 +1076,20 @@ def test_three_messages_of_three_may_be_set_aside(runs):
 
 def test_the_run_after_a_failed_one_reads_again_what_that_set_aside(
         runs, database):
-    """Each by itself with its three attempts, before the rest, and it counts
-    from nothing."""
+    """Each by itself with its three attempts, after what was not asked about
+    yet, and it counts from nothing."""
     run = runs(Model(otherwise=BAD)).start()
     run.say(*"abcdefgh")
     failed = run.run()
     assert (failed["state"], failed["set_aside"], failed["messages"]) == (
         "failed", 4, 8)
     count = len(run.model.asked)
-    run.model.answers.extend([each_told, BAD, BAD, each_told, BAD, BAD, BAD])
+    run.model.answers.extend([each_told, each_told, BAD, BAD, each_told, BAD,
+                              BAD, BAD])
     run.model.otherwise = each_told
     state = run.run()
     asked = [each.numbers for each in run.model.asked[count:]]
-    assert asked == [[1], [2], [2], [2], [3], [3], [3], [4], [5, 6, 7, 8]]
+    assert asked == [[5, 6, 7, 8], [1], [2], [2], [2], [3], [3], [3], [4]]
     assert (state["state"], state["set_aside"], state["messages"]) == (
         "completed", 1, 8)
     assert run.read() == [1, 2, 4, 5, 6, 7, 8]
@@ -757,7 +1098,7 @@ def test_the_run_after_a_failed_one_reads_again_what_that_set_aside(
 
 def test_a_message_set_aside_is_tried_at_the_next_run_and_at_each_new_model(
         runs, database):
-    """Once each time, alone, before the run's own, with what stands before
+    """Once each time, alone, after the run's own, with what stands before
     it; and by none while nothing has changed."""
     run = runs(Model(BAD, BAD, BAD, each_told, BAD, BAD, each_told)).start()
 
@@ -776,9 +1117,9 @@ def test_a_message_set_aside_is_tried_at_the_next_run_and_at_each_new_model(
     assert asked("a", "b", "c") == [[1, 2, 3]] * 3 + [[1], [2, 3], [2], [3]]
     first = run.model.asked[-2]
     assert run.read() == [1, 3]
-    run.model.answers.append(BAD)
-    assert asked("d") == [[2], [4]]
-    again = run.model.asked[-2]
+    run.model.answers.extend([each_told, BAD])
+    assert asked("d") == [[4], [2]]
+    again = run.model.asked[-1]
     assert again.part("before") == first.part("before") == [
         "[1] Monday 2026-12-07 18:15, user, Ines: a"]
     assert again.reasons == []
@@ -795,9 +1136,23 @@ def test_a_message_set_aside_is_tried_at_the_next_run_and_at_each_new_model(
     assert aside(database) == [] and run.read() == [1, 2, 3, 4, 5, 6]
 
 
-def test_what_is_tried_again_comes_in_the_order_it_was_said(runs):
-    """What a completed run set aside, then what the failed one did, and then
-    the rest."""
+def test_messages_that_are_always_declined_keep_no_run_from_what_is_new(
+        runs):
+    """Four of the first twenty, by which each run fails, however few the new
+    ones are behind them."""
+    run = runs(Model(otherwise=unless("quagga", RefusedByModel("No."),
+                                      each_told))).start()
+    run.say(*["quagga"] * 4, *["a"] * 16)
+    assert run.run()["failure"]["kind"] == "output_refused"
+    for number in range(21, 25):
+        run.say("b")
+        assert run.run()["failure"]["kind"] == "output_refused"
+        assert run.read() == [*range(5, number + 1)]
+
+
+def test_what_is_new_is_read_before_anything_is_tried_again(runs):
+    """Then what the failed run set aside, and then what a completed one did,
+    each in the order it was said."""
     run = runs(Model(BAD, BAD, BAD, otherwise=BAD)).start()
     run.say("a")
     assert run.run()["set_aside"] == 1
@@ -808,7 +1163,7 @@ def test_what_is_tried_again_comes_in_the_order_it_was_said(runs):
     count = len(run.model.asked)
     assert run.run()["state"] == "completed"
     assert [each.numbers for each in run.model.asked[count:]] == [
-        [1], [2], [3], [4], [5], [6, 7]]
+        [6, 7], [2], [3], [4], [5], [1]]
 
 
 def test_a_part_that_was_set_aside_is_read_later_by_the_cut_it_had(
@@ -866,13 +1221,14 @@ def test_a_run_goes_on_in_a_message_by_the_cut_it_began_with(runs):
 def test_a_failure_in_a_later_run_keeps_the_try_of_what_was_set_aside(runs):
     """A message tried again by a run that then failed is not tried a second
     time by the one that finishes it."""
-    run = runs(Model(BAD, BAD, BAD, BAD, ModelUnavailable("Gone.")))
+    run = runs(Model(BAD, BAD, BAD, each_told, BAD,
+                     decides=[ModelUnavailable("Gone.")]))
     run.start()
     run.say("a")
     run.run()
     run.say("b")
-    assert run.run()["state"] == "failed"
-    assert [each.numbers for each in run.model.asked[3:]] == [[1], [2]]
+    assert run.run()["step"] == "decide"
+    assert [each.numbers for each in run.model.asked[3:]] == [[2], [1]]
     state = run.run()
     assert (state["state"], state["set_aside"]) == ("completed", 0)
-    assert run.model.asked[-1].numbers == [2] and len(run.model.asked) == 6
+    assert len(run.model.asked) == 5
