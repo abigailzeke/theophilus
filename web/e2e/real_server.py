@@ -19,10 +19,14 @@ subagents as the server holds them, in its process alone, and the context's
 numbers as the API server holds them; what a run of Claude Code tells the
 server is what a drive gives. What a message quotes is heard by the server's
 own table, made as the composition makes it, over that queue and that memory.
-Each file presented is published to
-the real file board, which the reply's stream watches until the Chat turn
-closes the turn's files once the reply is written, as the composition
-wires them. Every other part is a stand-in from
+The modules, the services installed with the server, are those of the list that
+the second argument names, as an install writes one, or none without it. Their
+panels are joined as the composition joins them too: each module is followed
+over the server's own adapter, at the pace that ships, and what each last
+offered is kept in a file beside the settings. Each file presented is
+published to the real file board, which the reply's stream watches until the
+Chat turn closes the turn's files once the reply is written, as the
+composition wires them. Every other part is a stand-in from
 tests/theophilus/api_server_support.py that holds nothing, but the log,
 which the server's own requests are counted from. No model and no Claude
 Code is started. The fake memory is held to the memory by the memory's
@@ -145,7 +149,13 @@ answered by one line of JSON:
                 over the same memory, log and files: what the server held in
                 its process alone, the servers of the latest run and the
                 subagents among it, is gone, and the memory is there as a
-                memory in a file would be. Answers {"restart": true}.
+                memory in a file would be. The modules are followed anew,
+                with nothing known of them but what the file of their panels
+                has. Answers {"restart": true}.
+  clock         Given a time with its offset: the modules' panels are asked
+                for by it from now on, each for the day that it is then, as
+                it runs on. Until then that time is this machine's, as every
+                other here stays. Answers {"clock": <the same>}.
 
 Run it with PYTHONPATH set to the repository's src and tests/theophilus.
 """
@@ -181,14 +191,22 @@ from theophilus.adapters.inbound.scheduler import next_start
 from theophilus.adapters.outbound.claude_code import (
     CHOICES,
     FROM_ACCOUNT,
+    FROM_MODULE,
     FROM_SERVER_LIST,
     FROM_TOOL_SERVER,
     TOOLS,
 )
+from theophilus.adapters.outbound.key_file import KeyFileSecretStore
+from theophilus.adapters.outbound.mcp_modules import McpPanels
 from theophilus.adapters.outbound.usage_file import UsageFile
 from theophilus.adapters.outbound.workspace_files import WorkspaceFiles
 from theophilus.callers import Callers
-from theophilus.composition import _LatestUsage
+from theophilus.composition import (
+    AGAIN,
+    HOST_KEY,
+    PANEL_WITHIN,
+    _LatestUsage,
+)
 from theophilus.conversation import (
     file_shown,
     memory_update,
@@ -196,12 +214,15 @@ from theophilus.conversation import (
     updates_by_messages,
     with_reply,
 )
-from theophilus.dashboard import Dashboard, fill, no_modules
+from theophilus.dashboard import Dashboard, fill
 from theophilus.dashboard_file import DashboardFile
 from theophilus.file_board import FileBoard
 from theophilus.file_types import EXTENSIONS
 from theophilus.guardrails import Guardrails
+from theophilus.module_list import modules_in
+from theophilus.module_panels import ModulePanels
 from theophilus.notices import NoticeBoard
+from theophilus.offered_file import OfferedFile
 from theophilus.outputs import Outputs
 from theophilus.ports.conversation import RecordedMessage
 from theophilus.ports.files import OUTPUTS, UPLOADS, is_id
@@ -211,7 +232,7 @@ from theophilus.ports.memory import (
     Message,
     Parties,
 )
-from theophilus.ports.notices import MEMORY, QUEUE, SERVERS
+from theophilus.ports.notices import MEMORY, PANELS, QUEUE, SERVERS
 from theophilus.ports.provider import (
     ROLES,
     Ending,
@@ -596,19 +617,94 @@ class LastRun:
         return {"memory_lost": lost}
 
 
+def refused(id, reason):
+    """Told of a module of the list whose ID the server refuses, which here is
+    a fault of the drive's."""
+    raise ValueError(f"the module {id} is refused: {reason}")
+
+
+class PanelsClock:
+    """The time by which the modules' panels are asked for: this machine's,
+    until a drive puts it to another, from which it then runs on."""
+
+    def __init__(self):
+        self._ahead, self._zone = timedelta(), None
+
+    def put(self, given):
+        at = datetime.fromisoformat(given)
+        self._ahead, self._zone = \
+            at - datetime.now().astimezone(), at.tzinfo
+        return {"clock": given}
+
+    def read(self):
+        return datetime.now().astimezone(self._zone) + self._ahead
+
+
+class InstalledPanels:
+    """The panels of the modules installed, joined as the composition joins
+    them (composition.py, _panels_of and _dashboard): each module followed over
+    its adapter, by the host's key to it and at the pace that ships, and what
+    each last offered kept in a file in folder, which is all that is known of
+    them as this is made. announce tells every open App of a change, agent
+    gives the agent's name, or None, and clock the time."""
+
+    def __init__(self, installed, *, folder, recorder, announce, agent,
+                 clock):
+        # The memory's key is none of this server's, whose memory is a fake.
+        keys = KeyFileSecretStore(
+            folder / "no memory.key",
+            hosts={module.id: Path(module.clients, HOST_KEY)
+                   for module in installed})
+
+        def changed():
+            self._panels.take_in()
+            announce(PANELS)
+
+        def listed(module):
+            self._panels.take_in()
+            recorder.panels_listed(module.id, self._panels.standing(module))
+
+        self._servers = {module: McpPanels(
+            module, partial(keys.read_host_key, module.id), PANEL_WITHIN,
+            AGAIN, changed, listed=partial(listed, module),
+            cut=partial(recorder.panels_cut, module.id),
+            broke=partial(recorder.panels_lost, module.id))
+            for module in installed}
+        self._panels = ModulePanels(
+            self._servers, OfferedFile(folder, recorder.saved_panels_unread,
+                                       recorder.saved_panels_unkept),
+            clock=clock, agent=agent, left_out=recorder.panel_left_out,
+            icon_refused=recorder.panel_icon_refused)
+        self.offered = self._panels.offered
+
+    def begin(self):
+        for server in self._servers.values():
+            server.begin()
+
+    def close(self):
+        for server in self._servers.values():
+            server.close()
+
+
 def dashboard_over(memory, *, run, queue, subagents, outputs, folder, tools,
-                   connections, session):
+                   connections, session, installed, offered):
     """The server's own dashboard, joined as the composition joins it
     (composition.py, _dashboard). session returns the open session, as the API
-    server reads it."""
+    server reads it; installed holds the modules, and offered gives what they
+    offer for one read."""
     kinds = {FROM_TOOL_SERVER: tool_registry.OWN,
+             FROM_MODULE: tool_registry.MODULE,
              FROM_SERVER_LIST: tool_registry.CONNECTION,
              FROM_ACCOUNT: tool_registry.ACCOUNT}
     registry = tool_registry.ToolRegistry((
         # This Tool server is given no permission tool.
         lambda: tool_sources.own(tools.table),
+        # No run of this server's looks for a module, so none was missed.
+        lambda: tool_sources.modules(
+            (module.id, module.title) for module in installed),
         lambda: tool_sources.connections(
-            server["name"] for server in connections.servers()),
+            (server["name"] for server in connections.servers()),
+            [module.id for module in installed]),
         lambda: () if run.seen is None else
         tool_sources.last_run(run.seen[1], kinds),
         lambda: tool_sources.built_in(TOOLS)))
@@ -648,8 +744,7 @@ def dashboard_over(memory, *, run, queue, subagents, outputs, folder, tools,
         panel_definitions.shipped(tool_registry.kind_and_name),
         registry=registry.read,
         unseen=tool_sources.unseen, choices=DashboardFile(folder),
-        # This server has no module's panel.
-        modules=no_modules, fill=partial(fill, {
+        modules=offered, fill=partial(fill, {
             panel_definitions.OWN:
                 lambda definition, tool: data.read(definition.id),
             panel_definitions.TOOL:
@@ -730,7 +825,8 @@ class HeardQuotes:
 
 
 def main():
-    folder = Path(sys.argv[1])
+    folder, *listed = map(Path, sys.argv[1:])
+    installed = modules_in(*listed, refused) if listed else ()
     (folder / "settings").mkdir(mode=0o700, exist_ok=True)
     (folder / "workspace").mkdir(mode=0o700, exist_ok=True)
     settings = UserSettings(folder / "settings")
@@ -824,6 +920,17 @@ def main():
     run = LastRun(folder / "settings", announce)
     queue = WorkQueue(folder / "settings")
     subagents = LatestSubagents(notices)
+    panels_clock = PanelsClock()
+
+    def agent():
+        named = names()
+        return None if named is None else named.agent
+
+    following = partial(
+        InstalledPanels, installed, folder=folder / "settings",
+        recorder=recorder, announce=announce, agent=agent,
+        clock=panels_clock.read)
+    panels = following()
     quotes = HeardQuotes(queue, memory, announce)
     connections = Connections(settings)
     # One for the dashboard and for the API server, over a Files port of its
@@ -890,6 +997,7 @@ def main():
         "subagents": lambda given: handed_over(given, subagents),
         "quoted": lambda given: quotes.last,
         "restart": lambda given: restart(),
+        "clock": panels_clock.put,
     }
 
     def begun(port=0):
@@ -915,7 +1023,8 @@ def main():
                     memory, run=run, queue=queue, subagents=subagents,
                     outputs=made, folder=folder / "settings", tools=tools,
                     connections=connections,
-                    session=lambda: server.read_open_session()),
+                    session=lambda: server.read_open_session(),
+                    installed=installed, offered=panels.offered),
                 mcp_servers=lambda: run.seen,
                 usage=run.usage, last_reply=recorder.last_reply,
                 new_session=new_session, permissions=guardrails, turn=turn,
@@ -941,18 +1050,22 @@ def main():
                 notices=notices))
 
     def restart():
-        nonlocal server, notices, subagents
+        nonlocal server, notices, subagents, panels
         port = server.address[1]
         server.stop()
+        panels.close()
         run.seen, notices = None, NoticeBoard()
         subagents = LatestSubagents(notices)
+        panels = following()
         server = begun(port)
         server.start()
+        panels.begin()
         return {"restart": True}
 
     server = begun()
     tools.start()
     server.start()
+    panels.begin()
     print(json.dumps({"address": list(server.address)}), flush=True)
     for line in sys.stdin:
         (command, given), = json.loads(line).items()
@@ -964,6 +1077,7 @@ def main():
     provider.landing.set()
     server.stop()
     tools.stop()
+    panels.close()
 
 
 if __name__ == "__main__":
