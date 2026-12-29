@@ -451,9 +451,10 @@ class _Updates:
             raise RunFailed(RunFailure(
                 OUTPUT_REFUSED,
                 f"{self._running.model_named()} could not bring the profiles "
-                f"of the people in the conversation up to date: for {refused} "
-                f"of {of:,} of them it gave nothing that can be kept, so that "
-                f"another model may be needed."))
+                f"of the people in the conversation up to date: {refused} of "
+                f"{of:,} of them still lack something, about which it gave "
+                f"nothing that can be kept, so that another model may be "
+                f"needed."))
 
     def _see_to_unanswered(self) -> None:
         """See to what had no answer to the end, once nothing is asked about

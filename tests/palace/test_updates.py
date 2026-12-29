@@ -830,7 +830,6 @@ def test_a_run_fails_as_soon_as_more_than_three_profiles_are_refused(runs):
     assert (state["state"], state["failure"]["kind"], state["step"],
             state["done"]) == (
         "failed", "output_refused", "update_entity_profile", 6)
-    assert "could not bring the profiles" in state["failure"]["message"]
     assert "4 of 5" in state["failure"]["message"]
     assert waits(run) == {**{f"episode:{number}": 1 for number in range(1, 5)},
                           "episode:5": 0}
@@ -896,6 +895,23 @@ def test_a_run_may_fail_by_the_profiles_after_any_other_end(runs, database,
     state = run.run()
     assert (state["failure"]["kind"], state["step"]) == (
         "output_refused", "update_entity_profile")
+
+
+def test_a_failure_says_how_many_profiles_lack_something_and_not_all(runs):
+    """Each of the four took what it was told of but for one thing."""
+    run = runs(mind(updates_otherwise=unless(WORD, DECLINED, taken_in))
+               ).start()
+    names = ("Mara", "Joan", "Rolf", "Tove", "Siri", "Edda")
+    run.say(*(text for name in names for text in (
+        f"{name}: They row.", f"{name}: They bake.",
+        *([f"{name}: They keep a {WORD}."] if name not in names[4:] else ()))))
+    state = run.run()
+    assert state["failure"]["message"].partition(" could not ")[2] == (
+        "bring the profiles of the people in the conversation up to date: 4 "
+        "of 6 of them still lack something, about which it gave nothing that "
+        "can be kept, so that another model may be needed.")
+    assert profile(run, "Mara")["facts"] == (
+        "Mara: They row.\n\nMara: They bake.")
 
 
 def test_an_end_just_after_one_profile_too_many_does_not_lose_that(
