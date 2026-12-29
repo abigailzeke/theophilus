@@ -145,14 +145,16 @@ def test_a_message_whose_result_was_given_is_on_disk(service):
         service.start()
         given = said(f"k{count}", f"The harbour, {count}")
         assert service.host.call("record_message", **given).held == {
-            "message_id": f"message:{count}", "created": True}
+            "message_id": f"message:{count}", "created": True,
+            "name_refused": False}
         assert service.end(signal.SIGKILL)[0] == -signal.SIGKILL
         service.start()
         read = service.agent.call("read_message", id=f"message:{count}")
         assert read.held["message"]["text"] == given["text"]
         # Sent again after the stop, it is the message there already.
         assert service.host.call("record_message", **given).held == {
-            "message_id": f"message:{count}", "created": False}
+            "message_id": f"message:{count}", "created": False,
+            "name_refused": False}
         assert service.end() == (0, "")
 
 

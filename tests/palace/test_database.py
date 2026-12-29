@@ -95,7 +95,8 @@ def test_what_was_recorded_is_there_when_the_file_is_opened_again(tmp_path):
     memory = Memory(database, lambda: 4)
     assert memory.search_text("harbour")["rows"][0]["text"] == "The harbour"
     assert memory.record_message(**said("k", "Next")) == {
-        "message_id": "message:2", "created": True}
+        "message_id": "message:2", "created": True,
+        "name_refused": False}
     database.close()
 
 
@@ -405,7 +406,8 @@ def test_a_full_disk_refuses_the_write_and_goes_on_reading(tmp_path,
     assert memory.search_text("boat")["rows"] == []
     database._connection.execute("PRAGMA max_page_count = 100000")
     assert memory.record_message(**said("large", "a boat " * 100_000)) == {
-        "message_id": "message:2", "created": True}
+        "message_id": "message:2", "created": True,
+        "name_refused": False}
 
 
 # The rules the schema itself holds, whatever the code above it does.

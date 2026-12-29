@@ -25,7 +25,8 @@ def test_a_message_is_recorded_and_read_as_it_was_given(host, agent):
                  name="In\xeas", sender="agent",
                  attachments=[NOTE, {**NOTE, "name": "b"}])
     assert host.call("record_message", **given).held == {
-        "message_id": "message:1", "created": True}
+        "message_id": "message:1", "created": True,
+        "name_refused": False}
     assert agent.call("read_message", id="message:1").held == {
         "message": {
             "id": "message:1", "time": given["time"], "sender": "agent",
@@ -55,12 +56,14 @@ def test_a_message_sent_again_is_the_one_first_recorded(host, agent,
     first = said("k", "The same words", attachments=[NOTE])
     host.call("record_message", **first)
     again = host.call("record_message", **{**first, **changed})
-    assert again.held == {"message_id": "message:1", "created": False}
+    assert again.held == {"message_id": "message:1", "created": False,
+                          "name_refused": False}
     message = agent.call("read_message", id="message:1").held["message"]
     assert (message["time"], message["name"]) == (first["time"],
                                                   first["name"])
     assert host.call("record_message", **said("k2", "The next")).held == {
-        "message_id": "message:2", "created": True}
+        "message_id": "message:2", "created": True,
+        "name_refused": False}
 
 
 @pytest.mark.parametrize("changed", [

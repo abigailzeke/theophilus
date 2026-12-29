@@ -74,7 +74,7 @@ from palace.core.moments import (
     row_of,
     said,
 )
-from palace.core.parties import named
+from palace.core.parties import is_a_name, named
 from palace.core.people import meant
 from palace.core.references import names_of, shown
 from palace.core.requests import no_request, request_number, request_row
@@ -158,7 +158,8 @@ class Memory:
         that it is of. A key that is held already returns the message as it
         was first recorded, when it is the same message whatever its time and
         its sender's name, and is refused otherwise: neither names
-        anybody."""
+        anybody. No message is refused for a name that its sender cannot be
+        called by, which is kept with it as it is."""
         moment = given_time(time, "time")
         _one_line(name, "name")
         for place, each in enumerate(attachments):
@@ -179,7 +180,8 @@ class Memory:
             else:
                 raise Failure(KEY_CONFLICT, "This key is held by a message "
                                             "with other content.")
-        return {"message_id": shown_id(MESSAGE, number), "created": created}
+        return {"message_id": shown_id(MESSAGE, number), "created": created,
+                "name_refused": not is_a_name(name)}
 
     def search_text(self, words: str, kinds: Sequence[str] = KINDS,
                     first_day: str | None = None,

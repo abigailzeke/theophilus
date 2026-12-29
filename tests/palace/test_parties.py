@@ -204,6 +204,38 @@ def test_a_message_sent_twice_renames_nobody_and_makes_nobody(memory,
     assert parties(database) == {"user": (1, 1, "Mara", ["Ines"])}
 
 
+@pytest.mark.parametrize("name", ["\ue2fb", "Ines \ue2fc", "\ue2fb2\ue2fc"])
+@pytest.mark.parametrize("role, other", [("user", "agent"),
+                                         ("agent", "user")])
+def test_a_name_that_no_text_may_hold_is_not_taken_and_the_message_is_kept(
+        memory, database, role, other, name):
+    """Word for word, with the name that it came under. Who sent it stays
+    called as they were: at first by what they are, so that a memory of theirs
+    can be about them, and a name that a text may hold is taken as ever."""
+    def say(name, text="Hello"):
+        return memory.record_message(**said(text, text, name=name,
+                                            sender=role))
+
+    assert say(name) == {"message_id": "message:1", "created": True,
+                         "name_refused": True}
+    assert parties(database) == {role: (1, 1, f"the {role}", [])}
+    assert say("Zoe", "a")["name_refused"] is False
+    assert parties(database) == {role: (1, 1, "Zoe", [f"the {role}"])}
+    before = rows_of(database._connection)
+    assert say(name, "b")["name_refused"] is True
+    after = rows_of(database._connection)
+    assert after.pop("messages")[:-1] == before.pop("messages")
+    assert after == before
+    # Sent again, it is answered the same of its name.
+    assert say(name, "b") == {"message_id": "message:3", "created": False,
+                              "name_refused": True}
+    for number, text in ((1, "Hello"), (3, "b")):
+        read = memory.read_message(f"message:{number}")["message"]
+        assert (read["name"], read["text"]) == (name, text)
+    _say(memory, "Leo", sender=other)
+    assert len(_relationships(database)) == 1
+
+
 @pytest.mark.parametrize("held", [[], ["Ines"]])
 def test_one_message_sent_eight_times_at_once_names_a_party_once(
         memory, database, held):
@@ -309,4 +341,5 @@ def test_a_record_returns_what_it_did(host):
                                ("2", "Mara", False)):
         assert host.call("record_message", **said(key, "a", name=name)
                          ).held == {"message_id": f"message:{key}",
-                                    "created": created}
+                                    "created": created,
+                                    "name_refused": False}

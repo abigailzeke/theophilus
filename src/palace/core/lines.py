@@ -18,6 +18,7 @@ from datetime import date, datetime
 from palace.core import limits
 from palace.core.ids import EPISODE, EVENT, shown_id
 from palace.core.limits import tokens
+from palace.core.parties import UNNAMED
 from palace.core.quoting import LEFT_OUT, PART, on_one_line, quoted
 from palace.core.references import Names, shown
 from palace.ports.db import Entity, Episode, Event, Message, Moment, Whose
@@ -101,7 +102,7 @@ def names_line(person: Entity) -> str:
 def names_of_the_parties(entities: Iterable[Entity]) -> dict[str, str]:
     """What a prompt calls the user and the agent, by these two words, of all
     whom the memory knows. One that has said nothing yet has no name."""
-    return {"user": "the user", "agent": "the agent"} | {
+    return UNNAMED | {
         each.role: on_one_line(each.name)
         for each in entities if each.role}
 

@@ -5,6 +5,7 @@ message, which is given as it was sent; and that neither of a reference's two
 characters is taken in anything that a model writes."""
 
 import json
+import re
 import unicodedata
 from dataclasses import replace
 from datetime import date
@@ -65,6 +66,7 @@ from runs import (
     decision,
     edit,
     new,
+    taken_in,
     told_in,
 )
 from support import (
@@ -527,6 +529,26 @@ def test_an_answer_that_holds_one_is_asked_for_again_and_nothing_is_kept(
         "- The answer.episodes[0].text holds U+E2FB, character number 1 of "
         "it, which the memory keeps for itself. Give the same words without "
         "it."]
+
+
+@pytest.mark.parametrize("before", [[], ["Ines"]])
+def test_what_is_said_under_a_name_that_no_text_may_hold_is_learned(runs,
+                                                                    before):
+    """By a model that calls the user as the prompt does, and would be refused
+    if that were such a name."""
+    def by_name(asked):
+        called = re.search(r"The user is (.+?)\. ", asked.prompt)[1]
+        return answered(*(told_in(number, f"{called} spoke.", lasting=True)
+                          for number in asked.numbers))
+
+    run = runs(Model(otherwise=by_name, updates_otherwise=taken_in)).start()
+    for name in (*before, to(1), OPENS):
+        run.say("I row.", name=name)
+    state = run.run()
+    assert (state["state"], state["set_aside"]) == ("completed", 0)
+    name = before[0] if before else "the user"
+    assert {each.text for each in run.episodes()} == {f"{name} spoke."}
+    assert run.memory.read_profile([name])["profile"]["facts"]
 
 
 @pytest.mark.parametrize("character", [OPENS, CLOSES])
