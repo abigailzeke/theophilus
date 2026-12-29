@@ -7,6 +7,7 @@ characters is taken in anything that a model writes."""
 import json
 import re
 import unicodedata
+from collections import deque
 from dataclasses import replace
 from datetime import date
 from types import SimpleNamespace
@@ -42,6 +43,7 @@ from palace.core.lines import (
     taken_in_line,
     was_line,
 )
+from palace.core.reasons import Reason
 from palace.core.references import (
     CLOSES,
     OPENS,
@@ -487,6 +489,18 @@ def test_each_text_that_holds_one_is_told_of_in_its_order():
     assert [line.split(" holds ")[0] for line in
             provider.prompts[1].splitlines()[1:]] == [
         "- The answer.a[0]", "- The answer.c"]
+
+
+def test_a_character_is_looked_for_once_all_else_is_right_with_an_answer():
+    """So that what looks for one is given an answer of the shape that was
+    asked for."""
+    provider = _Gives(to(1), to(2), "good")
+    wrong = deque([[Reason("It is too short.")], [], []])
+    assert _asked(provider, 3, lambda answer: wrong.popleft()) == "good"
+    assert [prompt.splitlines()[1:] for prompt in provider.prompts[:2]] == [
+        [], ["- It is too short."]]
+    assert provider.prompts[2].splitlines()[1].startswith(
+        "- The answer holds U+E2FB")
 
 
 @pytest.mark.parametrize("character", [OPENS, CLOSES])
