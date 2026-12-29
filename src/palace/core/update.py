@@ -24,6 +24,13 @@ has one: the next run asks about it once more, down to one thing by itself, and
 from then on each other provider or model does once. A run completes over it,
 and asks about no more of it once thirty such things were refused once more.
 
+A run fails where too many of the profiles that it asks about for the first
+time are refused something, so that its user is told of a model that cannot do
+it. But that is said once. The next run that calls the same model counts none
+of them and completes, whatever it is refused: what waits does so all the
+same, and four profiles that no model can bring up to date keep no other from
+what is new.
+
 A call that came to its deadline is not made again as it is, since less may be
 answered in time; and neither is one that is not valid. But one slow profile is
 to end no run, and a provider that answers nothing to hold up none for long. So
@@ -74,6 +81,7 @@ from palace.ports.db import (
     NewStep,
     Pair,
     Person,
+    Run,
     RunFailure,
     Unit,
     Whose,
@@ -163,6 +171,8 @@ class _Updates:
         run, hour = running.run, running.run.day_start.hour
         self._by = By(run.provider, run.model, run.number,
                       day_of(run.requested, hour), hour)
+        self._may_fail = not _failed_so(self._read(
+            lambda unit: unit.run_before(run.number)), run)
         self._left: deque[Piece] = deque()
         # What had no answer since something else had one, by whose profile it
         # is of, each beside what the provider did.
@@ -431,12 +441,13 @@ class _Updates:
 
     def _see_whether_to_go_on(self) -> None:
         """Raises RunFailed where the profiles are too many, of those that are
-        asked about for the first time, that something of was refused."""
+        asked about for the first time, that something of was refused, unless
+        the run before this one failed so."""
         refused, of = len(self._refused), len(self._asked.union(
             each.of for each in (*self._left, *(
                 each for each, _ in chain.from_iterable(
                     self._unanswered.values()))) if not each.again))
-        if too_many(refused, of):
+        if self._may_fail and too_many(refused, of):
             raise RunFailed(RunFailure(
                 OUTPUT_REFUSED,
                 f"{self._running.model_named()} could not bring the profiles "
@@ -460,6 +471,15 @@ class _Updates:
                 PROVIDER_UNAVAILABLE,
                 f"The provider {why}, as often as it was asked to bring the "
                 f"profile of somebody in the conversation up to date."))
+
+
+def _failed_so(before: Run | None, run: Run) -> bool:
+    """Whether the run before one failed since too many profiles were refused,
+    by the provider and the model that this one calls."""
+    return before is not None and before.failure is not None and \
+        before.failure.kind == OUTPUT_REFUSED and \
+        before.at.function in NAMES and \
+        (before.provider, before.model) == (run.provider, run.model)
 
 
 def _piece(of: Whose, passed: Iterable[Thing], told: Iterable[Thing],

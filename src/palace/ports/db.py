@@ -927,6 +927,11 @@ class Unit(Protocol):
         """The run of this ID to the host."""
         ...
 
+    def run_before(self, run: int) -> Run | None:
+        """The run that was added before this one, or None before the
+        first."""
+        ...
+
     def consolidated(self) -> int | None:
         """The last message that a completed run took in, or None while no run
         has completed."""

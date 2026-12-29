@@ -899,6 +899,9 @@ class SqliteUnit(Unit):
     def run(self, task: str) -> Run | None:
         return self._run("task = ?", task)
 
+    def run_before(self, run: int) -> Run | None:
+        return self._run("id = (SELECT max(id) FROM runs WHERE id < ?)", run)
+
     def consolidated(self) -> int | None:
         return self._execute("SELECT max(through) FROM runs WHERE state = "
                              "'completed'").fetchone()[0]
@@ -1537,7 +1540,7 @@ class SqliteUnit(Unit):
         return [self.episode(number) for number, in
                 self._execute(statement, values).fetchall()]
 
-    def _run(self, where: str, *values: str) -> Run | None:
+    def _run(self, where: str, *values: str | int) -> Run | None:
         row = self._execute(f"{_RUN} WHERE {where}", values).fetchone()
         return None if row is None else _run(row)
 

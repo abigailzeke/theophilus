@@ -841,6 +841,63 @@ def test_a_run_fails_as_soon_as_more_than_three_profiles_are_refused(runs):
         *["Tove"] * 3]
 
 
+def _each_sings(run, *names):
+    """A message about each of these people, on a day of their own."""
+    run.say(*(f"{name}: They sing." for name in names))
+
+
+def test_a_run_does_not_fail_twice_in_a_row_by_the_profiles(runs):
+    """Its user was told once. The next counts none of them, though more that
+    are new are refused, and nobody waits behind them; and the one after that
+    may fail again. That holds over a stop too."""
+    run = runs(mind(updates_otherwise=DECLINED)).start()
+    for day, (state, unasked) in enumerate((
+            ("failed", 1), ("completed", 0), ("failed", 1),
+            ("completed", 0))):
+        _each_sings(run, *(f"Person {day}{number}" for number in range(5)))
+        ended = run.run()
+        assert ended["state"] == state
+        assert (ended["failure"] or {}).get("kind") == (
+            "output_refused" if state == "failed" else None)
+        assert [*waits(run).values()].count(0) == unasked
+    _each_sings(run, *(f"Person 4{number}" for number in range(5)))
+    assert run.run()["state"] == "failed"
+    run.model.updates_otherwise = run.model.waits
+    asked = len(run.model.updated)
+    given = run.ask()
+    while len(run.model.updated) == asked:
+        run.model.updating()
+    run.stop()
+    after = runs(mind(updates_otherwise=DECLINED)).start()
+    assert after.ended(given)["state"] == "completed"
+
+
+@pytest.mark.parametrize("between", ["another model", "another failure",
+                                     "a failure of the deciding"])
+def test_a_run_may_fail_by_the_profiles_after_any_other_end(runs, database,
+                                                            between):
+    """It is judged afresh where it calls another model than the one that
+    failed so, and where the last run failed for something else, or so but at
+    another function."""
+    run = runs(mind(updates_otherwise=DECLINED)).start()
+    _each_sings(run, "Mara", "Joan", "Rolf", "Tove", "Siri")
+    assert run.run()["failure"]["kind"] == "output_refused"
+    if between == "another model":
+        run.choices.change_settings({"model": "other"})
+    else:
+        run.say("I row!")
+        run.model.answers.append(ModelUnavailable("Gone."))
+        assert run.run()["failure"]["kind"] == "model_unavailable"
+    if between == "a failure of the deciding":
+        database._connection.executescript(
+            "DROP TRIGGER runs_not_changed_once_ended; UPDATE runs SET "
+            "failure = 'output_refused', function = 'decide' WHERE id = 2")
+    _each_sings(run, "Edda", "Pim", "Otti", "Hal")
+    state = run.run()
+    assert (state["failure"]["kind"], state["step"]) == (
+        "output_refused", "update_entity_profile")
+
+
 def test_an_end_just_after_one_profile_too_many_does_not_lose_that(
         runs, monkeypatch):
     """The start after it finds it in what is stored, and asks no more."""
@@ -910,12 +967,11 @@ def test_a_run_asks_again_until_thirty_things_are_refused_once_more(runs):
     run.run()
     run.say(*(f"{name}: They keep a {WORD}." for name in names[:40]))
     run.model.updates_otherwise = unless(WORD, DECLINED, taken_in)
-    while run.run()["state"] == "failed":
-        pass
-    asked = {tries for tries in waits(run).values()}
-    assert asked == {1, 2} and sorted(waits(run).values()).count(2) == 30
-    assert run.run()["state"] == "completed"
-    assert {*waits(run).values()} == {2} and nothing_is_due(run)
+    assert run.run()["state"] == "failed"
+    for twice in (4, 34, 40):
+        assert run.run()["state"] == "completed"
+        assert sorted(waits(run).values()) == [1] * (40 - twice) + [2] * twice
+    assert nothing_is_due(run)
 
 
 # What has no answer.
