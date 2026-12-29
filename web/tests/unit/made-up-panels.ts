@@ -212,10 +212,10 @@ export function rowsOf(panel: Given): { rows: string[]; rest: string; most: numb
     const lines = 2 * (most as number)
     const room = all === things.length && all <= lines ? lines : lines - 1
     // Those that go before the others, in the order of the day: what is not past;
-    // or, where all of it is, what there is from the first that is not done on.
+    // or, where all of it is, what is not done.
     // Those that are past are left out from the first on, and only once those are
     // all out are any of the rest, from the last back; and what leads never is.
-    const isFirst = things.some(({ isPast }) => !isPast) ? things.map(({ isPast }) => !isPast) : things.map((_, at) => things.slice(0, at + 1).some(({ done }) => !done))
+    const isFirst = things.map(things.some(({ isPast }) => !isPast) ? ({ isPast }) => !isPast : ({ done }) => !done)
     const next = nextOf(things)
     const places = [...things.keys()].filter((at) => things[at] !== next)
     const out = [...places.filter((at) => !isFirst[at]), ...places.filter((at) => isFirst[at]).reverse()].slice(0, Math.max(0, things.length - room))

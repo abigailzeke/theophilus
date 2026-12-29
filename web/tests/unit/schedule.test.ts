@@ -159,8 +159,9 @@ describe('the part of a day for so many lines', () => {
     expect(part(hours(12, [1, 2, 3]), 6, at(10))).toEqual([[3, 4, 5, 6, 7], 5, 2])
   })
 
-  it('begins, where the time of every one is past, with the first that is not done, and is the last of the day once all are', () => {
-    expect(part(hours(12, [1, 2, 4]), 6, at(23))).toEqual([[3, 4, 5, 6, 7], 5, 2])
+  it('has first, where the time of every one is past, those that are not done, and then the last of the others, and is the last of the day once all are', () => {
+    const but = (...left: number[]) => Array.from({ length: 12 }, (_, index) => index + 1).filter((each) => !left.includes(each))
+    expect([part(hours(12, [1, 2, 4]), 6, at(23)), part(hours(12, but(3, 11)), 6, at(23)), part(hours(12, but(1, 2, 3, 4, 5, 12)), 6, at(23))]).toEqual([[[3, 5, 6, 7, 8], 4, 3], [[3, 9, 10, 11, 12], 0, 7], [[1, 2, 3, 4, 5], 1, 6]])
     expect(part(hours(12, Array.from({ length: 12 }, (_, index) => index + 1)), 6, at(23))).toEqual([[8, 9, 10, 11, 12], 0, 7])
   })
 
