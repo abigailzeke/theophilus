@@ -429,21 +429,21 @@ class _Updates:
 
     def _write(self, unit: Unit, piece: Piece, asked: ToUpdate, answer: Any,
                marks: Collection[Thing]) -> None:
-        """Write what an answer makes of a profile, as the next version of
-        what that is now, and that what it was told of waits no more; and what
-        a person is called, where it says so. What the profile has still to be
-        told marks that version. Where nothing of the profile changes there is
-        none, unless it was marked."""
+        """Write what an answer makes of a profile, as its next version, and
+        that what it was told of waits no more; and what a person is called,
+        where it says so. The profile is still as it was asked about, since
+        nothing but a run writes a version of one. What it has still to be told
+        marks the new version. Where nothing of it changes there is none,
+        unless it was marked."""
         unit.wait_no_more(**_that_wait(piece.things))
         of, there = piece.of, _profile_of(unit, piece.of)
         if isinstance(there, Entity) and (called := renamed(there, answer)):
             unit.rename(there.number, *called)
-        stands = there.profile if there else asked.profile
-        made = replace(asked, profile=stands).made(answer)
+        made = asked.made(answer)
         if made is None:
             if not there or not unit.is_marked(of, there.version):
                 return
-            made = Updated(stands, ())
+            made = Updated(asked.profile, ())
         making = made_now(unit, self._clock, asked.function,
                           there and there.version)
         version = there.version + 1 if there else 1
