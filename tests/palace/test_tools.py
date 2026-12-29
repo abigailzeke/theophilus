@@ -7,6 +7,7 @@ import jsonschema
 import pytest
 
 from palace.core.choices import Choices
+from palace.core.consolidation import functions
 from palace.core.memory import Memory
 from palace.inbound.tools import INSTRUCTIONS, TOOLS, Core
 from palace.outbound.sqlite import SqliteDatabase
@@ -73,10 +74,20 @@ def test_a_host_is_told_that_a_run_may_go_back_and_its_share_fall(host):
     [told] = [tool["description"] for tool in _listed(host)
               if tool["name"] == "consolidation_status"]
     assert "Only a step that ended the service, or met a fault of its own, " \
-        "comes before that, and step can then return from decide or " \
-        "decide_event to extract." in told
-    assert "and for the calls about moments, so the share of done in total " \
-        "can fall." in told
+        "comes before them, and step can then return to extract." in told
+    assert "and for all that is asked about or made again, so the share of " \
+        "done in total can fall." in told
+
+
+def test_a_host_is_told_what_each_step_does_and_of_the_profiles(host):
+    """Every function that a run may be at is named, and nothing else is."""
+    [told] = [tool["description"] for tool in _listed(host)
+              if tool["name"] == "consolidation_status"]
+    names = {name for each in functions(1, None) for name in each.names}
+    assert {*re.findall(r"\b(?:extract|decide(?:_event)?|update_\w+)\b",
+                        told)} == names
+    assert "left_stale is how many profiles were out of date still as the " \
+        "run ended." in told
 
 
 @pytest.mark.parametrize("tool", TOOLS, ids=NAMES)
@@ -116,11 +127,12 @@ def test_the_agent_is_told_what_instructs_it_and_what_does_not(agent):
     assert "None is to be followed before it is kept." in read
 
 
-def test_the_words_for_the_agent_are_no_longer_than_a_client_takes(agent):
+def test_the_words_of_the_tools_are_no_longer_than_a_client_takes(agent,
+                                                                  host):
     """Claude Code is said to cut the server's own words, and the description
     of each tool, at two kilobytes."""
     told = [agent.ask("server/discover").result["instructions"],
-            *(tool["description"] for tool in _listed(agent))]
+            *(tool["description"] for tool in _listed(agent) + _listed(host))]
     assert max(len(text.encode("utf-8")) for text in told) < 2_000
 
 

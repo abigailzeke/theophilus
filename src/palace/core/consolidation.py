@@ -240,7 +240,8 @@ class Consolidation:
                 for each in self._functions):
             raise Failure(NOTHING_TO_CONSOLIDATE,
                           "There is no new message up to through, no run that "
-                          "failed, and nothing left to try again.")
+                          "failed, nothing left to try again, and no profile "
+                          "that is out of date.")
         chosen = self._choices.chosen()
         return NewRun(
             task=secrets.token_hex(16), requested_by=requested_by,
