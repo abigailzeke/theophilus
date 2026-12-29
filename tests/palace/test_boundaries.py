@@ -210,9 +210,11 @@ def _strings(source):
             and isinstance(node.value, str)]
 
 
-# What the functions of a run call their steps.
-FUNCTIONS = re.compile("|".join(
-    rf"\b{name}\b" for each in functions(1, None) for name in each.names))
+# What the functions of a run call their steps, and those that have a prompt
+# and are in no run yet.
+FUNCTIONS = re.compile("|".join(rf"\b{name}\b" for name in {
+    *(name for each in functions(1, None) for name in each.names),
+    *(path.stem for path in (SOURCE / "palace/core/prompts").glob("*.md"))}))
 
 
 def names_a_function(source):
@@ -226,7 +228,8 @@ def test_no_adapter_names_a_function_of_a_run():
 
 @pytest.mark.parametrize("source, names", [
     ("f\"SELECT {a} WHERE function = 'extract' AND b\"", True),
-    ("at = 'decide_event'", True), ("a = 'json_extract(b)'", False),
+    ("at = 'decide_event'", True), ("at = 'update_entity_profile'", True),
+    ("a = 'json_extract(b)'", False),
     ("def a():\n    'What extract does.'", False)])
 def test_a_function_that_is_named_in_a_statement_is_found(source, names):
     assert names_a_function(source) is names
@@ -239,7 +242,9 @@ def test_the_name_of_each_function_of_a_run_comes_from_one_constant():
                   if FUNCTIONS.fullmatch(text)) == [
         ("decide", "palace.core.decided"),
         ("decide_event", "palace.core.decided"),
-        ("extract", "palace.core.segments")]
+        ("extract", "palace.core.segments"),
+        ("update_entity_profile", "palace.core.updating"),
+        ("update_relationship_profile", "palace.core.updating")]
 
 
 def test_the_products_name_comes_from_one_constant():

@@ -79,6 +79,14 @@ CANDIDATES_MOST = 8_000
 # Of decide_event, the joins of one call.
 JOINS = 16_000
 
+# Of an update of a profile, the most that the profile's own limit may be, by
+# its line and its parts; the records that it takes in; and what the people
+# are called, with who they are. Where more of a profile is broken than stands
+# in the most that it may be, the records have what is left.
+PROFILE = 7_000
+RECORDS = 8_000
+NAMED = 1_000
+
 # An answer, as its JSON is written.
 ANSWER = 13_500
 
@@ -153,6 +161,11 @@ NEWEST_EPISODES = 10
 # how many other names a person's line gives, which are all that a party keeps.
 FIRST_LINE = 200
 OTHER_NAMES = 10
+
+# What a profile's line and its parts may take of a result, in characters, as
+# its JSON is written, so that its names and all else of its row have room
+# beside them.
+PROFILE_WRITTEN = RESULT - 3_000
 
 
 class ProfileTokens(NamedTuple):

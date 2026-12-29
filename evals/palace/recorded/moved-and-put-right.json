@@ -1,0 +1,47 @@
+{
+ "calls": [
+  {
+   "function": "update_entity_profile",
+   "seconds": 7.1,
+   "prompt_characters": 7327,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3730,
+    "written": 597
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "state",
+      "find": " She runs the stall for second-hand music at the autumn market.",
+      "replace": "",
+      "because": [
+       "event:12"
+      ]
+     },
+     {
+      "part": "facts",
+      "find": "She started at the workshop in 1998, as an apprentice",
+      "replace": "She started at the workshop in 1989, as an apprentice",
+      "because": [
+       "episode:48",
+       "event:14"
+      ]
+     },
+     {
+      "part": "state",
+      "find": "",
+      "replace": "She keeps four hives of bees on the roof of the workshop.",
+      "because": [
+       "event:15"
+      ]
+     }
+    ],
+    "name": null,
+    "other_names": null,
+    "line": null,
+    "left_out": []
+   }
+  }
+ ]
+}

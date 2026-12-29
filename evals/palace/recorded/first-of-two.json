@@ -1,0 +1,28 @@
+{
+ "calls": [
+  {
+   "function": "update_relationship_profile",
+   "seconds": 5.8,
+   "prompt_characters": 6444,
+   "model": "claude-fable-5-2",
+   "tokens": {
+    "read": 3333,
+    "written": 458
+   },
+   "answer": {
+    "edits": [
+     {
+      "part": "facts",
+      "find": "",
+      "replace": "Petra, Tomas and Greta have opened a stall for second-hand music together, on the market at Pell.",
+      "because": [
+       "episode:74"
+      ]
+     }
+    ],
+    "line": "Petra and Tomas have opened a stall for second-hand music together with Greta, on the market at Pell.",
+    "left_out": []
+   }
+  }
+ ]
+}
