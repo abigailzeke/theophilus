@@ -1047,6 +1047,21 @@ def test_one_profile_that_is_always_late_ends_no_run(runs):
             "completed", 1, told)
 
 
+def test_an_answer_that_is_refused_shows_too_that_the_provider_gives_any(
+        runs):
+    """So that what was late before it is asked about in halves at once, and
+    not after what is left."""
+    late = late_of("Ines", "Mara")
+    run = runs(mind(updates_otherwise=lambda asked: DECLINED if
+                    "that of Joan." in asked.prompt else late(asked))).start()
+    run.say("I row.", "I bake.", "Mara: She paints.", "Joan: She sings.",
+            "Rolf: He rows.")
+    assert run.run()["state"] == "completed"
+    assert [(name, len(held)) for name, held in told_of(run)] == [
+        ("Ines", 2), ("Mara", 1), *[("Joan", 1)] * 3, ("Ines", 1),
+        ("Ines", 1), ("Rolf", 1)]
+
+
 def test_what_was_late_is_asked_about_at_every_run_until_there_is_an_answer(
         runs):
     """By the same model too, since that it was says nothing of it: the other
