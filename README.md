@@ -124,7 +124,7 @@ Steps 5 to 7 repeat, with step 8 beside them, until the reply is whole. Each day
 | [Install from source on macOS](docs/macos.md) | The installer, data, updating, going back to an earlier version, uninstalling |
 | [Open the App from a phone](docs/phone.md) | A private network with Tailscale, and an iPhone's home screen |
 | [Use the App](docs/app.md) | The conversation, files, the dashboard, permissions, connections, the memory, settings and the log |
-| [Hudson](docs/hudson.md) | The scratch pad, collections and the planner, use from Claude Code, backing up and restoring |
+| [Hudson](docs/hudson.md) | The scratch pad and the planner, use from Claude Code, backing up and restoring |
 | [Architecture](ARCHITECTURE.md) | The components, the code, its rules and its tests |
 | [Releases](https://github.com/abigailzeke/theophilus/releases) | What changed in each version |
 
