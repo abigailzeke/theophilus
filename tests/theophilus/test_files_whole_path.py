@@ -30,6 +30,7 @@ from clocks import FRIDAY, holding_memory, running_from
 from files_support import MARKDOWN, PDF, photo
 from first_words_support import WordsRefused
 from log_support import eventually
+from message_time_support import without_time
 from test_claude_code import Replay, changed, recorded, value
 from test_composition import placed, request
 from test_composition_files import call, named, send, upload
@@ -169,8 +170,9 @@ def test_her_files_are_listed_to_the_agent_and_her_words_alone_are_kept(
 
         # Claude Code is given her words, a blank line and a line a file,
         # the run begun fresh as the run resumed; and the lines alone for
-        # a message of files alone.
-        (resume, first), (new, again), (later, alone) = runner.messages()
+        # a message of files alone. Its time comes after them.
+        (resume, first), (new, again), (later, alone) = (
+            (args, without_time(given)) for args, given in runner.messages())
         assert "--resume" in resume and "--session-id" in new
         assert first == again == f"{WORDS}\n\n{lines[0]}\n{lines[1]}"
         assert value(later, "--resume") == value(new, "--session-id")
@@ -198,7 +200,7 @@ def test_her_files_are_listed_to_the_agent_and_her_words_alone_are_kept(
         status, streamed = send(theophilus, {"id": "m-3", "text": LATER})
         assert status == 200 and streamed[-1][0] == "reply"
         *_, (fresh, asked) = runner.messages()
-        assert asked == LATER
+        assert without_time(asked) == LATER
         context = next(arg[len(CONTEXT_FLAG):] for arg in fresh
                        if arg.startswith(CONTEXT_FLAG))
         assert EPISODE in context

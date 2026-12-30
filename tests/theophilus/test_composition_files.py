@@ -19,6 +19,7 @@ import pytest
 from first_words_support import WordsRefused
 from files_support import MARKDOWN, photo
 from log_support import eventually
+from message_time_support import without_time
 from test_api_server import events
 from test_claude_code import FakeRunner, recorded
 from test_composition import placed, started  # noqa: F401
@@ -78,7 +79,7 @@ def test_a_file_goes_in_with_a_message_and_is_served_after_a_restart(
     assert path.read_bytes() == MARKDOWN
     # The provider is given her words, then the file's line.
     [(_, given, _)] = runner.starts
-    assert given == f'Here.\n\nFile: uploads/{day}/{plan["id"]}.md ' \
+    assert without_time(given) == f'Here.\n\nFile: uploads/{day}/{plan["id"]}.md ' \
         f'("plan.md", text/markdown, {len(MARKDOWN)} bytes)'
     read = json.loads(call(theophilus, "GET", "/api/messages")[2])
     assert [message["files"] for message in read["messages"]] == [[], [plan]]

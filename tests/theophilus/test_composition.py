@@ -25,12 +25,14 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from clocks import FRIDAY, holding_memory, running_from
 from first_words_support import WordsRefused
+from message_time_support import without_time
 from test_api_server import events, exchange
 from test_claude_code import (
     WAITED_FOR,
@@ -377,7 +379,7 @@ def test_the_provider_has_the_tool_server_and_runs_in_the_workspace(
         "autoMemoryEnabled": False, "disableAllHooks": True,
         "autoCompactEnabled": False, "disableClaudeAiConnectors": True,
         **WAITED_FOR}
-    assert (given, cwd) == (FIRST, str(config.workspace))
+    assert (without_time(given), cwd) == (FIRST, str(config.workspace))
 
 
 def test_the_mcp_server_list_is_read_from_the_settings(tmp_path, started):
@@ -463,7 +465,7 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
         "context_window": sent[-1][1]["context_window"], "ended": None})
     [(args, given, _)] = second_runner.starts
     assert value(args, "--resume") == conversation(session)
-    assert given == SECOND
+    assert without_time(given) == SECOND
     status, again = request(restarted, "GET", "/api/messages")
     assert again["session"] == session
     assert [(message["sender"], message["text"])
@@ -472,6 +474,46 @@ def test_a_message_goes_in_and_its_reply_streams_out_both_recorded_and_go_on(
          ("user", FIRST)]
     assert all(isinstance(message, Message)
                for message in restarted.memory.read_messages())
+
+
+def test_the_agent_is_told_when_each_message_was_taken_by_the_servers_clock(
+        tmp_path, started):
+    """A message sent again after a restart keeps its own time, which the
+    memory holds, and nothing else that a run is given has any."""
+    config = placed(tmp_path)
+    first = datetime(2026, 12, 11, 23, 58, 59, tzinfo=timezone(timedelta(
+        hours=1), "CET"))
+    now = [first]
+    failing = {**recorded("message-resumed"), "code": 1,
+               "stdout": recorded("message-resumed")["stdout"][:1]}
+
+    def sent(theophilus, ident, text):
+        return request(theophilus, "POST", "/api/messages",
+                       {"id": ident, "text": text})[1][-1][0]
+    runner = WordsRefused(FakeRunner(failing))
+    theophilus = started(config, runner=runner, held=lambda: now[0])
+    request(theophilus, "PUT", "/api/names",
+            {"agent": "Lark", "user": "Ana Lima"})
+    assert sent(theophilus, "m-1", FIRST) == "error"
+    theophilus.stop()
+    now[0] += timedelta(minutes=3)
+    again = FakeRunner(recorded("message-resumed"),
+                       recorded("message-resumed"))
+    theophilus = started(config, runner=again, held=lambda: now[0])
+    assert sent(theophilus, "m-1", FIRST) == "reply"
+    assert sent(theophilus, "m-2", SECOND) == "reply"
+    told = "Added by Theophilus, not written by the user. The local time of " \
+        "this message is"
+    runs = [*runner.starts, *again.starts]
+    # Straight after the words, whatever else is told of the first's failure.
+    assert [given.split("\n\n")[:2] for _, given, _ in runs] == [
+        *[[FIRST, f"{told} Friday 11 December 2026, 23:58, UTC+01:00."]] * 2,
+        [SECOND, f"{told} Saturday 12 December 2026, 00:01, UTC+01:00."]]
+    # The context is the session's own, the same to the byte for each.
+    [context] = {arg for args, _, _ in runs for arg in args
+                 if arg.startswith("--append-system-prompt=")}
+    assert "Today, Friday 11 December 2026" in context
+    assert "23:58" not in context and "00:01" not in context
 
 
 # The entry point.

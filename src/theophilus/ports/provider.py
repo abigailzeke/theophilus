@@ -140,19 +140,21 @@ class Submission:
     the agent has its tools for it: False for an instruction of
     Theophilus's own that the agent answers in words only, such as its
     first words. attachments are the files the message carries, in their
-    order, none unless given. The next three are what the agent is told by
-    Theophilus, and not by the user, each the empty text for nothing:
-    quoting of what the message quotes, and endings of how its replies, and
-    the messages to it, before this one were ended, each told with it always;
-    and opening when the message begins the provider's conversation for its
-    session, and only then. How these four reach the agent is the adapter's
-    own. stop is the word to end the message's run, which says nothing of what
-    the message is; an instruction of Theophilus's own is ended by none."""
+    order, none unless given. The next four are what the agent is told by
+    Theophilus, and not by the user, each the empty text for nothing: taken
+    of the time that the message was taken at, quoting of what it quotes, and
+    endings of how its replies, and the messages to it, before this one were
+    ended, each told with it always; and opening when the message begins the
+    provider's conversation for its session, and only then. How these five
+    reach the agent is the adapter's own. stop is the word to end the
+    message's run, which says nothing of what the message is; an instruction
+    of Theophilus's own is ended by none."""
     session: str
     context: str
     text: str
     tools: bool = True
     attachments: tuple[Attached, ...] = ()
+    taken: str = ""
     quoting: str = ""
     endings: str = ""
     opening: str = ""

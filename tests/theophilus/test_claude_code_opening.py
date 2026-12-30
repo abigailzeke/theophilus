@@ -1,6 +1,6 @@
 """The Provider port's adapter for Claude Code, for what the agent is told
-beside a message: what is told of the things it quotes, and then of how
-replies before it were ended, which follow the message's words and its files,
+beside a message: what is told of the time it was taken at, then of the things
+it quotes, and then of how replies before it were ended, which follow the message's words and its files,
 each after a blank line, in every run of it; and what a submission opens a
 conversation with, which follows them all, in the run that
 begins the session's conversation and in no other. A run Claude Code found no
@@ -23,6 +23,8 @@ OPENING = ("Added by Theophilus, not written by the user. These are "
            'Item 2, for the user to review: "Is this map ready to print?"\n'
            'Item 3, for the user to answer: "Which night?"')
 FIRST = replace(LATER, opening=OPENING)
+TAKEN = ("Added by Theophilus, not written by the user. The local time of "
+         "this message is Monday 7 December 2026, 18:02, UTC+01:00.")
 QUOTING = ("Added by Theophilus, not written by the user. This message "
            "quotes:\nWork queue, item 4")
 ENDINGS = ("Added by Theophilus, not written by the user. The user stopped "
@@ -93,9 +95,37 @@ def test_what_is_quoted_comes_after_the_files_the_message_carries():
     assert begun == f"{listed}\n\n{QUOTING}\n\n{OPENING}"
 
 
+def test_the_time_is_told_in_both_runs_after_the_files_and_before_the_rest():
+    sent = replace(FIRST, attachments=(PIER,), quoting=QUOTING,
+                   endings=ENDINGS)
+    listed, _ = given(replace(FIRST, attachments=(PIER,)), MISSING,
+                      "message-resumed")
+    tried, begun = given(replace(sent, taken=TAKEN), MISSING,
+                         "message-resumed")
+    assert tried == f"{listed}\n\n{TAKEN}\n\n{QUOTING}\n\n{ENDINGS}"
+    assert begun == f"{tried}\n\n{OPENING}"
+    assert given(replace(LATER, taken=TAKEN), "message-resumed") == [
+        f"{LATER.text}\n\n{TAKEN}"]
+
+
+def test_the_time_changes_nothing_else_that_a_run_is_given():
+    """Not the context among it, so that nothing that is kept across the
+    messages of a session changes with the minute."""
+    def begun(taken):
+        runner = FakeRunner(recorded("message-resumed"))
+        provider(runner).submit(replace(LATER, context="The context.",
+                                        taken=taken))
+        [(args, input, _)] = runner.starts
+        return args, input
+    (args, input), (later, after) = begun(TAKEN), begun(
+        TAKEN.replace("18:02", "18:03"))
+    assert args == later and input != after
+    assert not any("18:0" in arg for arg in args)
+
+
 def test_with_nothing_to_tell_the_message_is_as_it_is():
     bare = Submission("s", "", "Words.")
-    assert bare.opening == bare.quoting == ""
+    assert bare.opening == bare.quoting == bare.taken == ""
     assert given(LATER, MISSING, "message-resumed") == [LATER.text] * 2
     assert followed("Words.\n", "") == "Words.\n"
 

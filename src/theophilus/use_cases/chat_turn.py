@@ -66,14 +66,15 @@ message's conversation ID and the ending too. Where it has neither words nor
 files, as where no run was ever begun, record_ended is given the ending alone,
 and the message has no reply. So it can be sent again.
 
-The provider is given, with each message, what hear returned; what endings
-returned, which is what the agent is told of how its replies, and the messages
-to it, before this one were ended; and what opening returns: what the agent is
-told when the message begins the provider's conversation for its session. The
-user wrote none of the three, and the message is recorded without them. endings
-is asked before anything is written, so that it tells what was so before this
-message, which may be one sent again whose own run was ended; and what it
-raises refuses the message.
+The provider is given, with each message, what taken returns, which is what
+the agent is told of the time that the message was taken at, as the memory
+holds it; what hear returned; what endings returned, which is what the agent is
+told of how its replies, and the messages to it, before this one were ended;
+and what opening returns: what the agent is told when the message begins the
+provider's conversation for its session. The user wrote none of the four, and
+the message is recorded without them. endings is asked before anything is
+written, so that it tells what was so before this message, which may be one
+sent again whose own run was ended; and what it raises refuses the message.
 
 A message sent again, whose conversation ID the memory holds with the
 same text, is never recorded again. It is submitted again when the
@@ -206,6 +207,7 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
               keep: Callable[[str], object] = lambda path: None,
               recorded: Callable[[Message], None] = lambda message: None,
               written: Callable[[str], None] = lambda turn: None,
+              taken: Callable[[datetime], str] = lambda time: "",
               hear: Callable[[Sequence[Any], str, datetime], str] =
               lambda quotes, message, at: "",
               unanswered: Callable[[], None] = lambda: None,
@@ -228,8 +230,10 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
     turn once it is recorded, as the memory holds it: the user's, before it
     is submitted, and then the reply; written is told the conversation ID
     once the reply is written, before the files presented in its turn are
-    read; hear is given quotes, and the message's conversation ID and time,
-    and returns what the agent is told of them, or the empty text;
+    read; taken is given the message's time, and returns what the agent is
+    told of it, or the empty text; hear is given quotes, and the message's
+    conversation ID and time, and returns what the agent is told of them, or
+    the empty text;
     unanswered is told where the message, once heard, ends with no reply
     recorded; opening returns what the agent is told as the provider's
     conversation begins, or the empty text; endings returns what it is told of
@@ -280,8 +284,8 @@ def chat_turn(text: str, conversation_id: str, files: Sequence[str] = (),
         reply = provider.submit(
             Submission(session, _joined(description, context), text,
                        attachments=_attached(held.message.attachments),
-                       quoting=quoting, endings=ended_before,
-                       opening=opening(),
+                       taken=taken(held.message.time), quoting=quoting,
+                       endings=ended_before, opening=opening(),
                        stop=Stop() if stop is None else stop),
             on_text)
         written(conversation_id)

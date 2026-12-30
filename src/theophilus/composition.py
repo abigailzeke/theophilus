@@ -325,6 +325,7 @@ from typing import Any
 from theophilus import (
     __version__,
     endings,
+    message_time,
     own_data,
     panel_definitions,
     queue_tools,
@@ -1072,7 +1073,8 @@ class Theophilus:
                     new_session=new_session, clock=clock,
                     notices=notices_of["chat_turn"],
                     keep=self._files_of["chat_turn"].keep,
-                    written=self.board.close, hear=self.quotes.hear,
+                    written=self.board.close, taken=message_time.told,
+                    hear=self.quotes.hear,
                     unanswered=self.quotes.unanswered,
                     opening=partial(queue_tools.opening, self._queue_of[
                         "chat_turn"].unsettled, queue_shown),

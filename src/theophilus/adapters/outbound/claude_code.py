@@ -20,9 +20,9 @@ No run loads a settings source of Claude Code's own, keeps Claude
 Code's memory or runs a hook. Message and first-words runs never
 compact their conversation. A message's files are listed after its
 words, a line each, for the agent to read with its own tools (listed);
-what the agent is told of the things it quotes, then of how replies
-before it were ended, and then of the modules that cannot be reached, comes
-after both, in every run of it; and what a
+what the agent is told of the time it was taken at, then of the things it
+quotes, then of how replies before it were ended, and then of the modules
+that cannot be reached, comes after both, in every run of it; and what a
 submission opens a conversation with comes last, in the run that begins it
 alone (followed).
 A message Claude Code would read as a command is passed as text
@@ -820,7 +820,8 @@ class ClaudeCodeProvider:
                 stream.skipped(name, reason)
             text = followed(
                 listed(submission.text, submission.attachments),
-                submission.quoting, submission.endings, servers.told)
+                submission.taken, submission.quoting, submission.endings,
+                servers.told)
             bounds = _Bounds(
                 submission.stop, Watch(self.limits, self.clock, self.waits),
                 GENTLY, self.on_ending) \

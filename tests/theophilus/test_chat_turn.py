@@ -203,6 +203,33 @@ def test_what_opens_a_conversation_goes_with_each_message_and_no_record(
     assert not any("item 1" in message.text for message in memory.messages)
 
 
+def test_each_message_goes_with_its_own_time_and_no_record_of_that(memory):
+    """As its message holds it, by the one clock, and in nothing that is the
+    same for the next."""
+    provider = FakeProvider([REPLY, REPLY])
+    answer = partial(turn(memory, provider),
+                     taken=lambda time: f"Taken at {time:%H:%M}.")
+    answer("Good morning.", "m-1")
+    answer("And today?", "m-2")
+    first, _, second, _ = memory.messages
+    assert first.time == AT < second.time
+    assert [(each.text, each.taken) for each in provider.submissions] == [
+        (message.text, f"Taken at {message.time:%H:%M}.")
+        for message in (first, second)]
+    assert {each.context for each in provider.submissions} == {JOINED}
+    assert not any("Taken" in message.text for message in memory.messages)
+
+
+def test_a_message_submitted_again_goes_with_the_time_it_was_first_taken_at(
+        memory):
+    provider = FakeProvider([CallFailed("exit code 1"), REPLY])
+    answer = partial(turn(memory, provider), taken=str)
+    with pytest.raises(CallFailed):
+        answer("In an hour.", "m-1")
+    answer("In an hour.", "m-1")
+    assert [each.taken for each in provider.submissions] == [str(AT)] * 2
+
+
 # What the message quotes.
 
 

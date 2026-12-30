@@ -20,6 +20,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from message_time_support import without_time
 from module_claude import READY
 from module_support import (
     PATIENCE,
@@ -216,7 +217,7 @@ def test_the_agent_is_told_once_in_each_process_of_a_module_that_was_missed(
             "reached now. Do not look for it anywhere else, and do not say "
             "that anything is noted or saved.")
     for run in house.runs:
-        assert run["text"] == f"Good morning.\n\n{line}"
+        assert without_time(run["text"]) == f"Good morning.\n\n{line}"
         assert set(run["servers"]) == {"theophilus"}
     # The memory has the message as the user wrote it.
     assert [message.text for message in

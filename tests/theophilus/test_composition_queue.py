@@ -29,6 +29,7 @@ import pytest
 from files_support import png
 from first_words_support import WordsRefused
 from log_support import eventually
+from message_time_support import without_time
 from test_claude_code import value
 from test_composition import placed, request, started  # noqa: F401
 from test_composition_conversation import without_its_key
@@ -162,8 +163,8 @@ class World:
         return self.runner.said if calls else []
 
     def inputs(self):
-        """What each message's run was given, in order."""
-        return [input for args, input, _ in self.runner.starts
+        """What each message's run was given beside its time, in order."""
+        return [without_time(input) for args, input, _ in self.runner.starts
                 if "--mcp-config" in args]
 
     def asked(self):

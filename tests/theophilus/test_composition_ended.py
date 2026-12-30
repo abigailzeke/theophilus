@@ -12,6 +12,7 @@ import pytest
 
 from first_words_support import waits_begun
 from log_support import eventually, fake_log
+from message_time_support import without_time
 from run_support import folder, stand_in
 from test_claude_code import (
     PROMPT,
@@ -113,11 +114,12 @@ class World:
 
     def answered(self, ident, run):
         """Send a message whose run is run, to its end. Returns the last of
-        its events, and what its run was given beside its words."""
+        its events, and what its run was given beside its words and its
+        time."""
         self.given(run)
         sending, sent = self.send(ident)
         sending.join(20)
-        words, _, told = self.inputs[-1].partition("\n\n")
+        words, _, told = without_time(self.inputs[-1]).partition("\n\n")
         assert words == QUESTION
         return sent[0][1][-1], told
 
@@ -574,7 +576,7 @@ def test_what_waits_behind_a_stopped_message_is_answered_after_it(world):
     kind, reply = answer[0][1][-1]
     assert (kind, reply["ended"]) == ("reply", None)
     assert world.runs.starts == 1
-    assert world.inputs[-1].partition("\n\n")[2] == NEVER_BEGUN
+    assert without_time(world.inputs[-1]) == f"{QUESTION}\n\n{NEVER_BEGUN}"
     assert [(message["id"], message["sender"], message["ended"])
             for message in world.http("GET", "/api/messages")[1][
                 "messages"]] == [
@@ -870,7 +872,7 @@ def test_half_of_a_character_in_what_was_cut_shuts_nothing(world, folder):
     sending.join(20)
     kind, reply = sent[0][1][-1]
     assert (kind, reply["ended"]) == ("reply", None) and reply["text"]
-    read = (folder / "read-2").read_text("utf-8")
+    read = without_time((folder / "read-2").read_text("utf-8"))
     assert read.startswith(f"{QUESTION}\n\n{BY_THE_USER}\n")
     assert "\n> A boat \ufffd\n" in read
     assert read.endswith("\nBash\n> echo \ufffd")
