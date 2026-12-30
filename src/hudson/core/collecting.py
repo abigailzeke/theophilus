@@ -52,11 +52,13 @@ class Collections:
         return tuple(each.definition.title for each in self._of.values())
 
     def operations(self) -> tuple[Operation, ...]:
-        there = "\n".join(f"- {each.definition.id}: {each.definition.holds}"
-                          for each in self._of.values())
+        of = [each.definition for each in self._of.values()]
+        there = "\n".join(f"- {each.id}: {each.holds}" for each in of)
+        saved = "\n".join(f"- {each.id}: {each.holds} {each.saved}"
+                          for each in of)
         which = {"type": "string", "enum": list(self._of),
                  "description": "The collection, by its ID."}
-        return (_reading(there, which), _saving(there, which),
+        return (_reading(there, which), _saving(saved, which),
                 _removing(there, which))
 
     def call(self, operation: str, given: Mapping[str, Any],

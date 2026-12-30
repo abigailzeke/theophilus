@@ -436,7 +436,8 @@ def made_up(chance=random, day=True, shown=False):
     chance.shuffle(words)
     statuses = [a_word() for _ in range(chance.randint(2, 6))]
     opened = chance.sample(statuses, chance.randint(1, len(statuses) - 1))
-    kept = {"holds": f"What {a_word()} holds.", "name": name,
+    kept = {"holds": f"What {a_word()} holds.",
+            "saved": f"Save one for {a_word()}.", "name": name,
             "fields": {word: fields[word] for word in words},
             "statuses": [{"id": each, "title": a_word()}
                          for each in statuses]}

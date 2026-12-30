@@ -7,6 +7,7 @@ collection.
   one     what the user calls one item of it
   kept    what is kept of it:
     holds      what it is for, in a sentence that the agent reads
+    saved      when an item is saved in it, in sentences that the agent reads
     name       the field that an item is called by, a line that is needed
     fields     its fields by their names, each with its type and whether it
                is needed
@@ -109,6 +110,7 @@ class Definition:
     title: str
     one: str
     holds: str
+    saved: str
     name: str
     fields: Mapping[str, Field]
     statuses: Mapping[str, str]
@@ -153,7 +155,7 @@ def definition_of(data: Any) -> Definition:
     DefinitionRefused."""
     whole = _object(data, "the definition", "id", "title", "one", "kept",
                     may=("shown",))
-    kept = _object(whole["kept"], "kept", "holds", "name", "fields",
+    kept = _object(whole["kept"], "kept", "holds", "saved", "name", "fields",
                    "statuses", may=("day",))
     fields = {_id(name, "a name in kept.fields"): _field(
         given, f"kept.fields.{name}")
@@ -169,7 +171,7 @@ def definition_of(data: Any) -> Definition:
         _id(whole["id"], "id"),
         (_line if "shown" in whole else _words)(whole["title"], "title"),
         _words(whole["one"], "one"), _words(kept["holds"], "kept.holds"),
-        name, fields, statuses, day,
+        _words(kept["saved"], "kept.saved"), name, fields, statuses, day,
         _shown(whole["shown"], statuses, day) if "shown" in whole else None)
 
 

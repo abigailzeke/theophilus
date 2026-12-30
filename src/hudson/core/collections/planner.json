@@ -4,6 +4,7 @@
   "one": "plan",
   "kept": {
     "holds": "What the user plans to do or has coming up, each on its day or on none yet.",
+    "saved": "Save one when the user says what they mean to do on a day, today or a day that they name, whether or not they ask for it to be saved: each thing is a plan of its own, in the order said, with a time of day only where they said one, and nothing invented. Save none for what is past, for a wish with no day or for a question about planning.",
     "name": "title",
     "fields": {
       "title": {"type": "line", "needed": true},

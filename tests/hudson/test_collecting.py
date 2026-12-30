@@ -65,6 +65,15 @@ def test_the_bounds_of_a_write_are_told(agent):
     assert "only when the user asks" in remove
 
 
+def test_when_an_item_is_saved_is_told_by_what_saves_it_alone(agent, two):
+    """Each collection's own, since a read and a removal have another time."""
+    listed = agent.operations()
+    for made in two:
+        saved = made.data["kept"]["saved"]
+        assert [name for name, each in listed.items()
+                if saved in each.description] == [SAVE]
+
+
 def test_what_stays_and_what_a_read_gives_is_told(agent):
     """In the words that a model does the right thing by."""
     listed = agent.operations()
@@ -294,6 +303,20 @@ def test_the_descriptions_of_those_that_ship_are_whole(store):
         for definition in shipped():
             assert f"- {definition.id}: {definition.holds}" in \
                 each.description
+
+
+def test_the_agent_is_told_when_a_plan_is_saved_in_the_users_terms(store):
+    [save] = [each for each in over(store, *shipped()).operations()
+              if each.name == SAVE]
+    for told in ("when the user says what they mean to do on a day, today or "
+                 "a day that they name, whether or not they ask for it to be "
+                 "saved",
+                 "each thing is a plan of its own, in the order said",
+                 "a time of day only where they said one",
+                 "nothing invented",
+                 "Save none for what is past, for a wish with no day or for a "
+                 "question about planning"):
+        assert told in save.description
 
 
 def test_the_day_is_planned_through_the_collection_that_ships(store):

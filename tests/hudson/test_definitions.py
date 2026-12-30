@@ -65,9 +65,10 @@ def test_a_made_up_definition_is_what_it_says():
     made = made_up()
     given = definition_of(json.loads(json.dumps(made.data)))
     kept = made.data["kept"]
-    assert (given.id, given.title, given.one, given.holds, given.name) == (
+    assert (given.id, given.title, given.one, given.holds, given.saved,
+            given.name) == (
         made.id, made.data["title"], made.data["one"], kept["holds"],
-        made.name)
+        kept["saved"], made.name)
     assert list(given.fields) == list(kept["fields"])
     assert [name for name, field in given.fields.items() if field.needed] == \
         [made.name]
@@ -126,7 +127,7 @@ def without(*place):
     *((without(name), f"the definition has no {name}")
       for name in ("id", "title", "one", "kept")),
     *((without("kept", name), f"kept has no {name}")
-      for name in ("holds", "name", "fields", "statuses")),
+      for name in ("holds", "saved", "name", "fields", "statuses")),
     *((without("kept", "day", name), f"kept.day has no {name}")
       for name in ("from", "to", "open")),
     (put("kept", "statuses", 0, value={"id": "a"}), "has no title"),
@@ -139,6 +140,7 @@ def without(*place):
     (put("title", value=""), "title is not"),
     (put("one", value=7), "one is not"),
     (put("kept", "holds", value=" "), "kept.holds is not"),
+    (put("kept", "saved", value=" "), "kept.saved is not"),
     (put("kept", "fields", "$name", "needed", value="yes"),
      "needed is not true or false"),
     # A word that is none.
