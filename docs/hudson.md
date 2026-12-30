@@ -3,8 +3,7 @@
 Hudson is a suite of life tools for an agent, installed with Theophilus. It is a service of its own, with one encrypted file, and speaks MCP. Theophilus's agent uses it as you talk with it, and asks no permission for that. The dashboard shows what is planned for today, and follows as the agent changes it. Any other MCP client on the same machine can use it too, with its key. It keeps for you:
 
 - **A scratch pad.** One page of plain text that an agent reads, and writes on at your word.
-- **Collections.** Lists of items, each with fields and a status, and at most 5,000 items to a list. An agent saves an item as you speak of it and says that it did, finds and changes the items, and removes one only when you ask.
-- **A planner,** the first collection, by which you plan a day by talking. A plan has a title, a start, an end and a note, of which only the title is needed, and is planned, done or dropped. A day's plans are given in their order, and after them those of earlier days that are still planned.
+- **A planner.** You plan a day by talking. An agent saves a plan as you speak of it and says that it did, finds and changes plans, and removes one only when you ask. A plan has a title, a start, an end and a note, of which only the title is needed, and is planned, done or dropped. A day's plans are given in their order, and after them those of earlier days that are still planned. It holds at most 5,000 plans.
 
 ## Use from Claude Code
 
