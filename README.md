@@ -114,7 +114,7 @@ Steps 5 to 7 repeat, with step 8 beside them, until the reply is whole. Each day
 - **The agent's reach.** In Docker, the agent can reach what is in the container, and the network. From source, it can read and change anything your user account can. Either way the memory, the conversation, their keys and the settings are within its reach, and it can read and change what Hudson keeps.
 - **What it does without asking.** The agent reads files in the Workspace, its own folder, writes under `outputs/` there, searches the memory, shows you files, leaves you questions, and reads, adds, changes and removes what Hudson keeps. By Claude Code's own rules it also runs some read-only shell commands there, such as `ls`, and opens some documentation sites. A setting, off at first, lets it run other shell commands too. Whatever else Claude Code's own rules allow, it may also do without asking.
 - **Encryption.** The memory, the conversation and what Hudson keeps are encrypted, each with its own key. The Workspace, the agent's questions, the settings, the log and Claude Code's own records of the conversation are not.
-- **No backup.** Theophilus makes none. A memory without its key cannot be recovered, and neither can what Hudson keeps, of which a command [makes a copy](docs/hudson.md#back-up-and-restore).
+- **No backup.** Theophilus makes none. Neither a memory without its key nor what Hudson keeps without its own can be recovered. A command [copies what Hudson keeps](docs/hudson.md#back-up-and-restore).
 
 ## Documentation
 
