@@ -49,8 +49,11 @@ INSTRUCTIONS = (
     f"{PRODUCT} keeps the user's own lists and pages. What it holds is what "
     f"the user last had written there, so read how a thing stands from it, "
     f"and not from what you remember of it. Each operation says when it is "
-    f"to be used. Tell the user what you changed, and never that you did "
-    f"where an operation refused.")
+    f"to be used. When the user says in passing, without asking for it to be "
+    f"kept, a thing that an operation says to save, save it then, by that "
+    f"operation. Do not ask first, and tell them in a line what was saved. "
+    f"Tell the user what you changed, and never that you did where an "
+    f"operation refused.")
 
 
 _Schema = extend(

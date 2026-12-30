@@ -4,6 +4,7 @@ change to inbound/."""
 
 import asyncio
 import json
+import re
 import secrets
 import socket
 import threading
@@ -11,7 +12,9 @@ import threading
 import pytest
 from mcp.shared.exceptions import MCPError
 
+from hudson.composition import _tools
 from hudson.core.tool import Operation, Refused, StoreUnavailable
+from hudson.inbound.operations import INSTRUCTIONS
 from hudson.ports.store import REASONS
 from support import (
     CALL,
@@ -160,9 +163,32 @@ def test_the_server_says_what_it_is_and_how_it_is_used(serve, era):
                                       ).ask(what)
     assert (itself.name, itself.title, itself.version) == \
         ("hudson", "Hudson", "0.0.0")
-    assert "Hudson keeps the user's own" in instructions
+    assert instructions == INSTRUCTIONS
     assert can.tools is not None
     assert can.resources is None and can.prompts is None
+
+
+def test_the_agent_is_told_to_keep_a_thing_that_is_said_in_passing():
+    """Where an operation says so, since one may wait for the user's word."""
+    for told in ("Hudson keeps the user's own",
+                 "Each operation says when it is to be used.",
+                 "says in passing, without asking for it to be kept, a thing "
+                 "that an operation says to save, save it then",
+                 "Do not ask first",
+                 "tell them in a line what was saved"):
+        assert told in INSTRUCTIONS
+
+
+def test_the_instructions_name_no_tool_no_collection_and_no_operation(store):
+    """Of those that are installed, so that a new one changes nothing there:
+    neither by its name nor by what the user calls it."""
+    names = {name for tool in _tools(store) for name in (
+        *tool.keeps(), *(each.name for each in tool.operations()),
+        *(id for each in tool.operations() for id in each.takes.get(
+            "properties", {}).get("collection", {}).get("enum", ())))}
+    assert {"Scratch pad", "Planner", "planner", READ} < names
+    assert [name for name in sorted(names) if re.search(
+        re.sub("[-_ ]", "[-_ ]?", name), INSTRUCTIONS, re.IGNORECASE)] == []
 
 
 @pytest.mark.parametrize("word", [None, *REASONS])
