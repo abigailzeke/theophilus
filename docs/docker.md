@@ -42,7 +42,7 @@ Set a variable in the shell before `up`, or as a line such as `TZ=Europe/London`
 | Variable | Default | Description |
 |---|---|---|
 | `THEOPHILUS_PORT` | `8642` | The port the App is served on. |
-| `TZ` | `Etc/UTC` | Your own time zone, for example `Europe/London`, by which the memory counts days and the agent writes the time of a plan. |
+| `TZ` | `Etc/UTC` | Your own time zone, for example `Europe/London`, by which the memory counts days, and the agent knows what time it is and writes the time of a plan. |
 | `THEOPHILUS_HOSTS` | none | Other addresses the server accepts, separated by commas, for [access from a phone](phone.md). Each is what the browser shows after `https://`: the host with its port, or the host alone on port 443. |
 
 If another program is using port 8642, Theophilus's container fails to start with `address already in use`. Set `THEOPHILUS_PORT` and run step 2 again.
