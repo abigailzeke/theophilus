@@ -56,6 +56,8 @@ Theophilus needs a Claude subscription that includes Claude Code. Replies and me
 
 Requires macOS or Linux, Git, and Docker with Compose v2.
 
+Set `TZ` to your own time zone first, as [Configuration](docs/docker.md#configuration) describes. The planner's day and the times of plans go by it, and it is UTC until you do.
+
 ```sh
 git clone https://github.com/abigailzeke/theophilus.git
 cd theophilus
