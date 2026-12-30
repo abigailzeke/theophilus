@@ -31,7 +31,7 @@ Theophilus is a personal AI agent for one user. It runs on your own machine, on 
 - **One continuous conversation.** There are no separate chats. It picks up where you left off, on any device, and you can stop a reply while it is being written.
 - **Dashboard.** Panels show the memory, the context, your usage, the agent's subagents, its latest files and what is planned for today. Arrange, resize and hide them, and show one for each connected tool.
 - **Questions that wait.** The agent leaves what can wait on the dashboard. Press a question to quote it in your message, and answer it there.
-- **Life tools.** Hudson, a second service installed with Theophilus, keeps a scratch pad, lists and the plans of your days, which the agent reads and changes as you talk. Today's plans are on the dashboard.
+- **Life tools.** Hudson, a second service installed with Theophilus, keeps a planner and a scratch pad. Say what you mean to do on a day, and the agent saves it as a plan without being asked. Today's plans are on the dashboard.
 - **Files.** Send pictures, PDFs and text files. What the agent makes for you appears in the conversation and in the Files view.
 - **Tools and MCP servers.** The agent runs shell commands, searches the web, starts subagents, and uses the MCP servers you add and your Claude account's connectors.
 - **Approval.** A tool call that needs permission waits for your answer. Allow it once, allow it always, or deny it.
