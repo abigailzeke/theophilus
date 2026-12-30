@@ -103,7 +103,7 @@ The installer asks a few questions, builds the App, signs in to Claude Code in t
 9. The Chat turn records the reply in the same two places, or what had arrived of it when it was stopped.
 10. Once a day, or when you ask, a wrap-up turns the session into episodes, events and profiles, by tasks that Claude Code runs.
 
-Steps 5 to 7 repeat, with step 8 beside them, until the reply is whole. Each day, week, month and year is summarised once it has ended. A part with a dashed edge is outside this journey: the subagents that Claude Code can start; the Workspace, the folder it works in; the MCP servers you add and the web, which it reaches through its tools; and the Dashboard.
+Steps 5 to 7 repeat, with step 8 beside them, until the reply is whole. Each day, week, month and year is summarised once it has ended. A part with a dashed edge is outside this journey: the subagents that Claude Code can start; the Workspace, the folder it works in; the MCP servers you add and the web, which it reaches through its tools; and the Dashboard. Hudson stands beside these. Claude Code reads and changes what it keeps, over MCP, and the Dashboard reads today's plans from it.
 
 [ARCHITECTURE.md](ARCHITECTURE.md) describes the components and the code. [Use the App](docs/app.md#how-it-works) has a second figure, of how a question waits on the dashboard.
 
